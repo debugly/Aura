@@ -4,6 +4,24 @@
 
 ---
 
+## 目录结构
+
+```text
+Aura/
+├── android/                  # Android 客户端（Gradle，依赖 io.github.debugly:fsplayer）
+│   ├── aura/                 # 主应用模块 (com.debugly.aura)
+│   └── tests/                # APK 兼容性与渲染验证脚本
+├── macos/                    # macOS 客户端（Xcode，SPM 依赖 fsplayer-spm）
+│   ├── AuraPlayer.xcodeproj/ # Xcode 工程
+│   ├── AuraPlayer.xcworkspace/
+│   └── AuraPlayer/           # Objective-C 源码与资源
+├── doc/
+│   └── build.md              # 本地构建、运行与发布指南
+└── .github/
+    ├── workflows/            # Android / macOS 打包发布工作流
+    └── scripts/              # 版本号递增与 APK 签名/清单校验脚本
+```
+
 ## Android 端
 
 ### 环境要求
@@ -61,12 +79,14 @@ python3 android/tests/check_apk_compat.py \
 
 在仓库 **Settings → Environments → `android-signature`** 下配置以下四个 Secrets：
 
-| Secret | 说明 |
-| --- | --- |
-| `ANDROID_KEYSTORE_BASE64` | 正式 keystore 文件的 Base64 编码 |
-| `ANDROID_KEYSTORE_PASSWORD` | keystore 密码 |
-| `ANDROID_KEY_ALIAS` | 签名密钥别名 |
-| `ANDROID_KEY_PASSWORD` | 签名密钥密码 |
+
+| Secret                      | 说明                        |
+| --------------------------- | ------------------------- |
+| `ANDROID_KEYSTORE_BASE64`   | 正式 keystore 文件的 Base64 编码 |
+| `ANDROID_KEYSTORE_PASSWORD` | keystore 密码               |
+| `ANDROID_KEY_ALIAS`         | 签名密钥别名                    |
+| `ANDROID_KEY_PASSWORD`      | 签名密钥密码                    |
+
 
 ---
 
@@ -114,6 +134,9 @@ open macos/DerivedData/Build/Products/Release/AuraPlayer.app
 
 正式发布（`publish: true`）需要在仓库 **Settings → Environments → `workflow`** 下配置：
 
-| Secret | 说明 |
-| --- | --- |
+
+| Secret                | 说明                                             |
+| --------------------- | ---------------------------------------------- |
 | `HOMEBREW_DEPLOY_KEY` | `debugly/homebrew-aura` 仓库具有写权限的 Deploy Key 私钥 |
+
+

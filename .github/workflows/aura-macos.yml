@@ -159,7 +159,7 @@ jobs:
           SHA256=$(shasum -a 256 "$RELEASE_ZIP" | awk '{print $1}')
           echo "SHA256: $SHA256"
 
-          cat > "$RUNNER_TEMP/aura.rb" << 'FORMULA'
+          sed 's/^          //' > "$RUNNER_TEMP/aura.rb" << 'FORMULA'
           cask "aura" do
             version "VERSION_PLACEHOLDER"
             sha256 "SHA256_PLACEHOLDER"
