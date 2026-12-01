@@ -1193,7 +1193,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
         };
 
         NSWindowStyleMask mask = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable | NSWindowStyleMaskFullSizeContentView;
-        NSWindow *win = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 980, 660)
+        NSWindow *win = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1020, 652)
                                                     styleMask:mask
                                                       backing:NSBackingStoreBuffered
                                                         defer:NO];

@@ -152,7 +152,7 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
 
 - (void)loadView
 {
-    self.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 980, 660)];
+    self.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 1020, 652)];
     if (@available(macOS 10.14, *)) {
         self.view.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
     }
