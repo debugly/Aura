@@ -14,5 +14,18 @@ allprojects {
     repositories {
         google()
         mavenCentral()
+        // Fallback to official GitHub Releases AAR when a version is not yet on Maven Central.
+        ivy {
+            url 'https://github.com/debugly/fsplayer/releases/download'
+            patternLayout {
+                artifact '[revision]/[module]-[revision].[ext]'
+            }
+            metadataSources {
+                artifact()
+            }
+            content {
+                includeModule 'io.github.debugly', 'fsplayer'
+            }
+        }
     }
 }

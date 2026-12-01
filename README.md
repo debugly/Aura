@@ -34,7 +34,7 @@ Aura/
 | 项目 | 要求 |
 | --- | --- |
 | 平台 | Android TV / Google TV、Android 手机与平板 |
-| 最低版本 | **Android 7.0（API 24）**（与 `io.github.debugly:fsplayer:1.1.1` 一致） |
+| 最低版本 | **Android 5.0（API 21）**（基于 `io.github.debugly:fsplayer:1.1.3`） |
 | 图形要求 | OpenGL ES 3.0 及以上 |
 | 应用包名 | `com.debugly.aura`（本地 Debug 包为 `com.debugly.aura.debug`，可与正式版并存） |
 

@@ -16,7 +16,7 @@ if (!hasReleaseSigning && releaseSigning.values().any { it }) {
 android {
     // R 的包名 = Java 源码包名 = namespace = com.debugly.aura，与 applicationId 一致。
     namespace 'com.debugly.aura'
-    // compileSdk / targetSdk 不决定最低安装版本；最低版本与 Maven 依赖 io.github.debugly:fsplayer:1.1.1 一致（API 24）。
+    // compileSdk / targetSdk 不决定最低安装版本；最低版本为 API 21（Android 5.0）。
     compileSdk 36
     buildToolsVersion '35.0.0'
 
@@ -24,7 +24,7 @@ android {
         // Aura 的正式包名。历史上用过 com.debugly.fsplayer.demo，改名后旧包
         // 无法覆盖升级（会被当成另一个 app 并存），需要手动卸载。
         applicationId "com.debugly.aura"
-        minSdk 24
+        minSdk 21
         targetSdk 35
         // 本地构建使用默认版本，aura-apk workflow 根据 GitHub Release 传入版本。
         versionCode((project.findProperty("versionCode") ?: 101).toInteger())
@@ -82,7 +82,7 @@ android {
 }
 
 dependencies {
-    implementation 'io.github.debugly:fsplayer:1.1.1'
+    implementation 'io.github.debugly:fsplayer:1.1.3@aar'
     implementation 'androidx.appcompat:appcompat:1.7.0'
     implementation 'androidx.recyclerview:recyclerview:1.3.2'
     implementation 'androidx.preference:preference:1.2.1'

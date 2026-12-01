@@ -82,7 +82,7 @@ jobs:
         run: |
           {
             printf 'Aura Android %s\n\n' "$VERSION"
-            echo '- Android 7.0（API 24）及以上'
+            echo '- Android 5.0（API 21）及以上'
             echo '- 应用包名 `com.debugly.aura`'
             if [[ -n "$PREV_TAG" ]] && git rev-parse --verify --quiet "refs/tags/$PREV_TAG^{commit}" > /dev/null; then
               printf '\n## 自 %s 以来的更新\n\n' "$PREV_TAG"
