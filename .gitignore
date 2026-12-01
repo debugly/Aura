@@ -1,0 +1,30 @@
+# Gradle / Android
+.gradle/
+.idea/
+build/
+local.properties
+*.iml
+*.apk
+*.aab
+*.ap_
+*.dex
+captures/
+
+# Signing & Release artifacts
+*.jks
+*.keystore
+*.p12
+dist/
+
+# macOS / Xcode
+.DS_Store
+DerivedData/
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+*.xcodeproj/project.xcworkspace/xcuserdata/
+*.xcuserstate
+Pods/
+
+# Python
+__pycache__/
+*.pyc

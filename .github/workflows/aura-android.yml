@@ -1,0 +1,99 @@
+name: aura-android
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: aura-android-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and publish signed Android APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # 复用 android-signature environment 里的 keystore secret（正式签名）
+    environment: android-signature
+    defaults:
+      run:
+        shell: bash
+    env:
+      ANDROID_BUILD_TOOLS: '35.0.0'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK
+        run: |
+          "${ANDROID_HOME:?}/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-36" "build-tools;${ANDROID_BUILD_TOOLS}"
+
+      - name: Determine Android version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/next-android-version.sh >> "$GITHUB_ENV"
+
+      - name: Build signed release APK
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Required signing secret $name is missing"
+              exit 1
+            fi
+          done
+
+          umask 077
+          keystore_dir=$(mktemp -d "$RUNNER_TEMP/aura-signing.XXXXXX")
+          export ANDROID_KEYSTORE_FILE="$keystore_dir/release.jks"
+          trap 'rm -f -- "$ANDROID_KEYSTORE_FILE"; rmdir -- "$keystore_dir"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_FILE"
+          unset ANDROID_KEYSTORE_BASE64
+
+          ./gradlew :aura:assembleRelease "-PversionName=$VERSION" "-PversionCode=$VERSION_CODE" \
+            --no-daemon --stacktrace
+
+      - name: Verify and collect signed APK
+        run: |
+          apk=android/aura/build/outputs/apk/release/aura-release.apk
+          bash .github/scripts/verify-android-release.sh "$apk" "$VERSION" "$VERSION_CODE"
+          mkdir -p dist
+          cp "$apk" "dist/$TAG.apk"
+
+      - name: Generate changelog
+        run: |
+          {
+            printf 'Aura Android %s\n\n' "$VERSION"
+            echo '- Android 7.0（API 24）及以上'
+            echo '- 应用包名 `com.debugly.aura`'
+            if [[ -n "$PREV_TAG" ]] && git rev-parse --verify --quiet "refs/tags/$PREV_TAG^{commit}" > /dev/null; then
+              printf '\n## 自 %s 以来的更新\n\n' "$PREV_TAG"
+              git log --no-merges --format='- %s' "$PREV_TAG..HEAD"
+            fi
+          } > "$RUNNER_TEMP/aura-android-release-notes.md"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Aura Android $VERSION" \
+            --notes-file "$RUNNER_TEMP/aura-android-release-notes.md" "dist/$TAG.apk"
