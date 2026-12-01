@@ -2,6 +2,10 @@
 
 基于 [FSPlayer](https://github.com/debugly/fsplayer) 的跨平台媒体播放器，包含 **Android**（Android TV / Google TV 及手机/平板）和 **macOS** 两个客户端。
 
+<p align="center">
+  <img width="720" alt="Aura 影视库" src="https://github.com/user-attachments/assets/55c50c16-e499-4972-9cfe-383bcc5590ff" />
+</p>
+
 ## 功能特性
 
 - **影视库 / Source Hub**：支持 TVBox 单仓/多仓 JSON、点播（VOD）与直播（M3U / lives）聚合浏览与播放。
