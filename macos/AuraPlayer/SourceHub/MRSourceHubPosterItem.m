@@ -8,6 +8,7 @@
 
 #import "MRSourceHubPosterItem.h"
 #import "MRTVBoxSourceManager.h"
+#import <QuartzCore/QuartzCore.h>
 
 @interface MRSourceHubPosterCardView : NSView
 @property (nonatomic, copy, nullable) void (^onHoverChanged)(BOOL hovered);
@@ -82,6 +83,7 @@
 
 @interface MRSourceHubPosterItem ()
 @property (nonatomic, strong) MRSourceHubPosterCardView *cardView;
+@property (nonatomic, strong) NSView *posterContainer;
 @property (nonatomic, strong) MRSourceHubPosterImageView *posterImageView;
 @property (nonatomic, strong) NSView *remarkBadge;
 @property (nonatomic, strong) NSTextField *remarkLabel;
@@ -89,6 +91,7 @@
 @property (nonatomic, strong) NSTextField *subLabel;
 @property (nonatomic, strong, nullable) MRTVBoxVodItem *vodItem;
 @property (nonatomic, copy, nullable) NSString *currentPicURL;
+@property (nonatomic, assign) BOOL hovered;
 @end
 
 @implementation MRSourceHubPosterItem
@@ -108,13 +111,22 @@
     self.cardView.onHoverChanged = ^(BOOL hovered) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf) return;
-        strongSelf.cardView.layer.borderColor = hovered
-            ? [[NSColor controlAccentColor] colorWithAlphaComponent:0.9].CGColor
-            : [NSColor colorWithWhite:1.0 alpha:0.08].CGColor;
+        strongSelf.hovered = hovered;
+        dispatch_block_t applyBorder = ^{
+            strongSelf.cardView.layer.borderColor = hovered
+                ? [[NSColor controlAccentColor] colorWithAlphaComponent:0.9].CGColor
+                : [NSColor colorWithWhite:1.0 alpha:0.08].CGColor;
+        };
+        if (@available(macOS 11.0, *)) {
+            [strongSelf.view.effectiveAppearance performAsCurrentDrawingAppearance:applyBorder];
+        } else {
+            applyBorder();
+        }
         strongSelf.cardView.layer.borderWidth = hovered ? 1.5 : 1.0;
         strongSelf.cardView.layer.backgroundColor = hovered
             ? [NSColor colorWithWhite:1.0 alpha:0.11].CGColor
             : [NSColor colorWithWhite:1.0 alpha:0.06].CGColor;
+        [strongSelf applyPosterHoverScale:(hovered && strongSelf.posterImageView.fillsPoster) animated:YES];
     };
     self.cardView.onClicked = ^{
         __strong typeof(weakSelf) strongSelf = weakSelf;
@@ -123,13 +135,21 @@
         }
     };
 
-    // Poster image container
+    // Poster image clipping container
+    self.posterContainer = [[NSView alloc] init];
+    self.posterContainer.translatesAutoresizingMaskIntoConstraints = NO;
+    self.posterContainer.wantsLayer = YES;
+    self.posterContainer.layer.masksToBounds = YES;
+    self.posterContainer.layer.backgroundColor = [NSColor colorWithWhite:0.12 alpha:1.0].CGColor;
+    [self.view addSubview:self.posterContainer];
+
+    // Poster image view
     self.posterImageView = [[MRSourceHubPosterImageView alloc] init];
     self.posterImageView.translatesAutoresizingMaskIntoConstraints = NO;
     self.posterImageView.imageScaling = NSImageScaleNone;
     self.posterImageView.wantsLayer = YES;
-    self.posterImageView.layer.backgroundColor = [NSColor colorWithWhite:0.12 alpha:1.0].CGColor;
-    [self.view addSubview:self.posterImageView];
+    self.posterImageView.layer.backgroundColor = [NSColor clearColor].CGColor;
+    [self.posterContainer addSubview:self.posterImageView];
 
     // Remarks badge (top-right, classic Yingshicang style)
     self.remarkBadge = [[NSView alloc] init];
@@ -165,10 +185,15 @@
     [self.view addSubview:self.subLabel];
 
     [NSLayoutConstraint activateConstraints:@[
-        [self.posterImageView.topAnchor constraintEqualToAnchor:self.view.topAnchor],
-        [self.posterImageView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [self.posterImageView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [self.posterImageView.heightAnchor constraintEqualToConstant:194],
+        [self.posterContainer.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [self.posterContainer.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [self.posterContainer.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [self.posterContainer.heightAnchor constraintEqualToConstant:194],
+
+        [self.posterImageView.topAnchor constraintEqualToAnchor:self.posterContainer.topAnchor],
+        [self.posterImageView.leadingAnchor constraintEqualToAnchor:self.posterContainer.leadingAnchor],
+        [self.posterImageView.trailingAnchor constraintEqualToAnchor:self.posterContainer.trailingAnchor],
+        [self.posterImageView.bottomAnchor constraintEqualToAnchor:self.posterContainer.bottomAnchor],
 
         [self.remarkBadge.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:7],
         [self.remarkBadge.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-7],
@@ -179,7 +204,7 @@
         [self.remarkLabel.trailingAnchor constraintEqualToAnchor:self.remarkBadge.trailingAnchor constant:-6],
         [self.remarkLabel.centerYAnchor constraintEqualToAnchor:self.remarkBadge.centerYAnchor],
 
-        [self.titleLabel.topAnchor constraintEqualToAnchor:self.posterImageView.bottomAnchor constant:7],
+        [self.titleLabel.topAnchor constraintEqualToAnchor:self.posterContainer.bottomAnchor constant:7],
         [self.titleLabel.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:8],
         [self.titleLabel.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-8],
 
@@ -189,11 +214,50 @@
     ]];
 }
 
+- (void)applyPosterHoverScale:(BOOL)zoomed animated:(BOOL)animated
+{
+    CALayer *layer = self.posterImageView.layer;
+    if (!layer) return;
+
+    CATransform3D target = CATransform3DIdentity;
+    if (zoomed) {
+        NSRect bounds = self.posterImageView.bounds;
+        CGFloat cx = NSWidth(bounds) * 0.5;
+        CGFloat cy = NSHeight(bounds) * 0.5;
+        target = CATransform3DTranslate(target, cx, cy, 0);
+        target = CATransform3DScale(target, 1.2, 1.2, 1.0);
+        target = CATransform3DTranslate(target, -cx, -cy, 0);
+    }
+
+    if (animated) {
+        CATransform3D from = layer.presentationLayer ? layer.presentationLayer.transform : layer.transform;
+        CABasicAnimation *anim = [CABasicAnimation animationWithKeyPath:@"transform"];
+        anim.fromValue = [NSValue valueWithCATransform3D:from];
+        anim.toValue = [NSValue valueWithCATransform3D:target];
+        anim.duration = 0.22;
+        anim.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+        [layer addAnimation:anim forKey:@"posterHoverScale"];
+    } else {
+        [layer removeAnimationForKey:@"posterHoverScale"];
+    }
+
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    layer.transform = target;
+    [CATransaction commit];
+}
+
 - (void)prepareForReuse
 {
     [super prepareForReuse];
+    self.hovered = NO;
     self.currentPicURL = nil;
     self.posterImageView.image = nil;
+    self.posterImageView.fillsPoster = NO;
+    self.cardView.layer.borderColor = [NSColor colorWithWhite:1.0 alpha:0.08].CGColor;
+    self.cardView.layer.borderWidth = 1.0;
+    self.cardView.layer.backgroundColor = [NSColor colorWithWhite:1.0 alpha:0.06].CGColor;
+    [self applyPosterHoverScale:NO animated:NO];
 }
 
 - (void)configureWithVodItem:(MRTVBoxVodItem *)item
@@ -233,6 +297,9 @@
             if (image) {
                 strongSelf.posterImageView.fillsPoster = YES;
                 strongSelf.posterImageView.image = image;
+                if (strongSelf.hovered) {
+                    [strongSelf applyPosterHoverScale:YES animated:YES];
+                }
             }
         }];
     }
