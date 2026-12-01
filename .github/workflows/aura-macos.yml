@@ -1,0 +1,107 @@
+name: aura-macos
+
+on:
+  workflow_dispatch:
+    inputs:
+      archs:
+        type: choice
+        description: Architectures to build (universal by default)
+        default: universal
+        options:
+          - universal
+          - arm64
+          - x86_64
+        required: false
+      publish:
+        type: boolean
+        description: Create the GitHub release (unchecked = build only, no tag)
+        default: true
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: aura-macos-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and publish macOS app
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Determine macOS version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/next-macos-version.sh >> "$GITHUB_ENV"
+
+      - name: Build AuraPlayer.app
+        env:
+          ARCHS: ${{ inputs.archs }}
+        run: |
+          case "$ARCHS" in
+            universal) ARCH_LIST="arm64 x86_64" ;;
+            *)          ARCH_LIST="$ARCHS" ;;
+          esac
+          echo "ARCH_LIST=$ARCH_LIST" >> "$GITHUB_ENV"
+
+          xcodebuild -project macos/AuraPlayer.xcodeproj \
+            -scheme AuraPlayer \
+            -configuration Release \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            MARKETING_VERSION="$VERSION" \
+            ARCHS="$ARCH_LIST" ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Verify and package app
+        run: |
+          APP="$RUNNER_TEMP/DerivedData/Build/Products/Release/AuraPlayer.app"
+          test -d "$APP" || { echo "::error::$APP not found"; exit 1; }
+          APP_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist")
+          test "$APP_VERSION" = "$VERSION" || { echo "::error::App version $APP_VERSION != $VERSION"; exit 1; }
+          test -d "$APP/Contents/Frameworks/FSPlayer.framework" || { echo "::error::FSPlayer.framework not embedded in app"; exit 1; }
+
+          # Re-sign embedded FSPlayer.framework and app with matching ad-hoc identity
+          # so dyld does not reject Team ID mismatch under unsigned CI builds.
+          codesign --force --sign - "$APP/Contents/Frameworks/FSPlayer.framework"
+          codesign --force --sign - "$APP"
+
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "dist/${TAG}.zip"
+          ls -lh dist
+
+      - name: Generate changelog
+        run: |
+          APP="$RUNNER_TEMP/DerivedData/Build/Products/Release/AuraPlayer.app"
+          MIN_MACOS=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP/Contents/Info.plist" 2>/dev/null || echo '11.5')
+          {
+            printf 'Aura macOS %s\n\n' "$VERSION"
+            echo "- \`${TAG}.zip\` (bundle id \`cn.debugly.AuraPlayer\`)"
+            echo "- Architectures: ${ARCH_LIST// /, }"
+            echo "- macOS ${MIN_MACOS} 及以上"
+            if [[ -n "$PREV_TAG" ]] && git rev-parse --verify --quiet "refs/tags/$PREV_TAG^{commit}" > /dev/null; then
+              printf '\n## 自 %s 以来的更新\n\n' "$PREV_TAG"
+              git log --no-merges --format='- %s' "$PREV_TAG..HEAD"
+            fi
+          } > "$RUNNER_TEMP/aura-macos-release-notes.md"
+
+      - name: Publish GitHub Release
+        if: ${{ inputs.publish == true }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Aura macOS $VERSION" \
+            --notes-file "$RUNNER_TEMP/aura-macos-release-notes.md" "dist/${TAG}.zip"

@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo="${1:-${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}}"
+prefix=Aura-macos-
+releases=$(gh api --paginate "repos/$repo/releases" --jq '.[] | [.tag_name, .draft] | @tsv')
+
+highest_release_version() {
+  sed -nE "s/^${prefix}((0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]?))$/\\1/p" |
+    LC_ALL=C sort -t. -k1,1n -k2,2n -k3,3n |
+    tail -n 1
+}
+
+previous=$(printf '%s\n' "$releases" | awk -F '\t' '$2 == "false" { print $1 }' | highest_release_version)
+latest=$(
+  {
+    printf '%s\n' "$releases" | cut -f1
+    git tag --list "${prefix}*"
+    printf '%s\n' "${prefix}0.1.0"
+  } | highest_release_version
+)
+
+IFS=. read -r major minor patch <<< "$latest"
+major=$((10#$major))
+minor=$((10#$minor))
+patch=$((10#$patch + 1))
+version="${major}.${minor}.${patch}"
+
+printf 'VERSION=%s\nTAG=%s%s\nPREV_TAG=%s\n' \
+  "$version" "$prefix" "$version" "${previous:+${prefix}${previous}}"
