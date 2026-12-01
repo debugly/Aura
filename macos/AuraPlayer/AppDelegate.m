@@ -17,7 +17,6 @@
 #import <IOKit/pwr_mgt/IOPMLib.h>
 #import "MRCocoaBindingUserDefault.h"
 #import "MRInputURLViewController.h"
-#import "MRTVBoxSourceManager.h"
 
 @interface AppDelegate ()
 
@@ -66,6 +65,7 @@
             link = [link stringByRemovingPercentEncoding];
         }
         NSArray *links = [link componentsSeparatedByString:@"|"];
+        [self.windowCtrl showWindow:nil];
         NSMutableDictionary *dic = [NSMutableDictionary new];
         [dic setObject:links forKey:@"links"];
         POST_NOTIFICATION(kPlayNetMovieNotificationName_G, self, dic);
@@ -96,6 +96,32 @@
     [self prepareActionProcessor];
 }
 
+- (NSArray<NSURL *> *)launchArgumentURLs
+{
+    NSArray *args = [[NSProcessInfo processInfo] arguments];
+    NSLog(@"AppDelegate process args: %@", args);
+    NSMutableArray<NSURL *> *urls = [NSMutableArray array];
+    if (args.count > 1) {
+        for (NSUInteger i = 1; i < args.count; i++) {
+            NSString *arg = args[i];
+            if ([arg hasPrefix:@"-"]) {
+                // Skip the value of Apple/Xcode launch flags such as "-NSDocumentRevisionsDebugMode YES"
+                if (i + 1 < args.count && ![args[i + 1] hasPrefix:@"-"]) {
+                    i++;
+                }
+                continue;
+            }
+            NSURL *url = [NSURL URLWithString:arg];
+            if (url && url.scheme.length > 1) {
+                [urls addObject:url];
+            } else if ([[NSFileManager defaultManager] fileExistsAtPath:arg]) {
+                [urls addObject:[NSURL fileURLWithPath:arg]];
+            }
+        }
+    }
+    return urls;
+}
+
 - (void)applicationDidFinishLaunching:(NSNotification *)aNotification
 {
 #if DEBUG
@@ -119,55 +145,28 @@
     self.windowCtrl.window = window;
     [window center];
     
-    BOOL hasConfiguredSourceHub = ([MRTVBoxSourceManager sharedManager].activeSubscriptionURL.length > 0);
     if ([self.waitHandleArr count] > 0) {
         [self.windowCtrl showWindow:nil];
         [self application:NSApp openURLs:self.waitHandleArr];
         self.waitHandleArr = nil;
     } else {
-        if (hasConfiguredSourceHub) {
+        NSArray<NSURL *> *launchURLs = [self launchArgumentURLs];
+        if (launchURLs.count > 0) {
+            [self.windowCtrl showWindow:nil];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                NSLog(@"AppDelegate playOpenedURL: %@", launchURLs);
+                [self playOpenedURL:launchURLs];
+            });
+        } else {
             [window orderOut:nil];
             [rootVC openSourceHubWindow:nil];
-        } else {
-            [self.windowCtrl showWindow:nil];
         }
-        dispatch_async(dispatch_get_main_queue(), ^{
-            NSArray *args = [[NSProcessInfo processInfo] arguments];
-            NSLog(@"AppDelegate process args: %@", args);
-            NSMutableArray *urls = [NSMutableArray array];
-            if (args.count > 1) {
-                for (NSUInteger i = 1; i < args.count; i++) {
-                    NSString *arg = args[i];
-                    if ([arg hasPrefix:@"-"]) {
-                        // Skip the value of Apple/Xcode launch flags such as "-NSDocumentRevisionsDebugMode YES"
-                        if (i + 1 < args.count && ![args[i + 1] hasPrefix:@"-"]) {
-                            i++;
-                        }
-                        continue;
-                    }
-                    NSURL *url = [NSURL URLWithString:arg];
-                    if (url && url.scheme.length > 1) {
-                        [urls addObject:url];
-                    } else if ([[NSFileManager defaultManager] fileExistsAtPath:arg]) {
-                        [urls addObject:[NSURL fileURLWithPath:arg]];
-                    }
-                }
-            }
-            if (urls.count > 0) {
-                NSLog(@"AppDelegate playOpenedURL: %@", urls);
-                [self.windowCtrl showWindow:nil];
-                [self playOpenedURL:urls];
-            } else if (hasConfiguredSourceHub) {
-                [window orderOut:nil];
-                [rootVC openSourceHubWindow:nil];
-            }
-        });
     }
 }
 
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)sender hasVisibleWindows:(BOOL)flag
 {
-    if (!self.windowCtrl.window.isVisible && [MRTVBoxSourceManager sharedManager].activeSubscriptionURL.length > 0) {
+    if (!self.windowCtrl.window.isVisible && !self.windowCtrl.window.isMiniaturized) {
         NSViewController *vc = self.windowCtrl.window.contentViewController;
         if ([vc isKindOfClass:[MRRootViewController class]]) {
             [(MRRootViewController *)vc openSourceHubWindow:sender];
@@ -212,6 +211,7 @@
 {
     NSArray<NSDictionary *> * bookmarkArr = [MRUtil showSystemChooseVideoPanelAutoScan];
     if ([bookmarkArr count] > 0) {
+        [self.windowCtrl showWindow:nil];
         NSMutableDictionary *dic = [NSMutableDictionary new];
         [dic setObject:bookmarkArr forKey:@"obj"];
         POST_NOTIFICATION(kPlayExplorerMovieNotificationName_G, self, dic);
