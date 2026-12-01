@@ -16,11 +16,12 @@ latest=$(
   {
     printf '%s\n' "$releases" | cut -f1
     git tag --list "${prefix}*"
+    # Floor at 0.10.99 so the next release is at least 0.11.0 (superseding fsplayer's 0.10.10).
+    printf '%s\n' "${prefix}0.10.99"
   } | highest_release_version
 )
 
-if [[ -z "$latest" ]]; then
-  # Start first Aura release at 0.11.0 to supersede fsplayer's 0.10.10.
+if [[ "$latest" == "0.10.99" ]]; then
   version="0.11.0"
 else
   IFS=. read -r major minor patch <<< "$latest"
