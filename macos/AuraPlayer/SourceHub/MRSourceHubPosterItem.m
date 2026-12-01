@@ -98,7 +98,7 @@
 
 - (void)loadView
 {
-    self.cardView = [[MRSourceHubPosterCardView alloc] initWithFrame:NSMakeRect(0, 0, 152, 242)];
+    self.cardView = [[MRSourceHubPosterCardView alloc] initWithFrame:NSMakeRect(0, 0, 182, 290)];
     self.cardView.wantsLayer = YES;
     self.cardView.layer.cornerRadius = 10.0;
     self.cardView.layer.masksToBounds = YES;
@@ -161,7 +161,7 @@
 
     self.remarkLabel = [NSTextField labelWithString:@""];
     self.remarkLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    self.remarkLabel.font = [NSFont systemFontOfSize:10.0 weight:NSFontWeightSemibold];
+    self.remarkLabel.font = [NSFont systemFontOfSize:11.0 weight:NSFontWeightSemibold];
     self.remarkLabel.textColor = [NSColor colorWithRed:0.45 green:0.82 blue:1.0 alpha:1.0];
     self.remarkLabel.lineBreakMode = NSLineBreakByTruncatingTail;
     [self.remarkBadge addSubview:self.remarkLabel];
@@ -169,7 +169,7 @@
     // Title
     self.titleLabel = [NSTextField labelWithString:@""];
     self.titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    self.titleLabel.font = [NSFont systemFontOfSize:12.0 weight:NSFontWeightMedium];
+    self.titleLabel.font = [NSFont systemFontOfSize:13.0 weight:NSFontWeightMedium];
     self.titleLabel.textColor = [NSColor colorWithWhite:1.0 alpha:0.94];
     self.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
     self.titleLabel.maximumNumberOfLines = 1;
@@ -178,7 +178,7 @@
     // Subtitle (year / category)
     self.subLabel = [NSTextField labelWithString:@""];
     self.subLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    self.subLabel.font = [NSFont systemFontOfSize:10.5 weight:NSFontWeightRegular];
+    self.subLabel.font = [NSFont systemFontOfSize:11.5 weight:NSFontWeightRegular];
     self.subLabel.textColor = [NSColor colorWithWhite:1.0 alpha:0.50];
     self.subLabel.lineBreakMode = NSLineBreakByTruncatingTail;
     self.subLabel.maximumNumberOfLines = 1;
@@ -188,29 +188,29 @@
         [self.posterContainer.topAnchor constraintEqualToAnchor:self.view.topAnchor],
         [self.posterContainer.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [self.posterContainer.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [self.posterContainer.heightAnchor constraintEqualToConstant:194],
+        [self.posterContainer.heightAnchor constraintEqualToConstant:233],
 
         [self.posterImageView.topAnchor constraintEqualToAnchor:self.posterContainer.topAnchor],
         [self.posterImageView.leadingAnchor constraintEqualToAnchor:self.posterContainer.leadingAnchor],
         [self.posterImageView.trailingAnchor constraintEqualToAnchor:self.posterContainer.trailingAnchor],
         [self.posterImageView.bottomAnchor constraintEqualToAnchor:self.posterContainer.bottomAnchor],
 
-        [self.remarkBadge.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:7],
-        [self.remarkBadge.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-7],
-        [self.remarkBadge.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.view.leadingAnchor constant:16],
-        [self.remarkBadge.heightAnchor constraintEqualToConstant:18],
+        [self.remarkBadge.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:8],
+        [self.remarkBadge.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-8],
+        [self.remarkBadge.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.view.leadingAnchor constant:18],
+        [self.remarkBadge.heightAnchor constraintEqualToConstant:20],
 
-        [self.remarkLabel.leadingAnchor constraintEqualToAnchor:self.remarkBadge.leadingAnchor constant:6],
-        [self.remarkLabel.trailingAnchor constraintEqualToAnchor:self.remarkBadge.trailingAnchor constant:-6],
+        [self.remarkLabel.leadingAnchor constraintEqualToAnchor:self.remarkBadge.leadingAnchor constant:7],
+        [self.remarkLabel.trailingAnchor constraintEqualToAnchor:self.remarkBadge.trailingAnchor constant:-7],
         [self.remarkLabel.centerYAnchor constraintEqualToAnchor:self.remarkBadge.centerYAnchor],
 
-        [self.titleLabel.topAnchor constraintEqualToAnchor:self.posterContainer.bottomAnchor constant:7],
-        [self.titleLabel.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:8],
-        [self.titleLabel.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-8],
+        [self.titleLabel.topAnchor constraintEqualToAnchor:self.posterContainer.bottomAnchor constant:9],
+        [self.titleLabel.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:10],
+        [self.titleLabel.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-10],
 
-        [self.subLabel.topAnchor constraintEqualToAnchor:self.titleLabel.bottomAnchor constant:2],
-        [self.subLabel.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:8],
-        [self.subLabel.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-8],
+        [self.subLabel.topAnchor constraintEqualToAnchor:self.titleLabel.bottomAnchor constant:5],
+        [self.subLabel.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:10],
+        [self.subLabel.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-10],
     ]];
 }
 

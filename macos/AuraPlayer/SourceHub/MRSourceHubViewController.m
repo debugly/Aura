@@ -377,7 +377,7 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
 
     // 3. Poster Collection View
     NSCollectionViewFlowLayout *layout = [[NSCollectionViewFlowLayout alloc] init];
-    layout.itemSize = NSMakeSize(152, 242);
+    layout.itemSize = NSMakeSize(182, 290);
     layout.minimumInteritemSpacing = 14;
     layout.minimumLineSpacing = 16;
     layout.sectionInset = NSEdgeInsetsMake(16, 18, 16, 18);
