@@ -38,14 +38,14 @@
     self.contentTintColor = [NSColor whiteColor];
 }
 
-- (NSColor *)highlightRedColor
+- (NSColor *)highlightAccentColor
 {
-    return [NSColor colorWithRed:229.0/255.0 green:9.0/255.0 blue:20.0/255.0 alpha:1.0];
+    return [NSColor controlAccentColor];
 }
 
-- (NSColor *)pressedRedColor
+- (NSColor *)pressedAccentColor
 {
-    return [NSColor colorWithRed:180.0/255.0 green:7.0/255.0 blue:16.0/255.0 alpha:1.0];
+    return [[NSColor controlAccentColor] colorWithAlphaComponent:0.75];
 }
 
 - (void)refreshHoverStateFromWindow
@@ -62,9 +62,9 @@
 - (void)updateTintColor
 {
     if (_pressed) {
-        self.contentTintColor = [self pressedRedColor];
+        self.contentTintColor = [self pressedAccentColor];
     } else if (self.activeHighlighted || _hovered) {
-        self.contentTintColor = [self highlightRedColor];
+        self.contentTintColor = [self highlightAccentColor];
     } else {
         self.contentTintColor = [NSColor whiteColor];
     }

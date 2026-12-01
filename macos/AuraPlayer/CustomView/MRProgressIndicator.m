@@ -42,11 +42,11 @@ IB_DESIGNABLE
 - (void)_init
 {
     if (!_playedStartColor) {
-        _playedStartColor = [NSColor colorWithRed:253.0/255.0 green:107.0/255.0 blue:107.0/255.0 alpha:1.0];
+        _playedStartColor = [NSColor controlAccentColor];
     }
     
     if (!_playedEndColor) {
-        _playedEndColor = [NSColor colorWithRed:255.0/255.0 green:41.0/255.0 blue:88.0/255.0 alpha:1.0];
+        _playedEndColor = [NSColor controlAccentColor];
     }
     
     if (!_preloadColor) {

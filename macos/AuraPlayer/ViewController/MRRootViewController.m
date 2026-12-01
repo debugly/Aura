@@ -585,8 +585,8 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     
     self.playerSlider = [[MRProgressIndicator alloc] init];
     self.playerSlider.translatesAutoresizingMaskIntoConstraints = NO;
-    self.playerSlider.playedStartColor = [NSColor colorWithRed:229.0/255.0 green:9.0/255.0 blue:20.0/255.0 alpha:1.0];
-    self.playerSlider.playedEndColor = [NSColor colorWithRed:229.0/255.0 green:9.0/255.0 blue:20.0/255.0 alpha:1.0];
+    self.playerSlider.playedStartColor = [NSColor controlAccentColor];
+    self.playerSlider.playedEndColor = [NSColor controlAccentColor];
     self.playerSlider.preloadColor = [NSColor colorWithWhite:1.0 alpha:0.35];
     self.playerSlider.unLoadColor = [NSColor colorWithWhite:0.15 alpha:0.6];
     self.playerSlider.rounded = YES;

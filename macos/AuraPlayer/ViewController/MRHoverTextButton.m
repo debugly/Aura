@@ -33,7 +33,7 @@
     self.bordered = NO;
     self.bezelStyle = NSBezelStyleRegularSquare;
     _normalColor = [NSColor whiteColor];
-    _hoverColor = [NSColor colorWithRed:229.0/255.0 green:9.0/255.0 blue:20.0/255.0 alpha:1.0];
+    _hoverColor = [NSColor controlAccentColor];
 }
 
 - (void)setNormalColor:(NSColor *)normalColor {

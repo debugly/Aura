@@ -41,7 +41,7 @@
         
         _deleteBtn = [[MRHoverTextButton alloc] init];
         _deleteBtn.normalColor = [NSColor colorWithWhite:0.6 alpha:1.0];
-        _deleteBtn.hoverColor = [NSColor colorWithRed:229.0/255.0 green:9.0/255.0 blue:20.0/255.0 alpha:1.0];
+        _deleteBtn.hoverColor = [NSColor controlAccentColor];
         _deleteBtn.title = @"✕";
         _deleteBtn.font = [NSFont systemFontOfSize:11 weight:NSFontWeightBold];
         _deleteBtn.target = self;
@@ -85,7 +85,7 @@
     self.titleLb.toolTip = finalTitle;
     
     if (isPlaying) {
-        self.titleLb.textColor = [NSColor colorWithRed:229.0/255.0 green:9.0/255.0 blue:20.0/255.0 alpha:1.0];
+        self.titleLb.textColor = [NSColor controlAccentColor];
         self.titleLb.font = [NSFont systemFontOfSize:12.5 weight:NSFontWeightBold];
     } else {
         self.titleLb.textColor = [NSColor whiteColor];
@@ -241,7 +241,7 @@ static NSString * const kMRPlaylistSortAlphabeticalKey = @"MRPlaylistSortAlphabe
     addBtn.title = @"+ 添加";
     addBtn.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
     addBtn.normalColor = [NSColor whiteColor];
-    addBtn.hoverColor = [NSColor colorWithRed:229.0/255.0 green:9.0/255.0 blue:20.0/255.0 alpha:1.0];
+    addBtn.hoverColor = [NSColor controlAccentColor];
     addBtn.target = self;
     addBtn.action = @selector(onAddBtnClicked:);
     [headerContent addSubview:addBtn];
@@ -250,7 +250,7 @@ static NSString * const kMRPlaylistSortAlphabeticalKey = @"MRPlaylistSortAlphabe
     clearBtn.title = @"清空";
     clearBtn.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
     clearBtn.normalColor = [NSColor whiteColor];
-    clearBtn.hoverColor = [NSColor colorWithRed:229.0/255.0 green:9.0/255.0 blue:20.0/255.0 alpha:1.0];
+    clearBtn.hoverColor = [NSColor controlAccentColor];
     clearBtn.target = self;
     clearBtn.action = @selector(onClearBtnClicked:);
     [headerContent addSubview:clearBtn];
@@ -409,12 +409,12 @@ static NSString * const kMRPlaylistSortAlphabeticalKey = @"MRPlaylistSortAlphabe
 {
     if (self.isAlphabeticalSortEnabled) {
         self.sortBtn.title = @"✓ A-Z";
-        self.sortBtn.normalColor = [NSColor colorWithRed:229.0/255.0 green:9.0/255.0 blue:20.0/255.0 alpha:1.0];
-        self.sortBtn.hoverColor = [NSColor colorWithRed:255.0/255.0 green:80.0/255.0 blue:80.0/255.0 alpha:1.0];
+        self.sortBtn.normalColor = [NSColor controlAccentColor];
+        self.sortBtn.hoverColor = [[NSColor controlAccentColor] colorWithAlphaComponent:0.8];
     } else {
         self.sortBtn.title = @"A-Z";
         self.sortBtn.normalColor = [NSColor whiteColor];
-        self.sortBtn.hoverColor = [NSColor colorWithRed:229.0/255.0 green:9.0/255.0 blue:20.0/255.0 alpha:1.0];
+        self.sortBtn.hoverColor = [NSColor controlAccentColor];
     }
 }
 
