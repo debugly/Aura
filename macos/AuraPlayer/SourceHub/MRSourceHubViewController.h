@@ -18,6 +18,8 @@ typedef void (^MRSourceHubOpenLiveBlock)(NSString *liveURL);
 @property (nonatomic, copy, nullable) MRSourceHubPlayBatchBlock onPlayBatch;
 @property (nonatomic, copy, nullable) MRSourceHubOpenLiveBlock onOpenLive;
 
+- (void)updatePlaybackStatusTitle:(nullable NSString *)title;
+
 @end
 
 NS_ASSUME_NONNULL_END

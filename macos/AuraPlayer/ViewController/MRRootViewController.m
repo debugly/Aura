@@ -1217,6 +1217,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     BOOL isCurrentlyPlaying = (self.player != nil && [self.player isPlaying]);
 
     if (isCurrentlyPlaying) {
+        [self.sourceHubVC updatePlaybackStatusTitle:[self displayTitleForPlayURL:self.playingUrl]];
         if ([self isPictureInPictureSupported] && !self.player.isPictureInPictureActive) {
             [self.player startPictureInPicture];
             [self updatePictureInPictureButtonUI];
@@ -2136,6 +2137,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     if (self.player == notifi.object) {
         int reason = [notifi.userInfo[FSPlayerDidFinishReasonUserInfoKey] intValue];
         if (FSFinishReasonPlaybackError == reason) {
+            [self.sourceHubVC updatePlaybackStatusTitle:nil];
             int errCode = [notifi.userInfo[@"code"] intValue];
             NSLog(@"播放出错:%d",errCode);
             NSAlert *alert = [[NSAlert alloc] init];
@@ -2172,6 +2174,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
             }];
         } else if (FSFinishReasonPlaybackEnded == reason) {
             NSLog(@"播放结束");
+            [self.sourceHubVC updatePlaybackStatusTitle:nil];
             
             if ([[MRUtil pictureType] containsObject:[[[self.playingUrl lastPathComponent] pathExtension] lowercaseString]]) {
 //                [self stopPlay];
@@ -2180,6 +2183,8 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
                 [self playNext:nil];
                 [[NSUserDefaults standardUserDefaults] removeObjectForKey:key];
             }
+        } else if (FSFinishReasonUserExited == reason) {
+            [self.sourceHubVC updatePlaybackStatusTitle:nil];
         }
     }
 }
@@ -2330,6 +2335,17 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     }
 }
 
+- (nullable NSString *)displayTitleForPlayURL:(nullable NSString *)urlStr
+{
+    if (urlStr.length == 0) {
+        return nil;
+    }
+    NSString *metaTitle = self.playlistMeta[urlStr][@"title"];
+    NSString *rawName = (metaTitle.length > 0) ? metaTitle : ([urlStr lastPathComponent] ?: urlStr);
+    NSString *decodedName = [rawName stringByRemovingPercentEncoding];
+    return (decodedName.length > 0) ? decodedName : rawName;
+}
+
 - (void)playURL:(NSString *)urlStr
 {
     if (!urlStr) {
@@ -2339,10 +2355,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     BOOL isLive = [self.playlistMeta[urlStr][@"isLive"] boolValue];
     [self perpareFSPlayer:urlStr hwaccel:[self preferHW] isLive:isLive];
     // Use metadata title if available, otherwise fall back to lastPathComponent
-    NSString *metaTitle = self.playlistMeta[urlStr][@"title"];
-    NSString *rawName = (metaTitle.length > 0) ? metaTitle : ([urlStr lastPathComponent] ?: urlStr);
-    NSString *decodedName = [rawName stringByRemovingPercentEncoding];
-    NSString *videoName = (decodedName.length > 0) ? decodedName : rawName;
+    NSString *videoName = [self displayTitleForPlayURL:urlStr];
     
     NSInteger idx = [self.playList indexOfObject:self.playingUrl] + 1;
     
@@ -2351,6 +2364,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     NSString *title = [NSString stringWithFormat:@"(%ld/%ld)%@",(long)idx,[[self playList] count],videoName];
     [self.view.window setTitle:title];
     self.playerTitleLabel.stringValue = title;
+    [self.sourceHubVC updatePlaybackStatusTitle:videoName];
     
     [self updatePlayPauseBtnState:NO];
     self.playCtrlBtn.state = NSControlStateValueOff;
@@ -2909,6 +2923,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     [self enableComputerSleep:YES];
     self.playCtrlBtn.state = NSControlStateValueOn;
     [self updatePlayPauseBtnState:YES];
+    [self.sourceHubVC updatePlaybackStatusTitle:nil];
 }
 
 - (void)resetPreferenceEachPlay

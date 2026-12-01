@@ -1057,6 +1057,23 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
     }
 }
 
+- (void)updatePlaybackStatusTitle:(nullable NSString *)title
+{
+    dispatch_block_t apply = ^{
+        if (!self.isViewLoaded) return;
+        if (title.length > 0) {
+            self.statusLabel.stringValue = [NSString stringWithFormat:@"播放中：%@", title];
+        } else {
+            self.statusLabel.stringValue = @"";
+        }
+    };
+    if ([NSThread isMainThread]) {
+        apply();
+    } else {
+        dispatch_async(dispatch_get_main_queue(), apply);
+    }
+}
+
 - (void)setLoading:(BOOL)loading status:(nullable NSString *)status
 {
     if (loading) {
@@ -1065,6 +1082,7 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
         if (status.length > 0) self.statusLabel.stringValue = status;
     } else {
         [self.loadingSpinner stopAnimation:nil];
+        if (status != nil) self.statusLabel.stringValue = status;
     }
 }
 
@@ -1118,7 +1136,7 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
 
         [weakSelf setLoading:YES status:[NSString stringWithFormat:@"正在准备播放「%@ - %@」…", vodItem.vodName, selectedEp.title]];
         [[MRTVBoxSourceManager sharedManager] resolvePlayableURL:selectedEp.url completion:^(NSString *resolvedURL) {
-            [weakSelf setLoading:NO status:[NSString stringWithFormat:@"正在播放：%@ - %@", vodItem.vodName, selectedEp.title]];
+            [weakSelf setLoading:NO status:@""];
             NSMutableArray<NSString *> *urls = [NSMutableArray array];
             NSMutableDictionary<NSString *, NSDictionary *> *meta = [NSMutableDictionary dictionary];
             for (NSUInteger i = 0; i < playSource.episodes.count; i++) {
