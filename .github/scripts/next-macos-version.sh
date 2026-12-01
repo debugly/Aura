@@ -16,15 +16,19 @@ latest=$(
   {
     printf '%s\n' "$releases" | cut -f1
     git tag --list "${prefix}*"
-    printf '%s\n' "${prefix}0.1.0"
   } | highest_release_version
 )
 
-IFS=. read -r major minor patch <<< "$latest"
-major=$((10#$major))
-minor=$((10#$minor))
-patch=$((10#$patch + 1))
-version="${major}.${minor}.${patch}"
+if [[ -z "$latest" ]]; then
+  # Start first Aura release at 0.11.0 to supersede fsplayer's 0.10.10.
+  version="0.11.0"
+else
+  IFS=. read -r major minor patch <<< "$latest"
+  major=$((10#$major))
+  minor=$((10#$minor))
+  patch=$((10#$patch + 1))
+  version="${major}.${minor}.${patch}"
+fi
 
 printf 'VERSION=%s\nTAG=%s%s\nPREV_TAG=%s\n' \
   "$version" "$prefix" "$version" "${previous:+${prefix}${previous}}"

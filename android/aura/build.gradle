@@ -26,9 +26,9 @@ android {
         applicationId "com.debugly.aura"
         minSdk 21
         targetSdk 35
-        // 本地构建使用默认版本，aura-apk workflow 根据 GitHub Release 传入版本。
-        versionCode((project.findProperty("versionCode") ?: 101).toInteger())
-        versionName(project.findProperty("versionName") ?: "0.1.1")
+        // 本地构建使用默认版本，aura-android workflow 根据 GitHub Release 传入版本。
+        versionCode((project.findProperty("versionCode") ?: 1100).toInteger())
+        versionName(project.findProperty("versionName") ?: "0.11.0")
     }
 
     buildFeatures {

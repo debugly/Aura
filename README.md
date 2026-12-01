@@ -43,7 +43,7 @@ Aura/
 在 GitHub 仓库的 **Releases** 页面下载签名安装包 `Aura-android-<版本>.apk`。开启设备 ADB 调试并连接后，运行：
 
 ```sh
-adb install -r /path/to/Aura-android-0.1.1.apk
+adb install -r /path/to/Aura-android-0.11.0.apk
 ```
 
 覆盖安装时，新旧正式版 APK 需使用同一签名密钥。
@@ -70,7 +70,7 @@ cd android
 
 ### GitHub 发布（Android）
 
-在 **Actions → aura-android → Run workflow** 手动触发发布。工作流自动递增版本号（首次为 `0.1.1`，对应 `versionCode` `101`），使用 `android-signature` Environment 中的签名密钥构建正式 Release APK，校验包名、版本号、`minSdkVersion`、Launcher Activity 与正式签名后发布 GitHub Release（`Aura-android-<版本>.apk`）。[Android 发布工作流](.github/workflows/aura-android.yml)
+在 **Actions → aura-android → Run workflow** 手动触发发布。工作流自动递增版本号（首次为 `0.11.0`，对应 `versionCode` `1100`），使用 `android-signature` Environment 中的签名密钥构建正式 Release APK，校验包名、版本号、`minSdkVersion`、Launcher Activity 与正式签名后发布 GitHub Release（`Aura-android-<版本>.apk`）。[Android 发布工作流](.github/workflows/aura-android.yml)
 
 在仓库 **Settings → Environments → `android-signature`** 下配置以下四个 Secrets：
 

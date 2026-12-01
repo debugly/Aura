@@ -18,7 +18,8 @@ latest=$(
     # Drafts and unpublished tags can reserve a version during a failed publish.
     printf '%s\n' "$releases" | cut -f1
     git tag --list "${prefix}*"
-    printf '%s\n' "${prefix}0.1.0"
+    # Start first Aura release at 0.11.0 (versionCode 1100) to supersede fsplayer's 0.1.9.
+    printf '%s\n' "${prefix}0.10.99"
   } | highest_release_version
 )
 
