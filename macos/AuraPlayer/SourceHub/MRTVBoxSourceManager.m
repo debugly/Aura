@@ -1004,6 +1004,55 @@ static NSString * const kAuraLocalFileBookmarksKey = @"aura_tvbox_local_bookmark
 
 #pragma mark - Poster Image Cache
 
++ (nullable NSString *)defaultRefererForImageURL:(NSURL *)url
+{
+    NSString *host = url.host.lowercaseString;
+    if (host.length == 0) {
+        return nil;
+    }
+    if ([host hasSuffix:@"doubanio.com"] || [host hasSuffix:@"douban.com"]) {
+        return @"https://movie.douban.com/";
+    }
+    if ([host hasSuffix:@"hdslb.com"] || [host hasSuffix:@"biliimg.com"]) {
+        return @"https://www.bilibili.com/";
+    }
+    if ([host hasSuffix:@"sinaimg.cn"]) {
+        return @"https://weibo.com/";
+    }
+    if ([host hasSuffix:@"qpic.cn"] || [host hasSuffix:@"gtimg.com"]) {
+        return @"https://v.qq.com/";
+    }
+    if ([host hasSuffix:@"iqiyipic.com"] || [host hasSuffix:@"qiyipic.com"]) {
+        return @"https://www.iqiyi.com/";
+    }
+    if ([host hasSuffix:@"ykimg.com"]) {
+        return @"https://www.youku.com/";
+    }
+    if ([host hasSuffix:@"mgtv.com"] || [host hasSuffix:@"hitv.com"]) {
+        return @"https://www.mgtv.com/";
+    }
+    return nil;
+}
+
++ (nullable NSURL *)normalizedImageURLFromString:(NSString *)urlString
+{
+    NSString *trimmed = [urlString stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (trimmed.length == 0) {
+        return nil;
+    }
+    if ([trimmed hasPrefix:@"//"]) {
+        trimmed = [@"https:" stringByAppendingString:trimmed];
+    }
+    NSURL *url = [NSURL URLWithString:trimmed];
+    if (!url) {
+        NSString *encoded = [trimmed stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLFragmentAllowedCharacterSet]];
+        if (encoded.length > 0) {
+            url = [NSURL URLWithString:encoded];
+        }
+    }
+    return url;
+}
+
 - (void)loadImageWithURLString:(nullable NSString *)urlString completion:(MRTVBoxImageCompletion)completion
 {
     if (urlString.length == 0) {
@@ -1015,16 +1064,26 @@ static NSString * const kAuraLocalFileBookmarksKey = @"aura_tvbox_local_bookmark
         if (completion) completion(cached);
         return;
     }
-    NSURL *url = [NSURL URLWithString:urlString];
+    NSURL *url = [MRTVBoxSourceManager normalizedImageURLFromString:urlString];
     if (!url) {
         if (completion) completion(nil);
         return;
     }
-    [[self.session dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
+    [request setValue:@"image/avif,image/webp,image/apng,image/*,*/*;q=0.8" forHTTPHeaderField:@"Accept"];
+    NSString *referer = [MRTVBoxSourceManager defaultRefererForImageURL:url];
+    if (referer.length > 0) {
+        [request setValue:referer forHTTPHeaderField:@"Referer"];
+    }
+    [[self.session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         NSImage *img = nil;
-        if (!error && data.length > 0) {
-            img = [[NSImage alloc] initWithData:data];
-            if (img) {
+        NSInteger statusCode = [response isKindOfClass:[NSHTTPURLResponse class]]
+            ? [(NSHTTPURLResponse *)response statusCode]
+            : 200;
+        if (!error && statusCode >= 200 && statusCode < 400 && data.length > 0) {
+            NSImage *decoded = [[NSImage alloc] initWithData:data];
+            if (decoded && decoded.size.width > 0 && decoded.size.height > 0) {
+                img = decoded;
                 [self.imageCache setObject:img forKey:urlString];
             }
         }
