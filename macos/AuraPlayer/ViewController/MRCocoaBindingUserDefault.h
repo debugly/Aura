@@ -53,6 +53,8 @@ NS_ASSUME_NONNULL_BEGIN
 + (void)setSavedPlayingURL:(nullable NSString *)url;
 
 + (NSString *)log_level;
++ (BOOL)show_hud;
++ (void)setShow_hud:(BOOL)show_hud;
 
 + (float)color_adjust_brightness;
 + (float)color_adjust_saturation;

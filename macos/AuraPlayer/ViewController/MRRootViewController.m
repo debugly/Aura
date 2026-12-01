@@ -2634,8 +2634,10 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
 
 - (IBAction)onToggleHUD:(id)sender
 {
-    self.shouldShowHudView = !self.shouldShowHudView;
-    self.player.shouldShowHudView = self.shouldShowHudView;
+    BOOL next = !self.shouldShowHudView;
+    self.shouldShowHudView = next;
+    self.player.shouldShowHudView = next;
+    [MRCocoaBindingUserDefault setShow_hud:next];
 }
 
 - (IBAction)onToggleSiderBar:(id)sender
@@ -3157,6 +3159,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     }];
     
     [self reSetLoglevel];
+    self.shouldShowHudView = [MRCocoaBindingUserDefault show_hud];
     
     __weakSelf__
     
@@ -3164,6 +3167,13 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
         __strongSelf__
         [self reSetLoglevel];
     } forKey:@"log_level"];
+    
+    [[MRCocoaBindingUserDefault sharedDefault] onChange:^(id _Nonnull v, BOOL * _Nonnull r) {
+        __strongSelf__
+        BOOL showHud = [v boolValue];
+        self.shouldShowHudView = showHud;
+        self.player.shouldShowHudView = showHud;
+    } forKey:@"show_hud"];
     
     [[MRCocoaBindingUserDefault sharedDefault] onChange:^(id _Nonnull v, BOOL * _Nonnull r) {
         __strongSelf__

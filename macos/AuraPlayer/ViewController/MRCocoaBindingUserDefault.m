@@ -90,6 +90,7 @@ static NSColor *MRUnarchiveColor(NSData *data) {
         @"playback_speed" : @(1.0),
         
         @"log_level":@"info",
+        @"show_hud" : @(0),
         @"color_adjust_brightness" : @(1.0),
         @"color_adjust_saturation" : @(1.0),
         @"color_adjust_contrast" : @(1.0),
@@ -274,6 +275,16 @@ static NSColor *MRUnarchiveColor(NSData *data) {
 + (NSString *)log_level
 {
     return [self stringForKey:@"log_level"];
+}
+
++ (BOOL)show_hud
+{
+    return [self boolForKey:@"show_hud"];
+}
+
++ (void)setShow_hud:(BOOL)show_hud
+{
+    [self setValue:@(show_hud) forKey:@"show_hud"];
 }
 
 + (float)color_adjust_brightness

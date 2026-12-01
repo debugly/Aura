@@ -1163,6 +1163,7 @@ static NSButton *MRCreateSwitch(void) {
                     action:nil
                   cardRows:@[
                       [self createPopUpRowWithLabel:@"日志级别" popUpButton:logPopUp],
+                      [self createBoundSwitchRowWithLabel:@"开启播放信息" defaultKey:@"show_hud" toolTip:@"打开后在播放画面显示实时统计 HUD"],
                       resetAllRow
                   ]];
 }
