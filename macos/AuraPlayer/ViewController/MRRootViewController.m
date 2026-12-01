@@ -124,6 +124,8 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
 @property (nonatomic, strong) MRHoverColorButton *pipBtn;
 @property (nonatomic, strong) NSView *pipPill;
 @property (nonatomic, assign) BOOL isRecording;
+@property (nonatomic, strong) MRHoverColorButton *playlistBtn;
+@property (nonatomic, strong) MRHoverColorButton *settingsBtn;
 @property (nonatomic, strong) MRHoverColorButton *fullscreenBtn;
 
 @property (nonatomic, strong) NSView *hoverTimePill;
@@ -544,27 +546,27 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     sourceHubBtn.target = self;
     sourceHubBtn.action = @selector(openSourceHubWindow:);
 
-    MRHoverColorButton *playlistBtn = [[MRHoverColorButton alloc] init];
+    self.playlistBtn = [[MRHoverColorButton alloc] init];
     if (@available(macOS 11.0, *)) {
-        playlistBtn.image = [NSImage imageWithSystemSymbolName:@"list.bullet" accessibilityDescription:nil];
+        self.playlistBtn.image = [NSImage imageWithSystemSymbolName:@"list.bullet" accessibilityDescription:nil];
     } else {
-        playlistBtn.image = [NSImage imageNamed:NSImageNameListViewTemplate];
+        self.playlistBtn.image = [NSImage imageNamed:NSImageNameListViewTemplate];
     }
-    [playlistBtn.widthAnchor constraintEqualToConstant:20].active = YES;
-    [playlistBtn.heightAnchor constraintEqualToConstant:20].active = YES;
-    playlistBtn.target = self;
-    playlistBtn.action = @selector(onTogglePlaylistSideBar:);
+    [self.playlistBtn.widthAnchor constraintEqualToConstant:20].active = YES;
+    [self.playlistBtn.heightAnchor constraintEqualToConstant:20].active = YES;
+    self.playlistBtn.target = self;
+    self.playlistBtn.action = @selector(onTogglePlaylistSideBar:);
     
-    MRHoverColorButton *settingsBtn = [[MRHoverColorButton alloc] init];
+    self.settingsBtn = [[MRHoverColorButton alloc] init];
     if (@available(macOS 11.0, *)) {
-        settingsBtn.image = [NSImage imageWithSystemSymbolName:@"gearshape.fill" accessibilityDescription:nil];
+        self.settingsBtn.image = [NSImage imageWithSystemSymbolName:@"gearshape.fill" accessibilityDescription:nil];
     } else {
-        settingsBtn.image = [NSImage imageNamed:NSImageNameAdvanced];
+        self.settingsBtn.image = [NSImage imageNamed:NSImageNameAdvanced];
     }
-    [settingsBtn.widthAnchor constraintEqualToConstant:20].active = YES;
-    [settingsBtn.heightAnchor constraintEqualToConstant:20].active = YES;
-    settingsBtn.target = self;
-    settingsBtn.action = @selector(onToggleSettingsSideBar:);
+    [self.settingsBtn.widthAnchor constraintEqualToConstant:20].active = YES;
+    [self.settingsBtn.heightAnchor constraintEqualToConstant:20].active = YES;
+    self.settingsBtn.target = self;
+    self.settingsBtn.action = @selector(onToggleSettingsSideBar:);
     
     self.fullscreenBtn = [[MRHoverColorButton alloc] init];
     if (@available(macOS 11.0, *)) {
@@ -579,7 +581,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     
     [self updatePlayPauseBtnState:YES];
     
-    NSStackView *rightPillStack = [NSStackView stackViewWithViews:@[sourceHubBtn, playlistBtn, settingsBtn, self.fullscreenBtn]];
+    NSStackView *rightPillStack = [NSStackView stackViewWithViews:@[sourceHubBtn, self.playlistBtn, self.settingsBtn, self.fullscreenBtn]];
     rightPillStack.orientation = NSUserInterfaceLayoutOrientationHorizontal;
     rightPillStack.alignment = NSLayoutAttributeCenterY;
     rightPillStack.spacing = 15;
@@ -1164,6 +1166,12 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     }
 }
 
+- (void)updateSidebarButtonsHighlight
+{
+    self.playlistBtn.activeHighlighted = (self.activeSidebarType == MRSidebarTypePlaylist);
+    self.settingsBtn.activeHighlighted = (self.activeSidebarType == MRSidebarTypeSettings);
+}
+
 - (void)presentSidebarWithType:(MRSidebarType)type
 {
     NSView *panel = [self viewControllerForSidebarType:type].view;
@@ -1180,6 +1188,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     ]];
     self.activeSidebarPanel = panel;
     self.activeSidebarType = type;
+    [self updateSidebarButtonsHighlight];
     [self toggleTitleBar:YES];
 }
 
@@ -1189,6 +1198,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     self.activeSidebarPanel = nil;
     self.activeSidebarType = MRSidebarTypeNone;
     self.siderBarWidthConstraint.constant = 0;
+    [self updateSidebarButtonsHighlight];
 }
 
 - (void)setupPlayerTitleBar

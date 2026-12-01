@@ -77,6 +77,12 @@ typedef void (^MRTVBoxImageCompletion)(NSImage * _Nullable image);
 /// Resolve web share URLs (e.g. /share/...) into direct playable .m3u8 / .mp4 stream URLs if needed.
 - (void)resolvePlayableURL:(NSString *)rawURL completion:(void (^)(NSString *resolvedURL))completion;
 
+/// Persistent error log file path for diagnosing API / poster loading failures.
++ (NSString *)errorLogFilePath;
+
+/// Record a diagnostic error entry to both system console (NSLog) and the persistent log file.
+- (void)logErrorWithCategory:(NSString *)category message:(NSString *)message;
+
 @end
 
 NS_ASSUME_NONNULL_END

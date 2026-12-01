@@ -24,6 +24,8 @@ static NSString * const kAuraLocalFileBookmarksKey = @"aura_tvbox_local_bookmark
 @property (nonatomic, assign) NSUInteger configLoadToken;
 @property (nonatomic, strong) NSURLSession *session;
 @property (nonatomic, strong) NSCache<NSString *, NSImage *> *imageCache;
+@property (nonatomic, strong) dispatch_queue_t logQueue;
+@property (nonatomic, strong) NSDateFormatter *logDateFormatter;
 @end
 
 @implementation MRTVBoxSourceManager
@@ -36,6 +38,22 @@ static NSString * const kAuraLocalFileBookmarksKey = @"aura_tvbox_local_bookmark
         instance = [[MRTVBoxSourceManager alloc] init];
     });
     return instance;
+}
+
++ (NSString *)errorLogFilePath
+{
+    NSArray<NSString *> *paths = NSSearchPathForDirectoriesInDomains(NSLibraryDirectory, NSUserDomainMask, YES);
+    NSString *libraryDir = paths.firstObject ?: NSTemporaryDirectory();
+    NSString *logDir = [[libraryDir stringByAppendingPathComponent:@"Logs"] stringByAppendingPathComponent:@"AuraPlayer"];
+    [[NSFileManager defaultManager] createDirectoryAtPath:logDir withIntermediateDirectories:YES attributes:nil error:nil];
+    return [logDir stringByAppendingPathComponent:@"sourcehub.log"];
+}
+
++ (NSInteger)httpStatusCodeFromResponse:(nullable NSURLResponse *)response
+{
+    return [response isKindOfClass:[NSHTTPURLResponse class]]
+        ? [(NSHTTPURLResponse *)response statusCode]
+        : 0;
 }
 
 - (instancetype)init
@@ -52,8 +70,56 @@ static NSString * const kAuraLocalFileBookmarksKey = @"aura_tvbox_local_bookmark
         _session = [NSURLSession sessionWithConfiguration:cfg];
         _imageCache = [[NSCache alloc] init];
         _imageCache.countLimit = 240;
+        _logQueue = dispatch_queue_create("com.auraplayer.sourcehub.log", DISPATCH_QUEUE_SERIAL);
+        _logDateFormatter = [[NSDateFormatter alloc] init];
+        _logDateFormatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+        _logDateFormatter.dateFormat = @"yyyy-MM-dd HH:mm:ss.SSS";
     }
     return self;
+}
+
+#pragma mark - Error Logging
+
+- (void)logErrorWithCategory:(NSString *)category message:(NSString *)message
+{
+    if (message.length == 0) return;
+    NSString *cat = category.length > 0 ? category : @"General";
+    NSLog(@"[AuraSourceHub][%@] %@", cat, message);
+
+    NSDate *now = [NSDate date];
+    dispatch_async(self.logQueue, ^{
+        NSString *logPath = [MRTVBoxSourceManager errorLogFilePath];
+        NSFileManager *fm = [NSFileManager defaultManager];
+
+        // Rotate log file if it exceeds 1 MB
+        NSDictionary *attrs = [fm attributesOfItemAtPath:logPath error:nil];
+        if ([attrs fileSize] > 1024 * 1024) {
+            NSString *backupPath = [logPath stringByAppendingString:@".old"];
+            [fm removeItemAtPath:backupPath error:nil];
+            [fm moveItemAtPath:logPath toPath:backupPath error:nil];
+        }
+
+        NSString *timestamp = [self.logDateFormatter stringFromDate:now];
+        NSString *line = [NSString stringWithFormat:@"[%@] [ERROR] [%@] %@\n", timestamp, cat, message];
+        NSData *lineData = [line dataUsingEncoding:NSUTF8StringEncoding];
+        if (lineData.length == 0) return;
+
+        if (![fm fileExistsAtPath:logPath]) {
+            [lineData writeToFile:logPath atomically:YES];
+        } else {
+            NSFileHandle *handle = [NSFileHandle fileHandleForWritingAtPath:logPath];
+            if (handle) {
+                @try {
+                    [handle seekToEndOfFile];
+                    [handle writeData:lineData];
+                } @catch (NSException *exception) {
+                    NSLog(@"[AuraSourceHub][Log] Failed to append log: %@", exception);
+                } @finally {
+                    [handle closeFile];
+                }
+            }
+        }
+    });
 }
 
 #pragma mark - Local Sandbox Bookmark & Cache Management
@@ -516,15 +582,27 @@ static NSString * const kAuraLocalFileBookmarksKey = @"aura_tvbox_local_bookmark
         return;
     }
 
-    void (^handleData)(NSData *, NSError *) = ^(NSData *data, NSError *netErr) {
+    void (^handleData)(NSData *, NSURLResponse *, NSError *) = ^(NSData *data, NSURLResponse *response, NSError *netErr) {
+        NSInteger statusCode = [MRTVBoxSourceManager httpStatusCodeFromResponse:response];
         if (netErr || data.length == 0) {
+            [self logErrorWithCategory:@"Config"
+                               message:[NSString stringWithFormat:@"Failed to fetch config url=%@ status=%ld bytes=%lu error=%@",
+                                        trimmed, (long)statusCode, (unsigned long)data.length, netErr.localizedDescription ?: @"empty response"]];
             if (completion) completion(nil, netErr ?: [NSError errorWithDomain:@"MRTVBoxSourceManager" code:-3 userInfo:@{NSLocalizedDescriptionKey: @"无法获取源内容"}]);
             return;
+        }
+        if (statusCode >= 400) {
+            [self logErrorWithCategory:@"Config"
+                               message:[NSString stringWithFormat:@"Config HTTP error url=%@ status=%ld bytes=%lu",
+                                        trimmed, (long)statusCode, (unsigned long)data.length]];
         }
 
         NSError *parseErr = nil;
         id json = [MRTVBoxSourceManager parseLenientJSONData:data error:&parseErr];
         if (![json isKindOfClass:[NSDictionary class]]) {
+            [self logErrorWithCategory:@"Config"
+                               message:[NSString stringWithFormat:@"Invalid config JSON url=%@ status=%ld bytes=%lu error=%@",
+                                        trimmed, (long)statusCode, (unsigned long)data.length, parseErr.localizedDescription ?: @"root is not dictionary"]];
             if (completion) completion(nil, parseErr ?: [NSError errorWithDomain:@"MRTVBoxSourceManager" code:-4 userInfo:@{NSLocalizedDescriptionKey: @"JSON 格式无效"}]);
             return;
         }
@@ -608,7 +686,7 @@ static NSString * const kAuraLocalFileBookmarksKey = @"aura_tvbox_local_bookmark
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
             NSError *readErr = nil;
             NSData *data = [self readLocalFileWithSandboxSupport:trimmed error:&readErr];
-            handleData(data, readErr);
+            handleData(data, nil, readErr);
         });
     } else {
         NSURL *reqURL = [NSURL URLWithString:trimmed];
@@ -617,12 +695,14 @@ static NSString * const kAuraLocalFileBookmarksKey = @"aura_tvbox_local_bookmark
             reqURL = [NSURL URLWithString:encoded];
         }
         if (!reqURL) {
+            [self logErrorWithCategory:@"Config"
+                               message:[NSString stringWithFormat:@"Malformed config URL: %@", trimmed]];
             NSError *err = [NSError errorWithDomain:@"MRTVBoxSourceManager" code:-2 userInfo:@{NSLocalizedDescriptionKey: @"URL 格式不正确"}];
             if (completion) completion(nil, err);
             return;
         }
         NSURLSessionDataTask *task = [self.session dataTaskWithURL:reqURL completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-            handleData(data, error);
+            handleData(data, response, error);
         }];
         [task resume];
     }
@@ -809,8 +889,15 @@ static NSString * const kAuraLocalFileBookmarksKey = @"aura_tvbox_local_bookmark
         NSMutableArray<MRTVBoxCategory *> *categories = [NSMutableArray array];
         NSMutableArray<MRTVBoxVodItem *> *fallbackVods = [NSMutableArray array];
 
-        if (!listError && listData.length > 0) {
-            id json = [MRTVBoxSourceManager parseLenientJSONData:listData error:nil];
+        NSInteger listStatus = [MRTVBoxSourceManager httpStatusCodeFromResponse:listResp];
+        if (listError || listStatus >= 400 || listData.length == 0) {
+            [self logErrorWithCategory:@"API/Home"
+                               message:[NSString stringWithFormat:@"ac=list failed site=%@ url=%@ status=%ld bytes=%lu error=%@",
+                                        site.name ?: site.key ?: @"", listURL.absoluteString ?: @"", (long)listStatus,
+                                        (unsigned long)listData.length, listError.localizedDescription ?: @"empty or HTTP error"]];
+        } else {
+            NSError *listParseErr = nil;
+            id json = [MRTVBoxSourceManager parseLenientJSONData:listData error:&listParseErr];
             if ([json isKindOfClass:[NSDictionary class]]) {
                 [self appendCategoriesFromJSON:json toArray:categories];
                 if ([json[@"list"] isKindOfClass:[NSArray class]]) {
@@ -820,13 +907,25 @@ static NSString * const kAuraLocalFileBookmarksKey = @"aura_tvbox_local_bookmark
                         }
                     }
                 }
+            } else {
+                [self logErrorWithCategory:@"API/Home"
+                                   message:[NSString stringWithFormat:@"ac=list invalid JSON site=%@ url=%@ status=%ld bytes=%lu error=%@",
+                                            site.name ?: site.key ?: @"", listURL.absoluteString ?: @"", (long)listStatus,
+                                            (unsigned long)listData.length, listParseErr.localizedDescription ?: @"non-dictionary JSON"]];
             }
         }
 
         [[self.session dataTaskWithURL:detailURL completionHandler:^(NSData *detailData, NSURLResponse *detailResp, NSError *detailError) {
             NSMutableArray<MRTVBoxVodItem *> *vods = [NSMutableArray array];
-            if (!detailError && detailData.length > 0) {
-                id json = [MRTVBoxSourceManager parseLenientJSONData:detailData error:nil];
+            NSInteger detailStatus = [MRTVBoxSourceManager httpStatusCodeFromResponse:detailResp];
+            if (detailError || detailStatus >= 400 || detailData.length == 0) {
+                [self logErrorWithCategory:@"API/Home"
+                                   message:[NSString stringWithFormat:@"ac=videolist failed site=%@ url=%@ status=%ld bytes=%lu error=%@",
+                                            site.name ?: site.key ?: @"", detailURL.absoluteString ?: @"", (long)detailStatus,
+                                            (unsigned long)detailData.length, detailError.localizedDescription ?: @"empty or HTTP error"]];
+            } else {
+                NSError *detailParseErr = nil;
+                id json = [MRTVBoxSourceManager parseLenientJSONData:detailData error:&detailParseErr];
                 if ([json isKindOfClass:[NSDictionary class]]) {
                     if (categories.count == 0) {
                         [self appendCategoriesFromJSON:json toArray:categories];
@@ -838,6 +937,11 @@ static NSString * const kAuraLocalFileBookmarksKey = @"aura_tvbox_local_bookmark
                             }
                         }
                     }
+                } else {
+                    [self logErrorWithCategory:@"API/Home"
+                                       message:[NSString stringWithFormat:@"ac=videolist invalid JSON site=%@ url=%@ status=%ld bytes=%lu error=%@",
+                                                site.name ?: site.key ?: @"", detailURL.absoluteString ?: @"", (long)detailStatus,
+                                                (unsigned long)detailData.length, detailParseErr.localizedDescription ?: @"non-dictionary JSON"]];
                 }
             }
 
@@ -899,15 +1003,23 @@ static NSString * const kAuraLocalFileBookmarksKey = @"aura_tvbox_local_bookmark
 
     NSURL *url = [self buildAPIURLForSite:site params:params];
     if (!url) {
+        [self logErrorWithCategory:@"API/Category"
+                           message:[NSString stringWithFormat:@"Invalid API URL site=%@ api=%@ typeId=%@ page=%ld",
+                                    site.name ?: site.key ?: @"", site.api ?: @"", typeId ?: @"", (long)page]];
         NSError *error = [NSError errorWithDomain:@"MRTVBoxSourceManager" code:-2 userInfo:@{NSLocalizedDescriptionKey: @"站点 API 地址无效"}];
         dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(@[], 1, error); });
         return;
     }
     [[self.session dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        NSInteger statusCode = [MRTVBoxSourceManager httpStatusCodeFromResponse:response];
         NSError *parseErr = error;
         id json = (!error && data.length > 0) ? [MRTVBoxSourceManager parseLenientJSONData:data error:&parseErr] : nil;
         NSArray *list = [json isKindOfClass:[NSDictionary class]] && [json[@"list"] isKindOfClass:[NSArray class]] ? json[@"list"] : nil;
         if (!list) {
+            [self logErrorWithCategory:@"API/Category"
+                               message:[NSString stringWithFormat:@"Category request failed site=%@ url=%@ status=%ld bytes=%lu error=%@",
+                                        site.name ?: site.key ?: @"", url.absoluteString ?: @"", (long)statusCode,
+                                        (unsigned long)data.length, parseErr.localizedDescription ?: @"missing list array"]];
             NSError *responseError = parseErr ?: [NSError errorWithDomain:@"MRTVBoxSourceManager" code:-11 userInfo:@{NSLocalizedDescriptionKey: @"站点未返回有效的频道数据"}];
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (completion) completion(@[], 1, responseError);
@@ -944,7 +1056,12 @@ static NSString * const kAuraLocalFileBookmarksKey = @"aura_tvbox_local_bookmark
         @"pg": [NSString stringWithFormat:@"%ld", (long)MAX(1, page)]
     }];
     [[self.session dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        NSInteger statusCode = [MRTVBoxSourceManager httpStatusCodeFromResponse:response];
         if (error || data.length == 0) {
+            [self logErrorWithCategory:@"API/Search"
+                               message:[NSString stringWithFormat:@"Search request failed site=%@ kw=%@ url=%@ status=%ld bytes=%lu error=%@",
+                                        site.name ?: site.key ?: @"", keyword ?: @"", url.absoluteString ?: @"", (long)statusCode,
+                                        (unsigned long)data.length, error.localizedDescription ?: @"empty response"]];
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (completion) completion(@[], 1, error);
             });
@@ -952,6 +1069,12 @@ static NSString * const kAuraLocalFileBookmarksKey = @"aura_tvbox_local_bookmark
         }
         NSError *parseErr = nil;
         id json = [MRTVBoxSourceManager parseLenientJSONData:data error:&parseErr];
+        if (parseErr || ![json isKindOfClass:[NSDictionary class]]) {
+            [self logErrorWithCategory:@"API/Search"
+                               message:[NSString stringWithFormat:@"Search JSON parse failed site=%@ kw=%@ url=%@ status=%ld bytes=%lu error=%@",
+                                        site.name ?: site.key ?: @"", keyword ?: @"", url.absoluteString ?: @"", (long)statusCode,
+                                        (unsigned long)data.length, parseErr.localizedDescription ?: @"non-dictionary JSON"]];
+        }
         NSMutableArray<MRTVBoxVodItem *> *items = [NSMutableArray array];
         NSInteger pageCount = 1;
         if ([json isKindOfClass:[NSDictionary class]]) {
@@ -984,17 +1107,29 @@ static NSString * const kAuraLocalFileBookmarksKey = @"aura_tvbox_local_bookmark
         @"ids": vodId
     }];
     [[self.session dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        NSInteger statusCode = [MRTVBoxSourceManager httpStatusCodeFromResponse:response];
         if (error || data.length == 0) {
+            [self logErrorWithCategory:@"API/Detail"
+                               message:[NSString stringWithFormat:@"Detail request failed site=%@ vodId=%@ url=%@ status=%ld bytes=%lu error=%@",
+                                        site.name ?: site.key ?: @"", vodId, url.absoluteString ?: @"", (long)statusCode,
+                                        (unsigned long)data.length, error.localizedDescription ?: @"empty response"]];
             dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(nil, error); });
             return;
         }
-        id json = [MRTVBoxSourceManager parseLenientJSONData:data error:nil];
+        NSError *parseErr = nil;
+        id json = [MRTVBoxSourceManager parseLenientJSONData:data error:&parseErr];
         MRTVBoxVodItem *detail = nil;
         if ([json isKindOfClass:[NSDictionary class]] && [json[@"list"] isKindOfClass:[NSArray class]]) {
             id first = [(NSArray *)json[@"list"] firstObject];
             if ([first isKindOfClass:[NSDictionary class]]) {
                 detail = [MRTVBoxVodItem itemFromDictionary:first siteKey:site.key];
             }
+        }
+        if (!detail) {
+            [self logErrorWithCategory:@"API/Detail"
+                               message:[NSString stringWithFormat:@"Detail parse returned empty site=%@ vodId=%@ url=%@ status=%ld bytes=%lu error=%@",
+                                        site.name ?: site.key ?: @"", vodId, url.absoluteString ?: @"", (long)statusCode,
+                                        (unsigned long)data.length, parseErr.localizedDescription ?: @"missing list[0]"]];
         }
         dispatch_async(dispatch_get_main_queue(), ^{
             if (completion) completion(detail, nil);
@@ -1066,6 +1201,8 @@ static NSString * const kAuraLocalFileBookmarksKey = @"aura_tvbox_local_bookmark
     }
     NSURL *url = [MRTVBoxSourceManager normalizedImageURLFromString:urlString];
     if (!url) {
+        [self logErrorWithCategory:@"Poster"
+                           message:[NSString stringWithFormat:@"Invalid poster URL: %@", urlString]];
         if (completion) completion(nil);
         return;
     }
@@ -1077,14 +1214,30 @@ static NSString * const kAuraLocalFileBookmarksKey = @"aura_tvbox_local_bookmark
     }
     [[self.session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         NSImage *img = nil;
-        NSInteger statusCode = [response isKindOfClass:[NSHTTPURLResponse class]]
-            ? [(NSHTTPURLResponse *)response statusCode]
-            : 200;
-        if (!error && statusCode >= 200 && statusCode < 400 && data.length > 0) {
+        NSInteger statusCode = [MRTVBoxSourceManager httpStatusCodeFromResponse:response];
+        NSString *mimeType = response.MIMEType ?: @"";
+        if (error) {
+            [self logErrorWithCategory:@"Poster"
+                               message:[NSString stringWithFormat:@"Poster download failed url=%@ referer=%@ error=%@",
+                                        url.absoluteString ?: urlString, referer ?: @"(none)", error.localizedDescription ?: @""]];
+        } else if (statusCode >= 400 || (statusCode > 0 && statusCode < 200)) {
+            [self logErrorWithCategory:@"Poster"
+                               message:[NSString stringWithFormat:@"Poster HTTP error url=%@ status=%ld mime=%@ referer=%@ bytes=%lu",
+                                        url.absoluteString ?: urlString, (long)statusCode, mimeType,
+                                        referer ?: @"(none)", (unsigned long)data.length]];
+        } else if (data.length == 0) {
+            [self logErrorWithCategory:@"Poster"
+                               message:[NSString stringWithFormat:@"Poster empty body url=%@ status=%ld mime=%@ referer=%@",
+                                        url.absoluteString ?: urlString, (long)statusCode, mimeType, referer ?: @"(none)"]];
+        } else {
             NSImage *decoded = [[NSImage alloc] initWithData:data];
             if (decoded && decoded.size.width > 0 && decoded.size.height > 0) {
                 img = decoded;
                 [self.imageCache setObject:img forKey:urlString];
+            } else {
+                [self logErrorWithCategory:@"Poster"
+                                   message:[NSString stringWithFormat:@"Poster decode failed url=%@ status=%ld mime=%@ bytes=%lu",
+                                            url.absoluteString ?: urlString, (long)statusCode, mimeType, (unsigned long)data.length]];
             }
         }
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -1246,6 +1399,11 @@ didReceiveResponse:(NSURLResponse *)response
               task:(NSURLSessionTask *)task
 didCompleteWithError:(nullable NSError *)error
 {
+    if (error && !([error.domain isEqualToString:NSURLErrorDomain] && error.code == NSURLErrorCancelled)) {
+        [[MRTVBoxSourceManager sharedManager] logErrorWithCategory:@"Resolve"
+                                                           message:[NSString stringWithFormat:@"Share page resolve failed url=%@ error=%@",
+                                                                    self.rawURL ?: @"", error.localizedDescription ?: @""]];
+    }
     if (self.finished) return;
     NSString *extracted = (!error && self.buffer.length > 0) ? [self extractM3U8FromBuffer] : nil;
     [self finishWithURL:(extracted ?: self.rawURL) session:session];
