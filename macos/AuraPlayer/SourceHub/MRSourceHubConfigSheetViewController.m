@@ -57,12 +57,21 @@
     }
 }
 
+- (void)dealloc
+{
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:NSSystemColorsDidChangeNotification object:nil];
+}
+
 - (void)viewDidLoad
 {
     [super viewDidLoad];
     [self setupUI];
     [self reloadLists];
     [self updateLoadButtonState];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(refreshAccentColors)
+                                                 name:NSSystemColorsDidChangeNotification
+                                               object:nil];
 }
 
 - (void)viewWillAppear
@@ -98,6 +107,20 @@
 {
     [super viewDidAppear];
     [self.view.window makeFirstResponder:self.urlField];
+    [self refreshAccentColors];
+}
+
+- (void)refreshAccentColors
+{
+    dispatch_block_t apply = ^{
+        self.loadButton.layer.backgroundColor = [NSColor controlAccentColor].CGColor;
+        [self reloadLists];
+    };
+    if (@available(macOS 11.0, *)) {
+        [self.view.effectiveAppearance performAsCurrentDrawingAppearance:apply];
+    } else {
+        apply();
+    }
 }
 
 - (void)cancelOperation:(id)sender

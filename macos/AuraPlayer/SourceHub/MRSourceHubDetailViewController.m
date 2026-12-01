@@ -55,14 +55,41 @@
     }
 }
 
+- (void)dealloc
+{
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:NSSystemColorsDidChangeNotification object:nil];
+}
+
 - (void)viewDidLoad
 {
     [super viewDidLoad];
     [self setupUI];
     [self populateUI];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(refreshAccentColors)
+                                                 name:NSSystemColorsDidChangeNotification
+                                               object:nil];
 
     if (self.vodItem.playSources.count == 0 && self.vodItem.vodId.length > 0) {
         [self loadFullDetail];
+    }
+}
+
+- (void)viewDidAppear
+{
+    [super viewDidAppear];
+    [self refreshAccentColors];
+}
+
+- (void)refreshAccentColors
+{
+    dispatch_block_t apply = ^{
+        self.playFirstBtn.layer.backgroundColor = [NSColor controlAccentColor].CGColor;
+    };
+    if (@available(macOS 11.0, *)) {
+        [self.view.effectiveAppearance performAsCurrentDrawingAppearance:apply];
+    } else {
+        apply();
     }
 }
 

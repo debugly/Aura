@@ -99,6 +99,7 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
 @property (nonatomic, strong) NSSearchField *searchField;
 @property (nonatomic, strong) NSButton *liveButton;
 @property (nonatomic, strong) NSButton *configButton;
+@property (nonatomic, strong) NSButton *emptyCTAButton;
 
 // Category bar
 @property (nonatomic, strong) NSScrollView *categoryScrollView;
@@ -157,10 +158,19 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
     }
 }
 
+- (void)dealloc
+{
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:NSSystemColorsDidChangeNotification object:nil];
+}
+
 - (void)viewDidLoad
 {
     [super viewDidLoad];
     [self setupLayout];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(refreshAccentColors)
+                                                 name:NSSystemColorsDidChangeNotification
+                                               object:nil];
     [self autoLoadLastSubscription];
 }
 
@@ -177,6 +187,22 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
         }
     }
     [self updateTopBarLeadingInset];
+    [self refreshAccentColors];
+}
+
+- (void)refreshAccentColors
+{
+    dispatch_block_t apply = ^{
+        CGColorRef accentCG = [NSColor controlAccentColor].CGColor;
+        self.configButton.layer.backgroundColor = accentCG;
+        self.emptyCTAButton.layer.backgroundColor = accentCG;
+    };
+    if (@available(macOS 11.0, *)) {
+        [self.view.effectiveAppearance performAsCurrentDrawingAppearance:apply];
+    } else {
+        apply();
+    }
+    [self updateCategoryHighlight];
 }
 
 - (void)viewDidLayout
@@ -394,6 +420,7 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
     [self.emptyStateView addSubview:self.emptySubLabel];
 
     NSButton *emptyCTA = [NSButton buttonWithTitle:@"导入 / 配置 JSON 源" target:self action:@selector(onConfigSourceClicked:)];
+    self.emptyCTAButton = emptyCTA;
     emptyCTA.focusRingType = NSFocusRingTypeNone;
     emptyCTA.translatesAutoresizingMaskIntoConstraints = NO;
     emptyCTA.bordered = NO;
@@ -863,18 +890,25 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
 
 - (void)updateCategoryHighlight
 {
-    for (NSUInteger i = 0; i < self.categoryButtons.count; i++) {
-        NSButton *btn = self.categoryButtons[i];
-        BOOL isSelected = NO;
-        if (i == 0 && self.selectedCategoryId.length == 0 && self.activeSearchKeyword.length == 0) {
-            isSelected = YES;
-        } else if (i > 0 && (i - 1) < self.categories.count) {
-            isSelected = [self.categories[i - 1].typeId isEqualToString:self.selectedCategoryId];
+    dispatch_block_t apply = ^{
+        for (NSUInteger i = 0; i < self.categoryButtons.count; i++) {
+            NSButton *btn = self.categoryButtons[i];
+            BOOL isSelected = NO;
+            if (i == 0 && self.selectedCategoryId.length == 0 && self.activeSearchKeyword.length == 0) {
+                isSelected = YES;
+            } else if (i > 0 && (i - 1) < self.categories.count) {
+                isSelected = [self.categories[i - 1].typeId isEqualToString:self.selectedCategoryId];
+            }
+            btn.layer.backgroundColor = isSelected
+                ? [NSColor controlAccentColor].CGColor
+                : [NSColor colorWithWhite:1.0 alpha:0.06].CGColor;
+            btn.contentTintColor = isSelected ? [NSColor whiteColor] : [NSColor colorWithWhite:1.0 alpha:0.78];
         }
-        btn.layer.backgroundColor = isSelected
-            ? [NSColor controlAccentColor].CGColor
-            : [NSColor colorWithWhite:1.0 alpha:0.06].CGColor;
-        btn.contentTintColor = isSelected ? [NSColor whiteColor] : [NSColor colorWithWhite:1.0 alpha:0.78];
+    };
+    if (@available(macOS 11.0, *)) {
+        [self.view.effectiveAppearance performAsCurrentDrawingAppearance:apply];
+    } else {
+        apply();
     }
 }
 
