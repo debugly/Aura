@@ -40,6 +40,13 @@ brew install --cask aura
 
 或在 GitHub 仓库的 **Releases** 页面下载 `Aura-macos-<版本>.zip`，解压后将 `AuraPlayer.app` 拖入「应用程序」文件夹。
 
+> [!NOTE]
+> 由于当前版本未进行 Apple 开发者签名，首次打开时可能会被 macOS Gatekeeper 拦截，提示「无法打开“AuraPlayer”，因为它来自身份不明的开发者」。请在终端执行以下命令解除拦截：
+>
+> ```sh
+> sudo xattr -r -d com.apple.quarantine /Applications/AuraPlayer.app
+> ```
+
 ## 本地构建与发布
 
 Android 与 macOS 的本地编译、运行调试以及 GitHub Actions 打包发布配置请查看：[doc/build.md](doc/build.md)。
