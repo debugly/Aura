@@ -96,7 +96,14 @@ cd android
 
 ### 安装
 
-在 GitHub 仓库的 **Releases** 页面下载 `Aura-macos-<版本>.zip`，解压后将 `AuraPlayer.app` 拖入「应用程序」文件夹即可。
+可通过 Homebrew 安装：
+
+```sh
+brew tap debugly/aura
+brew install --cask aura
+```
+
+或在 GitHub 仓库的 **Releases** 页面下载 `Aura-macos-<版本>.zip`，解压后将 `AuraPlayer.app` 拖入「应用程序」文件夹。
 
 ### 本地构建与运行
 
@@ -117,7 +124,13 @@ codesign --force --sign - macos/DerivedData/Build/Products/Release/AuraPlayer.ap
 
 ### GitHub 发布（macOS）
 
-在 **Actions → aura-macos → Run workflow** 手动触发发布。支持选择架构（默认 `universal`，包含 `arm64` 与 `x86_64`），自动递增版本号（`Aura-macos-<版本>`），打包 `AuraPlayer.app` 并发布 GitHub Release。[macOS 发布工作流](.github/workflows/aura-macos.yml)
+在 **Actions → aura-macos → Run workflow** 手动触发发布。支持选择架构（默认 `universal`，包含 `arm64` 与 `x86_64`），自动递增版本号（`Aura-macos-<版本>`），打包并重签 `AuraPlayer.app`，先创建 Draft Release，同步更新 `debugly/homebrew-aura` 的 `Casks/aura.rb` 后再正式发布（若更新 Tap 失败会自动清理草稿与 Tag）。[macOS 发布工作流](.github/workflows/aura-macos.yml)
+
+正式发布（`publish: true`）需要在仓库 **Settings → Environments → `workflow`** 下配置：
+
+| Secret | 说明 |
+| --- | --- |
+| `HOMEBREW_DEPLOY_KEY` | `debugly/homebrew-aura` 仓库具有写权限的 Deploy Key 私钥 |
 
 ---
 

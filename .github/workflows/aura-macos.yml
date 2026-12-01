@@ -1,4 +1,6 @@
 name: aura-macos
+# 给 macOS 的 Aura 单独发一个 release：tag 和 zip 文件名都叫 Aura-macos-<version>。
+# 更新 homebrew-aura 用部署密钥（secret: HOMEBREW_DEPLOY_KEY），不用 PAT。
 
 on:
   workflow_dispatch:
@@ -30,6 +32,8 @@ jobs:
     name: Build and publish macOS app
     runs-on: macos-26
     timeout-minutes: 30
+    # HOMEBREW_DEPLOY_KEY 位于 Environments -> workflow，需要显式绑定才能读取。
+    environment: workflow
     defaults:
       run:
         shell: bash
@@ -39,7 +43,31 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          fetch-tags: true
           persist-credentials: false
+
+      # 内建 github.token 只能写当前仓库；更新 tap 需要跨仓库凭据。
+      # 提前检查，避免 Release 已发布后才发现 secret 缺失。
+      - name: Check Homebrew deploy key
+        if: ${{ inputs.publish == true }}
+        env:
+          HOMEBREW_DEPLOY_KEY: ${{ secrets.HOMEBREW_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$HOMEBREW_DEPLOY_KEY" ]]; then
+            echo "::error::请在 Environments -> workflow 配置 HOMEBREW_DEPLOY_KEY（homebrew-aura 的写权限部署密钥私钥）"
+            exit 1
+          fi
+          KEY="$RUNNER_TEMP/homebrew-aura-deploy-key"
+          install -m 600 /dev/null "$KEY"
+          printf '%s\n' "$HOMEBREW_DEPLOY_KEY" > "$KEY"
+          export GIT_SSH_COMMAND="ssh -i $KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          TAP_DIR=$(mktemp -d "$RUNNER_TEMP/homebrew-aura.XXXXXX")
+          git clone --depth 1 git@github.com:debugly/homebrew-aura.git "$TAP_DIR"
+          # 即使没有新提交，push dry-run 也要通过 receive-pack 的写权限检查。
+          # 失败就立即停止，不消耗完整构建时间，也不创建 Release。
+          git -C "$TAP_DIR" push --dry-run origin HEAD
+          echo "TAP_DIR=$TAP_DIR" >> "$GITHUB_ENV"
 
       - name: Determine macOS version
         env:
@@ -85,7 +113,7 @@ jobs:
       - name: Generate changelog
         run: |
           APP="$RUNNER_TEMP/DerivedData/Build/Products/Release/AuraPlayer.app"
-          MIN_MACOS=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP/Contents/Info.plist" 2>/dev/null || echo '11.5')
+          MIN_MACOS=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP/Contents/Info.plist" 2>/dev/null || echo '12.0')
           {
             printf 'Aura macOS %s\n\n' "$VERSION"
             echo "- \`${TAG}.zip\` (bundle id \`cn.debugly.AuraPlayer\`)"
@@ -97,11 +125,97 @@ jobs:
             fi
           } > "$RUNNER_TEMP/aura-macos-release-notes.md"
 
-      - name: Publish GitHub Release
+      - name: Create draft release
+        id: draft_release
         if: ${{ inputs.publish == true }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+          set -euo pipefail
+          # 只允许使用新 tag，确保失败清理不会删除此前已有的 tag。
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" > /dev/null 2>&1; then
+            echo "::error::tag ${TAG} 已存在，停止发布"
+            exit 1
+          fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
             --title "Aura macOS $VERSION" \
-            --notes-file "$RUNNER_TEMP/aura-macos-release-notes.md" "dist/${TAG}.zip"
+            --notes-file "$RUNNER_TEMP/aura-macos-release-notes.md" \
+            "dist/${TAG}.zip"
+          echo "created=true" >> "$GITHUB_OUTPUT"
+
+      - name: Update Homebrew formula (homebrew-aura tap)
+        id: homebrew
+        if: ${{ inputs.publish == true }}
+        env:
+          HOMEBREW_DEPLOY_KEY: ${{ secrets.HOMEBREW_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          KEY="$RUNNER_TEMP/homebrew-aura-deploy-key"
+          install -m 600 /dev/null "$KEY"
+          printf '%s\n' "$HOMEBREW_DEPLOY_KEY" > "$KEY"
+          export GIT_SSH_COMMAND="ssh -i $KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+
+          RELEASE_ZIP="dist/${TAG}.zip"
+          SHA256=$(shasum -a 256 "$RELEASE_ZIP" | awk '{print $1}')
+          echo "SHA256: $SHA256"
+
+          cat > "$RUNNER_TEMP/aura.rb" << 'FORMULA'
+          cask "aura" do
+            version "VERSION_PLACEHOLDER"
+            sha256 "SHA256_PLACEHOLDER"
+
+            url "https://github.com/debugly/Aura/releases/download/Aura-macos-#{version}/Aura-macos-#{version}.zip"
+            name "Aura"
+            desc "Multi-platform video player based on FSPlayer"
+            homepage "https://github.com/debugly/Aura"
+
+            app "AuraPlayer.app"
+
+            zap trash: [
+              "~/Library/Preferences/cn.debugly.AuraPlayer.plist",
+              "~/Library/Caches/cn.debugly.AuraPlayer",
+              "~/Library/Application Support/CrashReporter/AuraPlayer*",
+            ]
+          end
+          FORMULA
+
+          sed -i "" "s/VERSION_PLACEHOLDER/${VERSION}/g; s/SHA256_PLACEHOLDER/${SHA256}/g" "$RUNNER_TEMP/aura.rb"
+
+          # 复用构建前已完成推送认证检查的 checkout。
+          cd "$TAP_DIR"
+          mkdir -p Casks
+          cp "$RUNNER_TEMP/aura.rb" Casks/aura.rb
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          git add Casks/aura.rb
+          if git diff --cached --quiet; then
+            echo "No changes to formula"
+          else
+            git commit -m "chore: update aura to ${VERSION}"
+            git push
+            echo "Formula updated successfully"
+          fi
+
+      - name: Publish release after Homebrew update
+        if: ${{ inputs.publish == true }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false
+
+      # Homebrew 失败时保持 job 失败，同时撤销本次草稿及其 tag。
+      - name: Clean up release after Homebrew failure
+        if: ${{ failure() && steps.draft_release.outputs.created == 'true' && steps.homebrew.outcome == 'failure' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # 草稿可能尚未创建 Git tag，--cleanup-tag 会在这种情况下报 HTTP 422。
+          # Release 和 tag 分开清理；只在 tag 确实存在时删除它。
+          gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" > /dev/null 2>&1; then
+            gh api --method DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/${TAG}"
+          else
+            echo "Tag ${TAG} does not exist; release cleanup complete"
+          fi
