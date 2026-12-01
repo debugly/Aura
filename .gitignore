@@ -28,3 +28,5 @@ Pods/
 # Python
 __pycache__/
 *.pyc
+macos/AuraPlayer.xcworkspace/xcshareddata
+macos/AuraPlayer.xcodeproj/xcuserdata
