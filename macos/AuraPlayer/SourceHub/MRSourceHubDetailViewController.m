@@ -31,6 +31,7 @@
 @property (nonatomic, strong) NSScrollView *episodesScrollView;
 @property (nonatomic, strong) MRDetailFlippedView *episodesContainer;
 @property (nonatomic, strong) NSProgressIndicator *spinner;
+@property (nonatomic, strong) NSButton *closeButton;
 @property (nonatomic, strong) NSButton *playFirstBtn;
 @end
 
@@ -65,6 +66,7 @@
     [super viewDidLoad];
     [self setupUI];
     [self populateUI];
+    [self refreshAccentColors];
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(refreshAccentColors)
                                                  name:NSSystemColorsDidChangeNotification
@@ -84,7 +86,9 @@
 - (void)refreshAccentColors
 {
     dispatch_block_t apply = ^{
-        self.playFirstBtn.layer.backgroundColor = [NSColor controlAccentColor].CGColor;
+        CGColorRef accentCG = [NSColor controlAccentColor].CGColor;
+        self.playFirstBtn.layer.backgroundColor = accentCG;
+        self.closeButton.layer.backgroundColor = accentCG;
     };
     if (@available(macOS 11.0, *)) {
         [self.view.effectiveAppearance performAsCurrentDrawingAppearance:apply];
@@ -102,8 +106,13 @@
     NSButton *closeBtn = [NSButton buttonWithTitle:@"返回" target:self action:@selector(onCloseClicked:)];
     closeBtn.focusRingType = NSFocusRingTypeNone;
     closeBtn.translatesAutoresizingMaskIntoConstraints = NO;
-    closeBtn.bezelStyle = NSBezelStyleRounded;
-    closeBtn.controlSize = NSControlSizeRegular;
+    closeBtn.bordered = NO;
+    closeBtn.wantsLayer = YES;
+    closeBtn.layer.cornerRadius = 6.0;
+    closeBtn.layer.backgroundColor = [NSColor controlAccentColor].CGColor;
+    closeBtn.font = [NSFont systemFontOfSize:12 weight:NSFontWeightSemibold];
+    closeBtn.contentTintColor = [NSColor whiteColor];
+    self.closeButton = closeBtn;
     [self.view addSubview:closeBtn];
 
     // Poster
@@ -154,7 +163,10 @@
     self.synopsisLabel.font = [NSFont systemFontOfSize:12 weight:NSFontWeightRegular];
     self.synopsisLabel.textColor = [NSColor colorWithWhite:1.0 alpha:0.78];
     self.synopsisLabel.maximumNumberOfLines = 4;
-    self.synopsisLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+    self.synopsisLabel.lineBreakMode = NSLineBreakByWordWrapping;
+    self.synopsisLabel.cell.truncatesLastVisibleLine = YES;
+    [self.synopsisLabel setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [self.synopsisLabel setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationVertical];
     [self.view addSubview:self.synopsisLabel];
 
     self.playFirstBtn = [NSButton buttonWithTitle:@"▶  立即播放" target:self action:@selector(onPlayFirstClicked:)];
@@ -213,6 +225,8 @@
     [NSLayoutConstraint activateConstraints:@[
         [closeBtn.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:16],
         [closeBtn.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-20],
+        [closeBtn.widthAnchor constraintEqualToConstant:72],
+        [closeBtn.heightAnchor constraintEqualToConstant:26],
 
         [self.posterView.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:20],
         [self.posterView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:24],
@@ -234,6 +248,7 @@
         [self.synopsisLabel.topAnchor constraintEqualToAnchor:credits.bottomAnchor constant:8],
         [self.synopsisLabel.leadingAnchor constraintEqualToAnchor:self.titleLabel.leadingAnchor],
         [self.synopsisLabel.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-24],
+        [self.synopsisLabel.bottomAnchor constraintLessThanOrEqualToAnchor:self.playFirstBtn.topAnchor constant:-10],
 
         [self.playFirstBtn.leadingAnchor constraintEqualToAnchor:self.titleLabel.leadingAnchor],
         [self.playFirstBtn.bottomAnchor constraintEqualToAnchor:self.posterView.bottomAnchor],
@@ -297,6 +312,7 @@
     self.castLabel.stringValue = actors.length ? [@"主演：" stringByAppendingString:actors] : @"";
     self.castLabel.toolTip = self.castLabel.stringValue;
     self.synopsisLabel.stringValue = self.vodItem.vodContent.length > 0 ? self.vodItem.vodContent : @"暂无简介";
+    self.synopsisLabel.toolTip = self.synopsisLabel.stringValue;
 
     __weak typeof(self) weakSelf = self;
     [[MRTVBoxSourceManager sharedManager] loadImageWithURLString:self.vodItem.vodPic completion:^(NSImage * _Nullable image) {
