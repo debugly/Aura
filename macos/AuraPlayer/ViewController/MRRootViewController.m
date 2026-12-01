@@ -139,6 +139,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
 
 @interface MRVolumeHoverPillView : NSView {
     NSTrackingArea *_trackingArea;
+    BOOL _sliderVisible;
 }
 @property (nonatomic, strong) MRHoverColorButton *volumeBtn;
 @property (nonatomic, strong) NSView *sliderContainer;
@@ -217,6 +218,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     self.volumeSlider.maxValue = 1.0;
     self.volumeSlider.doubleValue = [MRCocoaBindingUserDefault volume];
     self.volumeSlider.vertical = YES;
+    self.volumeSlider.toolTip = @"调节音量";
     [self.sliderContainer addSubview:self.volumeSlider];
     
     [NSLayoutConstraint activateConstraints:@[
@@ -231,6 +233,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
 }
 
 - (void)onSliderChanged:(NSSlider *)sender {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(hideSliderContainerIfNeeded) object:nil];
     [MRCocoaBindingUserDefault setVolume:sender.doubleValue];
     if (self.target && self.action) {
         #pragma clang diagnostic push
@@ -240,16 +243,66 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     }
 }
 
+- (BOOL)isPointerInsideBounds {
+    if (!self.window) return NO;
+    NSPoint mouseLocation = [self.window mouseLocationOutsideOfEventStream];
+    NSPoint localPoint = [self convertPoint:mouseLocation fromView:nil];
+    return NSPointInRect(localPoint, self.bounds);
+}
+
+- (void)showSliderContainer {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(hideSliderContainerIfNeeded) object:nil];
+    if (_sliderVisible && !self.sliderContainer.isHidden && self.sliderContainer.alphaValue >= 0.99) {
+        return;
+    }
+    _sliderVisible = YES;
+    self.sliderContainer.hidden = NO;
+    [NSAnimationContext runAnimationGroup:^(NSAnimationContext * _Nonnull context) {
+        context.duration = 0.18;
+        self.sliderContainer.animator.alphaValue = 1.0;
+    } completionHandler:nil];
+}
+
+- (void)scheduleHideSliderContainer {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(hideSliderContainerIfNeeded) object:nil];
+    [self performSelector:@selector(hideSliderContainerIfNeeded) withObject:nil afterDelay:0.35];
+}
+
+- (void)hideSliderContainerIfNeeded {
+    // Keep open if pointer moved back inside or user is actively dragging the slider
+    if ([self isPointerInsideBounds] || ([NSEvent pressedMouseButtons] & 1) != 0) {
+        return;
+    }
+    _sliderVisible = NO;
+    [NSAnimationContext runAnimationGroup:^(NSAnimationContext * _Nonnull context) {
+        context.duration = 0.2;
+        self.sliderContainer.animator.alphaValue = 0.0;
+    } completionHandler:^{
+        if (!self->_sliderVisible) {
+            self.sliderContainer.hidden = YES;
+        }
+    }];
+}
+
 - (NSView *)hitTest:(NSPoint)point {
     if (self.isHidden || self.alphaValue < 0.01) return nil;
     
-    if (!self.volumeSlider.isHidden) {
-        NSPoint pointInSlider = [self convertPoint:point toView:self.sliderContainer];
+    NSPoint localPoint = [self convertPoint:point fromView:self.superview];
+    if (!self.sliderContainer.isHidden) {
+        NSPoint pointInSlider = [self convertPoint:localPoint toView:self.sliderContainer];
         if ([self.sliderContainer mouse:pointInSlider inRect:self.sliderContainer.bounds]) {
             return [self.sliderContainer hitTest:pointInSlider];
         }
     }
-    return [super hitTest:point];
+    NSPoint pointInBtn = [self convertPoint:localPoint toView:self.volumeBtn];
+    if ([self.volumeBtn mouse:pointInBtn inRect:self.volumeBtn.bounds]) {
+        return [self.volumeBtn hitTest:pointInBtn];
+    }
+    // Keep the transparent bridge between button and slider interactive only while open
+    if (!self.sliderContainer.isHidden && NSPointInRect(localPoint, self.bounds)) {
+        return self;
+    }
+    return nil;
 }
 
 - (void)updateTrackingAreas {
@@ -258,11 +311,9 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
         [self removeTrackingArea:_trackingArea];
     }
     
-    // Tracking rect covers both button (0, 0, 36, 36) and slider container (0, 44, 36, 120)
-    NSRect trackingRect = NSMakeRect(0, 0, 36, 164);
-    
-    int opts = (NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways);
-    _trackingArea = [[NSTrackingArea alloc] initWithRect:trackingRect
+    // Tracking rect covers button, bridge gap, and slider container with extra horizontal margin
+    NSTrackingAreaOptions opts = (NSTrackingMouseEnteredAndExited | NSTrackingMouseMoved | NSTrackingActiveAlways);
+    _trackingArea = [[NSTrackingArea alloc] initWithRect:self.bounds
                                                  options:opts
                                                    owner:self
                                                 userInfo:nil];
@@ -270,26 +321,29 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
 }
 
 - (void)mouseEntered:(NSEvent *)event {
+    [self handlePointerEvent:event];
+}
+
+- (void)mouseMoved:(NSEvent *)event {
+    [self handlePointerEvent:event];
+}
+
+- (void)handlePointerEvent:(NSEvent *)event {
     NSPoint localPoint = [self convertPoint:event.locationInWindow fromView:nil];
-    if (self.volumeSlider.isHidden && localPoint.y > 36) {
+    if (_sliderVisible) {
+        [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(hideSliderContainerIfNeeded) object:nil];
         return;
     }
-    
-    [NSAnimationContext runAnimationGroup:^(NSAnimationContext * _Nonnull context) {
-        context.duration = 0.2;
-        context.allowsImplicitAnimation = YES;
-        self.sliderContainer.hidden = NO;
-        self.sliderContainer.alphaValue = 1.0;
-    } completionHandler:nil];
+    // Only expand when pointer actually hovers the bottom volume button area
+    if (localPoint.y <= 38.0) {
+        [self showSliderContainer];
+    }
 }
 
 - (void)mouseExited:(NSEvent *)event {
-    [NSAnimationContext runAnimationGroup:^(NSAnimationContext * _Nonnull context) {
-        context.duration = 0.2;
-        context.allowsImplicitAnimation = YES;
-        self.sliderContainer.hidden = YES;
-        self.sliderContainer.alphaValue = 0.0;
-    } completionHandler:nil];
+    if (_sliderVisible) {
+        [self scheduleHideSliderContainer];
+    }
 }
 
 @end
@@ -425,6 +479,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
 
 - (void)updateVolumeButtonImage:(NSButton *)btn {
     float currentVolume = [MRCocoaBindingUserDefault volume];
+    btn.toolTip = currentVolume <= 0 ? @"取消静音" : @"静音";
     if (@available(macOS 11.0, *)) {
         if (currentVolume <= 0) {
             btn.image = [NSImage imageWithSystemSymbolName:@"speaker.slash.fill" accessibilityDescription:nil];
@@ -441,6 +496,11 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
 }
 
 - (void)updatePlayPauseBtnState:(BOOL)isPaused {
+    NSString *tip = isPaused ? @"播放" : @"暂停";
+    self.playCtrlBtn.toolTip = tip;
+    if (self.rightPlayPauseBtn) {
+        self.rightPlayPauseBtn.toolTip = tip;
+    }
     if (isPaused) {
         if (@available(macOS 11.0, *)) {
             NSImage *img = [NSImage imageWithSystemSymbolName:@"play.fill" accessibilityDescription:nil];
@@ -540,7 +600,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     } else {
         sourceHubBtn.image = [NSImage imageNamed:NSImageNameNetwork];
     }
-    sourceHubBtn.toolTip = @"影视库 / JSON 源";
+    sourceHubBtn.toolTip = @"影视库";
     [sourceHubBtn.widthAnchor constraintEqualToConstant:20].active = YES;
     [sourceHubBtn.heightAnchor constraintEqualToConstant:20].active = YES;
     sourceHubBtn.target = self;
@@ -552,6 +612,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     } else {
         self.playlistBtn.image = [NSImage imageNamed:NSImageNameListViewTemplate];
     }
+    self.playlistBtn.toolTip = @"播放列表";
     [self.playlistBtn.widthAnchor constraintEqualToConstant:20].active = YES;
     [self.playlistBtn.heightAnchor constraintEqualToConstant:20].active = YES;
     self.playlistBtn.target = self;
@@ -563,6 +624,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     } else {
         self.settingsBtn.image = [NSImage imageNamed:NSImageNameAdvanced];
     }
+    self.settingsBtn.toolTip = @"播放设置";
     [self.settingsBtn.widthAnchor constraintEqualToConstant:20].active = YES;
     [self.settingsBtn.heightAnchor constraintEqualToConstant:20].active = YES;
     self.settingsBtn.target = self;
@@ -574,6 +636,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     } else {
         self.fullscreenBtn.image = [NSImage imageNamed:NSImageNameEnterFullScreenTemplate];
     }
+    self.fullscreenBtn.toolTip = @"全屏";
     [self.fullscreenBtn.widthAnchor constraintEqualToConstant:20].active = YES;
     [self.fullscreenBtn.heightAnchor constraintEqualToConstant:20].active = YES;
     self.fullscreenBtn.target = self;
@@ -670,7 +733,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
         
         [self.volumePillView.centerXAnchor constraintEqualToAnchor:volumePlaceholder.centerXAnchor],
         [self.volumePillView.bottomAnchor constraintEqualToAnchor:volumePlaceholder.bottomAnchor],
-        [self.volumePillView.widthAnchor constraintEqualToConstant:36],
+        [self.volumePillView.widthAnchor constraintEqualToConstant:48],
         [self.volumePillView.heightAnchor constraintEqualToConstant:164]
     ]];
     
@@ -685,6 +748,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
         cameraImg = [NSImage imageNamed:NSImageNameShareTemplate];
     }
     screenshotBtn.image = cameraImg;
+    screenshotBtn.toolTip = @"截图";
     screenshotBtn.target = self;
     screenshotBtn.action = @selector(onCaptureShot);
     self.screenshotBtn = screenshotBtn;
@@ -3356,6 +3420,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
 
 - (void)updateFullscreenButtonImage:(BOOL)isFullScreen {
     if (!self.fullscreenBtn) return;
+    self.fullscreenBtn.toolTip = isFullScreen ? @"退出全屏" : @"全屏";
     if (@available(macOS 11.0, *)) {
         if (isFullScreen) {
             self.fullscreenBtn.image = [NSImage imageWithSystemSymbolName:@"arrow.down.right.and.arrow.up.left" accessibilityDescription:nil];

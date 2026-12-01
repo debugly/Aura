@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<document type="com.apple.InterfaceBuilder3.Cocoa.XIB" version="3.0" toolsVersion="25098" targetRuntime="MacOSX.Cocoa" propertyAccessControl="none" useAutolayout="YES" customObjectInstantitationMethod="direct">
+<document type="com.apple.InterfaceBuilder3.Cocoa.XIB" version="3.0" toolsVersion="25408" targetRuntime="MacOSX.Cocoa" propertyAccessControl="none" useAutolayout="YES" customObjectInstantitationMethod="direct">
     <dependencies>
         <deployment identifier="macosx"/>
-        <plugIn identifier="com.apple.InterfaceBuilder.CocoaPlugin" version="25098"/>
+        <plugIn identifier="com.apple.InterfaceBuilder.CocoaPlugin" version="25408"/>
     </dependencies>
     <objects>
         <customObject id="-2" userLabel="File's Owner" customClass="NSApplication">
@@ -79,7 +79,7 @@
                                     <action selector="openInputURLViewController:" target="-1" id="Mh5-vU-6sY"/>
                                 </connections>
                             </menuItem>
-                            <menuItem title="影视库 / JSON 源…" keyEquivalent="j" id="AuR-Sh-Jb1">
+                            <menuItem title="影视库" keyEquivalent="j" id="AuR-Sh-Jb1">
                                 <connections>
                                     <action selector="openSourceHub:" target="Voe-Tx-rLC" id="AuR-Sh-Ac1"/>
                                 </connections>
