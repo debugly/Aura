@@ -28,6 +28,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          fetch-tags: true
           persist-credentials: false
 
       - name: Set up JDK 17
@@ -85,8 +86,10 @@ jobs:
             echo '- Android 5.0（API 21）及以上'
             echo '- 应用包名 `com.debugly.aura`'
             if [[ -n "$PREV_TAG" ]] && git rev-parse --verify --quiet "refs/tags/$PREV_TAG^{commit}" > /dev/null; then
-              printf '\n## 自 %s 以来的更新\n\n' "$PREV_TAG"
-              git log --no-merges --format='- %s' "$PREV_TAG..HEAD"
+              changelog=$(git log --no-merges --format='- %s' "$PREV_TAG..HEAD")
+              if [[ -n "$changelog" ]]; then
+                printf '\n## 自 %s 以来的更新\n\n%s\n' "$PREV_TAG" "$changelog"
+              fi
             fi
           } > "$RUNNER_TEMP/aura-android-release-notes.md"
 

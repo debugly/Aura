@@ -124,8 +124,10 @@ jobs:
             echo '将 `AuraPlayer.app` 放入「应用程序」文件夹后，在终端执行以下命令即可解除拦截：'
             printf '\n```sh\nsudo xattr -r -d com.apple.quarantine /Applications/AuraPlayer.app\n```\n'
             if [[ -n "$PREV_TAG" ]] && git rev-parse --verify --quiet "refs/tags/$PREV_TAG^{commit}" > /dev/null; then
-              printf '\n## 自 %s 以来的更新\n\n' "$PREV_TAG"
-              git log --no-merges --format='- %s' "$PREV_TAG..HEAD"
+              changelog=$(git log --no-merges --format='- %s' "$PREV_TAG..HEAD")
+              if [[ -n "$changelog" ]]; then
+                printf '\n## 自 %s 以来的更新\n\n%s\n' "$PREV_TAG" "$changelog"
+              fi
             fi
           } > "$RUNNER_TEMP/aura-macos-release-notes.md"
 

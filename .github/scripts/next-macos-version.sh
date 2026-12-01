@@ -11,7 +11,8 @@ highest_release_version() {
     tail -n 1
 }
 
-previous=$(printf '%s\n' "$releases" | awk -F '\t' '$2 == "false" { print $1 }' | highest_release_version)
+# 仅从当前分支（HEAD 可达历史）中查找上一个同平台 tag，用于生成本次变更记录。
+previous=$(git tag --merged HEAD --list "${prefix}*" | highest_release_version)
 latest=$(
   {
     printf '%s\n' "$releases" | cut -f1
