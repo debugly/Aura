@@ -29,7 +29,6 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
-import com.debugly.aura.activities.FileExplorerActivity;
 import com.debugly.aura.tv.model.TVBoxModels.Category;
 import com.debugly.aura.tv.model.TVBoxModels.LiveSource;
 import com.debugly.aura.tv.model.TVBoxModels.PlaylistItemMeta;
@@ -1146,16 +1145,6 @@ public class SourceHubTvActivity extends Activity {
         LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rowLp.topMargin = TvUiKit.dp(this, 16);
-
-        TextView localFilesBtn = TvUiKit.makeActionButton(this, "浏览本地文件", false);
-        localFilesBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                dlg.dismiss();
-                FileExplorerActivity.intentTo(SourceHubTvActivity.this);
-            }
-        });
-        btnRow.addView(localFilesBtn);
 
         btnRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
 
