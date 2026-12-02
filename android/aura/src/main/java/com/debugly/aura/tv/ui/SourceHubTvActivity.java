@@ -58,7 +58,6 @@ public class SourceHubTvActivity extends Activity {
     private EditText mSearchEdit;
     private TextView mSearchBtn;
     private TextView mLiveBtn;
-    private TextView mOpenUrlBtn;
     private TextView mConfigBtn;
 
     // Category bar
@@ -306,19 +305,6 @@ public class SourceHubTvActivity extends Activity {
         liveLp.leftMargin = TvUiKit.dp(this, 10);
         topBar.addView(mLiveBtn, liveLp);
         setLiveButtonEnabled(false);
-
-        // Direct URL / Local Files button
-        mOpenUrlBtn = TvUiKit.makeActionButton(this, "直链 / 本地", false);
-        mOpenUrlBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showOpenUrlOrFileDialog();
-            }
-        });
-        LinearLayout.LayoutParams openLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        openLp.leftMargin = TvUiKit.dp(this, 8);
-        topBar.addView(mOpenUrlBtn, openLp);
 
         // Config Source button
         mConfigBtn = TvUiKit.makeActionButton(this, "配置 JSON 源", true);
@@ -1086,114 +1072,6 @@ public class SourceHubTvActivity extends Activity {
 
         wrap.addView(card, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        dlg.setContentView(wrap);
-        dlg.show();
-    }
-
-    private void showOpenUrlOrFileDialog() {
-        final Dialog dlg = new Dialog(this, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen);
-        LinearLayout wrap = new LinearLayout(this);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setGravity(Gravity.CENTER);
-        wrap.setBackgroundColor(Color.parseColor("#B4000000"));
-        int padH = TvUiKit.dp(this, 200);
-        wrap.setPadding(padH, TvUiKit.dp(this, 90), padH, TvUiKit.dp(this, 90));
-
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(TvUiKit.roundedRect(
-                TvUiKit.COLOR_BG_CARD,
-                TvUiKit.dp(this, 12),
-                Color.parseColor("#354056"),
-                TvUiKit.dp(this, 1.5f)
-        ));
-        int inner = TvUiKit.dp(this, 20);
-        card.setPadding(inner, inner, inner, inner);
-
-        TextView title = new TextView(this);
-        title.setText("播放网络直链 / 浏览本地文件");
-        title.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        card.addView(title);
-
-        final EditText input = new EditText(this);
-        input.setSingleLine(true);
-        input.setHint("输入视频直链（.m3u8 / .mp4 / rtsp / http）或 .m3u 播放列表");
-        input.setHintTextColor(TvUiKit.COLOR_TEXT_MUTED);
-        input.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
-        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        int pad = TvUiKit.dp(this, 10);
-        input.setPadding(pad, pad, pad, pad);
-        TvUiKit.bindTvFocusStyle(
-                input,
-                TvUiKit.COLOR_BG_INPUT,
-                Color.parseColor("#141923"),
-                Color.parseColor("#2E374B"),
-                TvUiKit.COLOR_ACCENT_BRIGHT,
-                8f,
-                1.0f
-        );
-        LinearLayout.LayoutParams inLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        inLp.topMargin = TvUiKit.dp(this, 12);
-        card.addView(input, inLp);
-
-        LinearLayout btnRow = new LinearLayout(this);
-        btnRow.setOrientation(LinearLayout.HORIZONTAL);
-        btnRow.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rowLp.topMargin = TvUiKit.dp(this, 16);
-
-        btnRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
-
-        TextView cancelBtn = TvUiKit.makeActionButton(this, "取消", false);
-        cancelBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                dlg.dismiss();
-            }
-        });
-        btnRow.addView(cancelBtn);
-
-        TextView playBtn = TvUiKit.makeActionButton(this, "▶ 立即播放", true);
-        LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        pLp.leftMargin = TvUiKit.dp(this, 10);
-        playBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                final String url = input.getText() != null ? input.getText().toString().trim() : "";
-                if (url.isEmpty()) return;
-                dlg.dismiss();
-                if (M3UParser.isM3UUrl(url)) {
-                    setLoading(true, "正在解析播放列表…");
-                    M3UParser.parseM3UUrl(SourceHubTvActivity.this, url, false, new M3UParser.Callback() {
-                        @Override
-                        public void onResult(List<PlaylistItemMeta> items, Exception error) {
-                            setLoading(false, "就绪");
-                            if (items != null && !items.isEmpty()) {
-                                AuraTvPlayerActivity.launchWithPlaylist(SourceHubTvActivity.this, items, 0, false);
-                            } else {
-                                List<PlaylistItemMeta> single = new ArrayList<>();
-                                single.add(new PlaylistItemMeta(url, url, "", "", false));
-                                AuraTvPlayerActivity.launchWithPlaylist(SourceHubTvActivity.this, single, 0, false);
-                            }
-                        }
-                    });
-                } else {
-                    List<PlaylistItemMeta> single = new ArrayList<>();
-                    single.add(new PlaylistItemMeta(url, url, "", "", false));
-                    AuraTvPlayerActivity.launchWithPlaylist(SourceHubTvActivity.this, single, 0, false);
-                }
-            }
-        });
-        btnRow.addView(playBtn, pLp);
-
-        card.addView(btnRow, rowLp);
-        wrap.addView(card, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         dlg.setContentView(wrap);
         dlg.show();
     }
