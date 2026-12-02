@@ -414,19 +414,6 @@ public class SourceHubTvActivity extends Activity {
         });
         emptyActionRow.addView(mEmptyCtaBtn);
 
-        TextView quickIptvBtn = TvUiKit.makeActionButton(this, "一键加载 IPTV-udpxy 源", false);
-        quickIptvBtn.setPadding(TvUiKit.dp(this, 18), TvUiKit.dp(this, 10), TvUiKit.dp(this, 18), TvUiKit.dp(this, 10));
-        quickIptvBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                loadConfigFromUrl(SourceConfigDialog.PRESET_IPTV_M3U, false, true);
-            }
-        });
-        LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        qLp.leftMargin = TvUiKit.dp(this, 12);
-        emptyActionRow.addView(quickIptvBtn, qLp);
-
         mEmptyStateView.addView(emptyActionRow, eActLp);
         contentFrame.addView(mEmptyStateView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));

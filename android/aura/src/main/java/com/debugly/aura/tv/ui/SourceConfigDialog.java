@@ -41,7 +41,7 @@ import java.util.Set;
 /**
  * Redesigned TV Source Configuration Modal (1:1 feature parity with macOS MRSourceHubConfigSheetViewController).
  * - Clean dark card layout without oversized app logo
- * - Input field with clipboard paste, local JSON/M3U browser, and quick preset
+ * - Input field with clipboard paste and local JSON/M3U browser
  * - Append (default, aggregate multiple sources) vs Overwrite toggle
  * - Active aggregated sources list with Copy, Remove single source, and Clear All
  * - Saved history list with Active status badge, Fill, Load/Reload, and Delete
@@ -52,8 +52,6 @@ public class SourceConfigDialog extends Dialog {
         void onLoadSource(String urlOrPath, boolean append);
         void onActiveSourcesChanged();
     }
-
-    public static final String PRESET_IPTV_M3U = "https://debugly.synology.me:8899/public/tv/IPTV-udpxy.m3u";
 
     private final Listener mListener;
     private EditText mUrlEdit;
@@ -154,7 +152,7 @@ public class SourceConfigDialog extends Dialog {
         cardTitle.setTypeface(Typeface.DEFAULT_BOLD);
         importCard.addView(cardTitle);
 
-        // Input row: EditText + Paste + Local File + Preset IPTV
+        // Input row: EditText + Paste + Local File
         LinearLayout inputRow = new LinearLayout(ctx);
         inputRow.setOrientation(LinearLayout.HORIZONTAL);
         inputRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -218,20 +216,6 @@ public class SourceConfigDialog extends Dialog {
             }
         });
         inputRow.addView(localBtn, localLp);
-
-        TextView presetBtn = TvUiKit.makeActionButton(ctx, "填入 IPTV 源", false);
-        LinearLayout.LayoutParams presetLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        presetLp.leftMargin = TvUiKit.dp(ctx, 8);
-        presetBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                mUrlEdit.setText(PRESET_IPTV_M3U);
-                mUrlEdit.setSelection(mUrlEdit.getText().length());
-                showFooterToast("已填入 IPTV-udpxy 播放列表地址，点击「加载并应用」即可");
-            }
-        });
-        inputRow.addView(presetBtn, presetLp);
         importCard.addView(inputRow, inputRowLp);
 
         // Mode & Submit Row: 导入方式 [追加（汇集多源） | 覆盖（替换现有）]  ---- [加载并应用]
