@@ -3,6 +3,7 @@ package com.debugly.aura.mobile;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
+import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -1340,25 +1341,33 @@ public class MobileSourceHubActivity extends Activity {
 
     // ==================== Navigation to Child Screens ====================
 
-    private void openConfigScreen() {
-        // Temporary fallback to SourceConfigDialog until Screen 2 (MobileSourceConfigActivity) is built
-        mActiveConfigDialog = new SourceConfigDialog(this, new SourceConfigDialog.Listener() {
-            @Override
-            public void onLoadSource(String urlOrPath, boolean append) {
-                loadConfigFromUrl(urlOrPath, false, append);
-            }
+    private static final int REQ_SOURCE_CONFIG = 1001;
 
-            @Override
-            public void onActiveSourcesChanged() {
-                List<String> remaining = TVBoxSourceManager.getInstance(MobileSourceHubActivity.this).getActiveSubscriptionUrls();
+    private void openConfigScreen() {
+        Intent intent = new Intent(this, MobileSourceConfigActivity.class);
+        startActivityForResult(intent, REQ_SOURCE_CONFIG);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_SOURCE_CONFIG && resultCode == RESULT_OK && data != null) {
+            String action = data.getStringExtra(MobileSourceConfigActivity.EXTRA_RESULT_ACTION);
+            if (MobileSourceConfigActivity.ACTION_LOAD_SOURCE.equals(action)) {
+                String url = data.getStringExtra(MobileSourceConfigActivity.EXTRA_RESULT_URL);
+                boolean append = data.getBooleanExtra(MobileSourceConfigActivity.EXTRA_RESULT_APPEND, true);
+                if (!TextUtils.isEmpty(url)) {
+                    loadConfigFromUrl(url, false, append);
+                }
+            } else if (MobileSourceConfigActivity.ACTION_ACTIVE_CHANGED.equals(action)) {
+                List<String> remaining = TVBoxSourceManager.getInstance(this).getActiveSubscriptionUrls();
                 if (remaining.isEmpty()) {
                     resetToEmptySourceState();
                 } else {
                     autoLoadLastSubscription();
                 }
             }
-        });
-        mActiveConfigDialog.show();
+        }
     }
 
     private void openLiveSourceUrl(final String liveUrl, final String liveName) {
