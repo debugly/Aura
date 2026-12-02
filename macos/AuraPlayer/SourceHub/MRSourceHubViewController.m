@@ -665,16 +665,24 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
     } else if (config.lives.count > 0) {
         [self clearDisplayedContent];
         self.statusLabel.stringValue = [NSString stringWithFormat:@"已加载 %lu 个直播源，可点击右上角「直播」播放", (unsigned long)config.lives.count];
-        self.emptyStateView.hidden = NO;
-        self.emptyTitleLabel.stringValue = @"已加载直播源";
-        self.emptySubLabel.stringValue = @"点击右上角「直播」按钮即可展开频道播放，或继续追加点播 JSON 源";
+        [self showEmptyStateWithTitle:@"已加载直播源"
+                             subtitle:@"点击右上角「直播」按钮即可展开频道播放，或继续追加点播 JSON 源"
+                        showConfigCTA:YES];
     } else {
         [self clearDisplayedContent];
         self.statusLabel.stringValue = @"配置已加载，但未找到可解析站点";
-        self.emptyTitleLabel.stringValue = @"无可用站点";
-        self.emptySubLabel.stringValue = @"当前配置未包含可解析的点播站点，请重新配置或追加其他 JSON 源";
-        self.emptyStateView.hidden = NO;
+        [self showEmptyStateWithTitle:@"无可用站点"
+                             subtitle:@"当前配置未包含可解析的点播站点，请重新配置或追加其他 JSON 源"
+                        showConfigCTA:YES];
     }
+}
+
+- (void)showEmptyStateWithTitle:(NSString *)title subtitle:(NSString *)subtitle showConfigCTA:(BOOL)showConfigCTA
+{
+    self.emptyTitleLabel.stringValue = title ?: @"";
+    self.emptySubLabel.stringValue = subtitle ?: @"";
+    self.emptyCTAButton.hidden = !showConfigCTA;
+    self.emptyStateView.hidden = NO;
 }
 
 - (void)loadAggregatedConfigsFromURLs:(NSArray<NSString *> *)urls
@@ -696,9 +704,13 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
 
         if (error || !config) {
             strongSelf.statusLabel.stringValue = [NSString stringWithFormat:@"加载失败：%@", error.localizedDescription ?: @"未知错误"];
-            strongSelf.emptyStateView.hidden = (strongSelf.vodItems.count > 0);
-            strongSelf.emptyTitleLabel.stringValue = @"源加载失败";
-            strongSelf.emptySubLabel.stringValue = error.localizedDescription ?: @"请检查网络或 JSON 格式后重试";
+            if (strongSelf.vodItems.count == 0) {
+                [strongSelf showEmptyStateWithTitle:@"源加载失败"
+                                           subtitle:(error.localizedDescription ?: @"请检查网络或 JSON 格式后重试")
+                                      showConfigCTA:YES];
+            } else {
+                strongSelf.emptyStateView.hidden = YES;
+            }
             return;
         }
         [strongSelf applyLoadedConfig:config isSubRepo:NO append:NO previousSite:nil];
@@ -736,9 +748,13 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
                 return;
             }
             strongSelf.statusLabel.stringValue = [NSString stringWithFormat:@"加载失败：%@", error.localizedDescription ?: @"未知错误"];
-            strongSelf.emptyStateView.hidden = (strongSelf.vodItems.count > 0);
-            strongSelf.emptyTitleLabel.stringValue = @"源加载失败";
-            strongSelf.emptySubLabel.stringValue = error.localizedDescription ?: @"请检查网络或 JSON 格式后重试";
+            if (strongSelf.vodItems.count == 0) {
+                [strongSelf showEmptyStateWithTitle:@"源加载失败"
+                                           subtitle:(error.localizedDescription ?: @"请检查网络或 JSON 格式后重试")
+                                      showConfigCTA:YES];
+            } else {
+                strongSelf.emptyStateView.hidden = YES;
+            }
             return;
         }
 
@@ -779,15 +795,17 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
 
         if (error && vods.count == 0) {
             strongSelf.statusLabel.stringValue = error.localizedDescription;
-            strongSelf.emptyTitleLabel.stringValue = site.name;
-            strongSelf.emptySubLabel.stringValue = error.localizedDescription;
-            strongSelf.emptyStateView.hidden = NO;
+            [strongSelf showEmptyStateWithTitle:site.name
+                                       subtitle:error.localizedDescription
+                                  showConfigCTA:NO];
         } else {
             strongSelf.statusLabel.stringValue = [NSString stringWithFormat:@"当前站点：%@ · 共 %lu 部影片", site.name, (unsigned long)vods.count];
-            strongSelf.emptyStateView.hidden = (vods.count > 0);
             if (vods.count == 0) {
-                strongSelf.emptyTitleLabel.stringValue = site.name;
-                strongSelf.emptySubLabel.stringValue = @"该分类暂无影片，可尝试点击上方其他频道";
+                [strongSelf showEmptyStateWithTitle:site.name
+                                           subtitle:@"该分类暂无影片，可尝试点击上方其他频道"
+                                      showConfigCTA:NO];
+            } else {
+                strongSelf.emptyStateView.hidden = YES;
             }
         }
     }];
@@ -815,10 +833,12 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
             [strongSelf.collectionView reloadData];
             [strongSelf updatePaginationUI];
             strongSelf.statusLabel.stringValue = [NSString stringWithFormat:@"%@ · 搜索「%@」：找到 %lu 条结果", site.name, strongSelf.activeSearchKeyword, (unsigned long)vods.count];
-            strongSelf.emptyStateView.hidden = (vods.count > 0);
             if (vods.count == 0) {
-                strongSelf.emptyTitleLabel.stringValue = @"未找到相关影片";
-                strongSelf.emptySubLabel.stringValue = @"可以尝试切换右上角站点或更换关键词";
+                [strongSelf showEmptyStateWithTitle:@"未找到相关影片"
+                                           subtitle:@"可以尝试切换右上角站点或更换关键词"
+                                      showConfigCTA:NO];
+            } else {
+                strongSelf.emptyStateView.hidden = YES;
             }
         }];
     } else {
@@ -834,18 +854,19 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
             strongSelf.statusLabel.stringValue = error
                 ? [NSString stringWithFormat:@"%@ · 频道加载失败", site.name]
                 : [NSString stringWithFormat:@"当前站点：%@ · 本页 %lu 部", site.name, (unsigned long)vods.count];
-            strongSelf.emptyStateView.hidden = (vods.count > 0);
             if (vods.count == 0) {
-                strongSelf.emptyTitleLabel.stringValue = site.name;
                 NSMutableArray<NSString *> *children = [NSMutableArray array];
                 for (MRTVBoxCategory *category in strongSelf.categories) {
                     if ([category.typePid isEqualToString:categoryID]) {
                         [children addObject:category.typeName];
                     }
                 }
-                strongSelf.emptySubLabel.stringValue = error.localizedDescription ?: (children.count > 0
+                NSString *sub = error.localizedDescription ?: (children.count > 0
                     ? [NSString stringWithFormat:@"当前频道暂无影片，可选择子频道：%@", [children componentsJoinedByString:@"、"]]
                     : @"当前频道暂无影片");
+                [strongSelf showEmptyStateWithTitle:site.name subtitle:sub showConfigCTA:NO];
+            } else {
+                strongSelf.emptyStateView.hidden = YES;
             }
         }];
     }
@@ -1008,9 +1029,13 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
         [self loadConfigFromURL:panel.URL.path isSubRepo:NO];
     } else {
         self.statusLabel.stringValue = @"未授予本地文件读取权限";
-        self.emptyStateView.hidden = (self.vodItems.count > 0);
-        self.emptyTitleLabel.stringValue = @"需要本地文件授权";
-        self.emptySubLabel.stringValue = @"由于 macOS 沙盒限制，请点击「导入 / 配置 JSON 源」->「选择本地 JSON…」授权一次";
+        if (self.vodItems.count == 0) {
+            [self showEmptyStateWithTitle:@"需要本地文件授权"
+                                 subtitle:@"由于 macOS 沙盒限制，请点击「导入 / 配置 JSON 源」->「选择本地 JSON…」授权一次"
+                            showConfigCTA:YES];
+        } else {
+            self.emptyStateView.hidden = YES;
+        }
     }
 }
 
@@ -1025,9 +1050,9 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
     self.liveButton.alphaValue = 0.45;
     [self clearDisplayedContent];
     self.statusLabel.stringValue = @"就绪";
-    self.emptyTitleLabel.stringValue = @"尚未导入 JSON 影视源";
-    self.emptySubLabel.stringValue = @"支持 TVBox 单仓 JSON、多仓 JSON（urls）、苹果 CMS JSON 接口及本地 .json 文件";
-    self.emptyStateView.hidden = NO;
+    [self showEmptyStateWithTitle:@"尚未导入 JSON 影视源"
+                         subtitle:@"支持 TVBox 单仓 JSON、多仓 JSON（urls）、苹果 CMS JSON 接口及本地 .json 文件"
+                    showConfigCTA:YES];
 }
 
 - (void)onConfigSourceClicked:(id)sender
