@@ -71,6 +71,7 @@ public class SourceHubTvActivity extends Activity {
     private LinearLayout mEmptyStateView;
     private TextView mEmptyTitleLabel;
     private TextView mEmptySubLabel;
+    private LinearLayout mEmptyActionRow;
     private TextView mEmptyCtaBtn;
     private ProgressBar mLoadingSpinner;
 
@@ -378,14 +379,15 @@ public class SourceHubTvActivity extends Activity {
         mEmptySubLabel.setTextColor(TvUiKit.COLOR_TEXT_SECONDARY);
         mEmptySubLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         mEmptySubLabel.setGravity(Gravity.CENTER);
+        mEmptySubLabel.setMaxWidth(TvUiKit.dp(this, 560));
         LinearLayout.LayoutParams eSubLp = new LinearLayout.LayoutParams(
-                TvUiKit.dp(this, 560), ViewGroup.LayoutParams.WRAP_CONTENT);
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         eSubLp.topMargin = TvUiKit.dp(this, 8);
         mEmptyStateView.addView(mEmptySubLabel, eSubLp);
 
-        LinearLayout emptyActionRow = new LinearLayout(this);
-        emptyActionRow.setOrientation(LinearLayout.HORIZONTAL);
-        emptyActionRow.setGravity(Gravity.CENTER);
+        mEmptyActionRow = new LinearLayout(this);
+        mEmptyActionRow.setOrientation(LinearLayout.HORIZONTAL);
+        mEmptyActionRow.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams eActLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         eActLp.topMargin = TvUiKit.dp(this, 20);
@@ -398,9 +400,9 @@ public class SourceHubTvActivity extends Activity {
                 openConfigDialog();
             }
         });
-        emptyActionRow.addView(mEmptyCtaBtn);
+        mEmptyActionRow.addView(mEmptyCtaBtn);
 
-        mEmptyStateView.addView(emptyActionRow, eActLp);
+        mEmptyStateView.addView(mEmptyActionRow, eActLp);
         contentFrame.addView(mEmptyStateView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -520,10 +522,21 @@ public class SourceHubTvActivity extends Activity {
         clearDisplayedContent();
         String serverUrl = AuraConfigHttpServer.getInstance(this).getServerUrl();
         mBottomBar.setVisibility(View.GONE);
-        mEmptyTitleLabel.setText("尚未导入 JSON 影视源");
-        mEmptySubLabel.setText("支持 TVBox 单仓/多仓 JSON、直播 (lives)、苹果 CMS 及 M3U · 手机访问 " + serverUrl + " 可扫码配置");
-        mEmptyStateView.setVisibility(View.VISIBLE);
+        showEmptyState(
+                "尚未导入 JSON 影视源",
+                "支持 TVBox 单仓/多仓 JSON、直播 (lives)、苹果 CMS 及 M3U · 手机访问 " + serverUrl + " 可扫码配置",
+                true
+        );
         mEmptyCtaBtn.requestFocus();
+    }
+
+    private void showEmptyState(String title, String sub, boolean showConfigCta) {
+        mEmptyTitleLabel.setText(title);
+        mEmptySubLabel.setText(sub);
+        if (mEmptyActionRow != null) {
+            mEmptyActionRow.setVisibility(showConfigCta ? View.VISIBLE : View.GONE);
+        }
+        mEmptyStateView.setVisibility(View.VISIBLE);
     }
 
     private void applyLoadedConfig(TVBoxConfig config, boolean isSubRepo, boolean append, Site previousSite) {
@@ -565,17 +578,13 @@ public class SourceHubTvActivity extends Activity {
             clearDisplayedContent();
             mBottomBar.setVisibility(View.VISIBLE);
             mStatusLabel.setText("已加载 " + config.lives.size() + " 个直播源，可点击右上角「直播」播放");
-            mEmptyTitleLabel.setText("已加载直播源");
-            mEmptySubLabel.setText("点击右上角「● 直播」按钮即可展开全部频道播放，或继续追加点播 JSON 源");
-            mEmptyStateView.setVisibility(View.VISIBLE);
+            showEmptyState("已加载直播源", "点击右上角「● 直播」按钮即可展开全部频道播放，或继续追加点播 JSON 源", true);
             mLiveBtn.requestFocus();
         } else {
             clearDisplayedContent();
             mBottomBar.setVisibility(View.VISIBLE);
             mStatusLabel.setText("配置已加载，但未找到可解析站点");
-            mEmptyTitleLabel.setText("无可用站点");
-            mEmptySubLabel.setText("当前配置未包含可解析的点播站点，请重新配置或追加其他 JSON 源");
-            mEmptyStateView.setVisibility(View.VISIBLE);
+            showEmptyState("无可用站点", "当前配置未包含可解析的点播站点，请重新配置或追加其他 JSON 源", true);
         }
     }
 
@@ -603,9 +612,11 @@ public class SourceHubTvActivity extends Activity {
                     String msg = error != null && !TextUtils.isEmpty(error.getMessage()) ? error.getMessage() : "未知错误";
                     mBottomBar.setVisibility(View.VISIBLE);
                     mStatusLabel.setText("加载失败：" + msg);
-                    mEmptyStateView.setVisibility(mVodItems.isEmpty() ? View.VISIBLE : View.GONE);
-                    mEmptyTitleLabel.setText("源加载失败");
-                    mEmptySubLabel.setText(msg);
+                    if (mVodItems.isEmpty()) {
+                        showEmptyState("源加载失败", msg, true);
+                    } else {
+                        mEmptyStateView.setVisibility(View.GONE);
+                    }
                     return;
                 }
                 applyLoadedConfig(config, false, false, null);
@@ -629,9 +640,11 @@ public class SourceHubTvActivity extends Activity {
                     String msg = error != null && !TextUtils.isEmpty(error.getMessage()) ? error.getMessage() : "请检查网络或 JSON 格式";
                     mBottomBar.setVisibility(View.VISIBLE);
                     mStatusLabel.setText("加载失败：" + msg);
-                    mEmptyStateView.setVisibility(mVodItems.isEmpty() ? View.VISIBLE : View.GONE);
-                    mEmptyTitleLabel.setText("源加载失败");
-                    mEmptySubLabel.setText(msg);
+                    if (mVodItems.isEmpty()) {
+                        showEmptyState("源加载失败", msg, true);
+                    } else {
+                        mEmptyStateView.setVisibility(View.GONE);
+                    }
                     return;
                 }
                 applyLoadedConfig(config, isSubRepo, append, previousSite);
@@ -671,17 +684,14 @@ public class SourceHubTvActivity extends Activity {
                     String errMsg = !TextUtils.isEmpty(error.getMessage()) ? error.getMessage() : "站点暂不可用";
                     mBottomBar.setVisibility(View.VISIBLE);
                     mStatusLabel.setText(errMsg);
-                    mEmptyTitleLabel.setText(site.name);
-                    mEmptySubLabel.setText(errMsg);
-                    mEmptyStateView.setVisibility(View.VISIBLE);
+                    showEmptyState(site.name, errMsg, false);
                 } else {
                     mBottomBar.setVisibility(View.VISIBLE);
                     mStatusLabel.setText("当前站点：" + site.name + " · 共 " + mVodItems.size() + " 部影片");
-                    mEmptyStateView.setVisibility(mVodItems.isEmpty() ? View.VISIBLE : View.GONE);
                     if (mVodItems.isEmpty()) {
-                        mEmptyTitleLabel.setText(site.name);
-                        mEmptySubLabel.setText("该分类暂无影片，可尝试点击上方其他频道");
+                        showEmptyState(site.name, "该分类暂无影片，可尝试点击上方其他频道", false);
                     } else {
+                        mEmptyStateView.setVisibility(View.GONE);
                         mPosterGrid.post(new Runnable() {
                             @Override
                             public void run() {
@@ -722,10 +732,10 @@ public class SourceHubTvActivity extends Activity {
                             mPosterAdapter.notifyDataSetChanged();
                             updatePaginationUI();
                             mStatusLabel.setText("搜索「" + mActiveSearchKeyword + "」· 找到 " + mVodItems.size() + " 条结果");
-                            mEmptyStateView.setVisibility(mVodItems.isEmpty() ? View.VISIBLE : View.GONE);
                             if (mVodItems.isEmpty()) {
-                                mEmptyTitleLabel.setText("未找到相关内容");
-                                mEmptySubLabel.setText("可以尝试切换顶部站点或更换关键词");
+                                showEmptyState("未找到相关内容", "可以尝试切换顶部站点或更换关键词", false);
+                            } else {
+                                mEmptyStateView.setVisibility(View.GONE);
                             }
                         }
                     }
@@ -748,12 +758,16 @@ public class SourceHubTvActivity extends Activity {
                             mStatusLabel.setText(error != null
                                     ? (site.name + " · 频道加载失败")
                                     : ("当前站点：" + site.name + " · 本页 " + mVodItems.size() + " 部"));
-                            mEmptyStateView.setVisibility(mVodItems.isEmpty() ? View.VISIBLE : View.GONE);
                             if (mVodItems.isEmpty()) {
-                                mEmptyTitleLabel.setText(site.name);
-                                mEmptySubLabel.setText(error != null && !TextUtils.isEmpty(error.getMessage())
-                                        ? error.getMessage()
-                                        : "当前频道暂无影片");
+                                showEmptyState(
+                                        site.name,
+                                        error != null && !TextUtils.isEmpty(error.getMessage())
+                                                ? error.getMessage()
+                                                : "当前频道暂无影片",
+                                        false
+                                );
+                            } else {
+                                mEmptyStateView.setVisibility(View.GONE);
                             }
                         }
                     }
