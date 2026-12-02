@@ -1,0 +1,1717 @@
+package com.debugly.aura.mobile;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.content.Context;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.os.Bundle;
+import android.text.Editable;
+import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.annotation.NonNull;
+import androidx.recyclerview.widget.GridLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+
+import com.debugly.aura.tv.model.TVBoxModels.Category;
+import com.debugly.aura.tv.model.TVBoxModels.LiveSource;
+import com.debugly.aura.tv.model.TVBoxModels.PlayEpisode;
+import com.debugly.aura.tv.model.TVBoxModels.PlaySource;
+import com.debugly.aura.tv.model.TVBoxModels.PlaylistItemMeta;
+import com.debugly.aura.tv.model.TVBoxModels.RepoItem;
+import com.debugly.aura.tv.model.TVBoxModels.Site;
+import com.debugly.aura.tv.model.TVBoxModels.TVBoxConfig;
+import com.debugly.aura.tv.model.TVBoxModels.VodItem;
+import com.debugly.aura.tv.player.AuraTvLivePlayerActivity;
+import com.debugly.aura.tv.player.AuraTvPlayerActivity;
+import com.debugly.aura.tv.server.AuraConfigHttpServer;
+import com.debugly.aura.tv.source.M3UParser;
+import com.debugly.aura.tv.source.TVBoxSourceManager;
+import com.debugly.aura.tv.ui.SourceConfigDialog;
+import com.debugly.aura.tv.ui.VodDetailDialog;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Dedicated mobile-first Source Hub screen.
+ * Designed for touch ergonomics and seamless portrait <-> landscape switching:
+ * - Adaptive 3-col (portrait) / 5-6-col (landscape) proportional 2:3 poster grid
+ * - Infinite scroll pagination with footer status
+ * - Expandable mobile search bar & bottom-sheet pickers for sites, repos, and live sources
+ */
+public class MobileSourceHubActivity extends Activity {
+
+    // Header & Search
+    private LinearLayout mHeaderContainer;
+    private LinearLayout mTopBarRow;
+    private TextView mRepoChip;
+    private TextView mSiteChip;
+    private TextView mSearchToggleBtn;
+    private TextView mLiveBtn;
+    private TextView mConfigBtn;
+
+    private LinearLayout mSearchBarRow;
+    private EditText mSearchInput;
+    private TextView mSearchClearBtn;
+    private TextView mSearchCancelBtn;
+
+    // Active search banner
+    private LinearLayout mSearchContextBar;
+    private TextView mSearchContextLabel;
+
+    // Category capsules
+    private HorizontalScrollView mCategoryScroll;
+    private LinearLayout mCategoryContainer;
+    private final List<TextView> mCategoryChips = new ArrayList<>();
+
+    // Poster grid & states
+    private RecyclerView mPosterGrid;
+    private GridLayoutManager mGridLayoutManager;
+    private PosterAdapter mPosterAdapter;
+    private LinearLayout mEmptyStateView;
+    private TextView mEmptyTitleLabel;
+    private TextView mEmptySubLabel;
+    private LinearLayout mEmptyActionRow;
+    private TextView mEmptyCtaBtn;
+    private ProgressBar mLoadingSpinner;
+    private TextView mLoadingStatusLabel;
+    private LinearLayout mLoadingOverlay;
+
+    // Data & State
+    private List<Category> mCategories = new ArrayList<>();
+    private final List<VodItem> mVodItems = new ArrayList<>();
+    private List<RepoItem> mCurrentMultiRepos = new ArrayList<>();
+    private int mCurrentRepoIndex = 0;
+    private String mSelectedCategoryId = null;
+    private String mActiveSearchKeyword = null;
+    private int mCurrentPage = 1;
+    private int mTotalPages = 1;
+    private int mRequestToken = 0;
+    private boolean mLoadingConfig = false;
+    private boolean mLoadingHome = false;
+    private boolean mLoadingMore = false;
+    private boolean mLoadMoreFailed = false;
+    private int mCurrentSpanCount = 3;
+    private int mPosterHeightPx = 0;
+
+    private SourceConfigDialog mActiveConfigDialog;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        MobileUiKit.setupEdgeToEdgeBars(this, false);
+
+        computeGridMetrics();
+        setupUI();
+        startConfigServer();
+        autoLoadLastSubscription();
+    }
+
+    @Override
+    protected void onDestroy() {
+        AuraConfigHttpServer.getInstance(this).setListener(null);
+        super.onDestroy();
+    }
+
+    @Override
+    public void onConfigurationChanged(@NonNull Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        MobileUiKit.setupEdgeToEdgeBars(this, false);
+        computeGridMetrics();
+        applyAdaptiveLayoutMetrics();
+    }
+
+    private void computeGridMetrics() {
+        int widthDp = MobileUiKit.screenWidthDp(this);
+        boolean land = MobileUiKit.isLandscape(this);
+        if (land) {
+            mCurrentSpanCount = Math.max(5, Math.min(7, widthDp / 132));
+        } else {
+            mCurrentSpanCount = widthDp >= 600 ? 4 : 3;
+        }
+        int horizontalPadPx = MobileUiKit.dp(this, 20); // 10dp left + 10dp right
+        int itemGapPx = MobileUiKit.dp(this, 10) * mCurrentSpanCount;
+        int colWidth = Math.max(MobileUiKit.dp(this, 90),
+                (MobileUiKit.screenWidthPx(this) - horizontalPadPx - itemGapPx) / mCurrentSpanCount);
+        // Classic 2:3 movie poster aspect ratio
+        mPosterHeightPx = (int) (colWidth * 1.46f);
+    }
+
+    private void applyAdaptiveLayoutMetrics() {
+        if (mHeaderContainer != null) {
+            boolean land = MobileUiKit.isLandscape(this);
+            int padH = MobileUiKit.dp(this, land ? 16 : 14);
+            int padTop = MobileUiKit.dp(this, land ? 6 : 10);
+            int padBottom = MobileUiKit.dp(this, land ? 6 : 8);
+            mHeaderContainer.setPadding(padH, padTop, padH, padBottom);
+        }
+        if (mGridLayoutManager != null) {
+            mGridLayoutManager.setSpanCount(mCurrentSpanCount);
+        }
+        if (mPosterAdapter != null) {
+            mPosterAdapter.notifyDataSetChanged();
+        }
+    }
+
+    // ==================== UI Construction ====================
+
+    private void setupUI() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(MobileUiKit.COLOR_BG_CANVAS);
+        root.setFitsSystemWindows(true);
+
+        // 1. Header Container (Top Bar + Expandable Search Bar)
+        mHeaderContainer = new LinearLayout(this);
+        mHeaderContainer.setOrientation(LinearLayout.VERTICAL);
+        mHeaderContainer.setBackgroundColor(MobileUiKit.COLOR_BG_SURFACE);
+        boolean land = MobileUiKit.isLandscape(this);
+        mHeaderContainer.setPadding(
+                MobileUiKit.dp(this, land ? 16 : 14),
+                MobileUiKit.dp(this, land ? 6 : 10),
+                MobileUiKit.dp(this, land ? 16 : 14),
+                MobileUiKit.dp(this, land ? 6 : 8)
+        );
+
+        // 1a. Primary Top Bar Row
+        mTopBarRow = new LinearLayout(this);
+        mTopBarRow.setOrientation(LinearLayout.HORIZONTAL);
+        mTopBarRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        // Repo chip (hidden unless multi-repo)
+        mRepoChip = MobileUiKit.makeIconChip(
+                this,
+                "仓库 ▾",
+                MobileUiKit.COLOR_TEXT_SECONDARY,
+                MobileUiKit.COLOR_BG_ELEVATED,
+                MobileUiKit.COLOR_BORDER_SUBTLE
+        );
+        mRepoChip.setVisibility(View.GONE);
+        mRepoChip.setMaxWidth(MobileUiKit.dp(this, 108));
+        mRepoChip.setEllipsize(TextUtils.TruncateAt.END);
+        mRepoChip.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showRepoPickerSheet();
+            }
+        });
+        LinearLayout.LayoutParams repoLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        repoLp.rightMargin = MobileUiKit.dp(this, 8);
+        mTopBarRow.addView(mRepoChip, repoLp);
+
+        // Site Selector Pill (takes available left space)
+        mSiteChip = new TextView(this);
+        mSiteChip.setText("影视库 ▾");
+        mSiteChip.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+        mSiteChip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        mSiteChip.setTypeface(Typeface.DEFAULT_BOLD);
+        mSiteChip.setSingleLine(true);
+        mSiteChip.setEllipsize(TextUtils.TruncateAt.END);
+        mSiteChip.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        mSiteChip.setClickable(true);
+        mSiteChip.setPadding(MobileUiKit.dp(this, 8), MobileUiKit.dp(this, 6),
+                MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 6));
+        mSiteChip.setBackground(MobileUiKit.rippleRounded(
+                Color.TRANSPARENT, MobileUiKit.dp(this, 10), 0, 0));
+        mSiteChip.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showSitePickerSheet();
+            }
+        });
+        LinearLayout.LayoutParams siteLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        siteLp.rightMargin = MobileUiKit.dp(this, 8);
+        mTopBarRow.addView(mSiteChip, siteLp);
+
+        // Search toggle icon button
+        mSearchToggleBtn = MobileUiKit.makeIconChip(
+                this,
+                "搜索",
+                MobileUiKit.COLOR_TEXT_PRIMARY,
+                MobileUiKit.COLOR_BG_ELEVATED,
+                MobileUiKit.COLOR_BORDER_SUBTLE
+        );
+        mSearchToggleBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openSearchBar();
+            }
+        });
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stLp.rightMargin = MobileUiKit.dp(this, 8);
+        mTopBarRow.addView(mSearchToggleBtn, stLp);
+
+        // Live button
+        mLiveBtn = MobileUiKit.makeIconChip(
+                this,
+                "● 直播",
+                MobileUiKit.COLOR_LIVE_CYAN,
+                Color.parseColor("#1822D3EE"),
+                Color.parseColor("#5522D3EE")
+        );
+        mLiveBtn.setVisibility(View.GONE);
+        mLiveBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                onLiveClicked();
+            }
+        });
+        LinearLayout.LayoutParams liveLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        liveLp.rightMargin = MobileUiKit.dp(this, 8);
+        mTopBarRow.addView(mLiveBtn, liveLp);
+
+        // Config button
+        mConfigBtn = MobileUiKit.makeIconChip(
+                this,
+                "源管理",
+                Color.WHITE,
+                MobileUiKit.COLOR_ACCENT,
+                MobileUiKit.COLOR_ACCENT_BRIGHT
+        );
+        mConfigBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openConfigScreen();
+            }
+        });
+        mTopBarRow.addView(mConfigBtn);
+        mHeaderContainer.addView(mTopBarRow);
+
+        // 1b. Expandable Inline Search Bar Row
+        mSearchBarRow = new LinearLayout(this);
+        mSearchBarRow.setOrientation(LinearLayout.HORIZONTAL);
+        mSearchBarRow.setGravity(Gravity.CENTER_VERTICAL);
+        mSearchBarRow.setVisibility(View.GONE);
+
+        LinearLayout searchBox = new LinearLayout(this);
+        searchBox.setOrientation(LinearLayout.HORIZONTAL);
+        searchBox.setGravity(Gravity.CENTER_VERTICAL);
+        searchBox.setBackground(MobileUiKit.roundedRect(
+                MobileUiKit.COLOR_BG_INPUT,
+                MobileUiKit.dp(this, 18),
+                MobileUiKit.COLOR_BORDER_SUBTLE,
+                MobileUiKit.dp(this, 1)
+        ));
+        searchBox.setPadding(MobileUiKit.dp(this, 12), 0, MobileUiKit.dp(this, 6), 0);
+
+        mSearchInput = new EditText(this);
+        mSearchInput.setHint("搜索影片、演员或导演…");
+        mSearchInput.setHintTextColor(MobileUiKit.COLOR_TEXT_MUTED);
+        mSearchInput.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+        mSearchInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        mSearchInput.setSingleLine(true);
+        mSearchInput.setBackground(null);
+        mSearchInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        mSearchInput.setPadding(0, MobileUiKit.dp(this, 8), 0, MobileUiKit.dp(this, 8));
+        mSearchInput.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override
+            public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
+                if (actionId == EditorInfo.IME_ACTION_SEARCH
+                        || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
+                    submitSearch();
+                    return true;
+                }
+                return false;
+            }
+        });
+        mSearchInput.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                mSearchClearBtn.setVisibility(s != null && s.length() > 0 ? View.VISIBLE : View.GONE);
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+            }
+        });
+        searchBox.addView(mSearchInput, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        mSearchClearBtn = new TextView(this);
+        mSearchClearBtn.setText("✕");
+        mSearchClearBtn.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
+        mSearchClearBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        mSearchClearBtn.setGravity(Gravity.CENTER);
+        mSearchClearBtn.setVisibility(View.GONE);
+        mSearchClearBtn.setPadding(MobileUiKit.dp(this, 8), MobileUiKit.dp(this, 6),
+                MobileUiKit.dp(this, 8), MobileUiKit.dp(this, 6));
+        mSearchClearBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                mSearchInput.setText("");
+                mSearchInput.requestFocus();
+            }
+        });
+        searchBox.addView(mSearchClearBtn);
+
+        mSearchBarRow.addView(searchBox, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        mSearchCancelBtn = new TextView(this);
+        mSearchCancelBtn.setText("取消");
+        mSearchCancelBtn.setTextColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
+        mSearchCancelBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        mSearchCancelBtn.setPadding(MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 8),
+                MobileUiKit.dp(this, 4), MobileUiKit.dp(this, 8));
+        mSearchCancelBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                closeSearchBar(true);
+            }
+        });
+        mSearchBarRow.addView(mSearchCancelBtn);
+        mHeaderContainer.addView(mSearchBarRow);
+
+        root.addView(mHeaderContainer);
+
+        // 2. Category Capsule Bar
+        mCategoryScroll = new HorizontalScrollView(this);
+        mCategoryScroll.setHorizontalScrollBarEnabled(false);
+        mCategoryScroll.setBackgroundColor(MobileUiKit.COLOR_BG_SURFACE);
+        mCategoryScroll.setPadding(MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 2),
+                MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 10));
+        mCategoryScroll.setClipToPadding(false);
+        mCategoryScroll.setVisibility(View.GONE);
+
+        mCategoryContainer = new LinearLayout(this);
+        mCategoryContainer.setOrientation(LinearLayout.HORIZONTAL);
+        mCategoryContainer.setGravity(Gravity.CENTER_VERTICAL);
+        mCategoryScroll.addView(mCategoryContainer);
+        root.addView(mCategoryScroll);
+
+        // Subtle divider
+        View divider = new View(this);
+        divider.setBackgroundColor(MobileUiKit.COLOR_DIVIDER);
+        root.addView(divider, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, MobileUiKit.dp(this, 1)));
+
+        // Active search context bar (shown when viewing search results)
+        mSearchContextBar = new LinearLayout(this);
+        mSearchContextBar.setOrientation(LinearLayout.HORIZONTAL);
+        mSearchContextBar.setGravity(Gravity.CENTER_VERTICAL);
+        mSearchContextBar.setBackgroundColor(Color.parseColor("#161D2B"));
+        mSearchContextBar.setPadding(MobileUiKit.dp(this, 14), MobileUiKit.dp(this, 8),
+                MobileUiKit.dp(this, 14), MobileUiKit.dp(this, 8));
+        mSearchContextBar.setVisibility(View.GONE);
+
+        mSearchContextLabel = new TextView(this);
+        mSearchContextLabel.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+        mSearchContextLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        mSearchContextLabel.setSingleLine(true);
+        mSearchContextLabel.setEllipsize(TextUtils.TruncateAt.END);
+        mSearchContextBar.addView(mSearchContextLabel, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView clearSearchAction = new TextView(this);
+        clearSearchAction.setText("返回频道");
+        clearSearchAction.setTextColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
+        clearSearchAction.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        clearSearchAction.setTypeface(Typeface.DEFAULT_BOLD);
+        clearSearchAction.setPadding(MobileUiKit.dp(this, 8), MobileUiKit.dp(this, 4),
+                MobileUiKit.dp(this, 4), MobileUiKit.dp(this, 4));
+        clearSearchAction.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                clearActiveSearch();
+            }
+        });
+        mSearchContextBar.addView(clearSearchAction);
+        root.addView(mSearchContextBar);
+
+        // 3. Main Content Frame (Grid + Empty + Loading)
+        FrameLayout contentFrame = new FrameLayout(this);
+
+        mPosterGrid = new RecyclerView(this);
+        int gridPadH = MobileUiKit.dp(this, 10);
+        mPosterGrid.setPadding(gridPadH, MobileUiKit.dp(this, 10), gridPadH, MobileUiKit.dp(this, 20));
+        mPosterGrid.setClipToPadding(false);
+        mGridLayoutManager = new GridLayoutManager(this, mCurrentSpanCount);
+        mGridLayoutManager.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
+            @Override
+            public int getSpanSize(int position) {
+                if (mPosterAdapter != null && mPosterAdapter.isFooterPosition(position)) {
+                    return mCurrentSpanCount;
+                }
+                return 1;
+            }
+        });
+        mPosterGrid.setLayoutManager(mGridLayoutManager);
+        mPosterAdapter = new PosterAdapter();
+        mPosterGrid.setAdapter(mPosterAdapter);
+
+        // Infinite scroll listener
+        mPosterGrid.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
+                if (dy <= 0) return;
+                if (mLoadingConfig || mLoadingHome || mLoadingMore || mLoadMoreFailed) return;
+                if (mCurrentPage >= mTotalPages) return;
+                int lastVisible = mGridLayoutManager.findLastVisibleItemPosition();
+                int totalCount = mPosterAdapter.getItemCount();
+                if (lastVisible >= totalCount - mCurrentSpanCount * 2) {
+                    loadNextPage();
+                }
+            }
+        });
+        contentFrame.addView(mPosterGrid, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Empty State View
+        mEmptyStateView = new LinearLayout(this);
+        mEmptyStateView.setOrientation(LinearLayout.VERTICAL);
+        mEmptyStateView.setGravity(Gravity.CENTER);
+        int ePad = MobileUiKit.dp(this, 28);
+        mEmptyStateView.setPadding(ePad, ePad, ePad, ePad);
+        mEmptyStateView.setVisibility(View.GONE);
+
+        mEmptyTitleLabel = new TextView(this);
+        mEmptyTitleLabel.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+        mEmptyTitleLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
+        mEmptyTitleLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        mEmptyTitleLabel.setGravity(Gravity.CENTER);
+        mEmptyStateView.addView(mEmptyTitleLabel);
+
+        mEmptySubLabel = new TextView(this);
+        mEmptySubLabel.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+        mEmptySubLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        mEmptySubLabel.setGravity(Gravity.CENTER);
+        mEmptySubLabel.setMaxWidth(MobileUiKit.dp(this, 360));
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        subLp.topMargin = MobileUiKit.dp(this, 8);
+        mEmptyStateView.addView(mEmptySubLabel, subLp);
+
+        mEmptyActionRow = new LinearLayout(this);
+        mEmptyActionRow.setOrientation(LinearLayout.HORIZONTAL);
+        mEmptyActionRow.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams actLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        actLp.topMargin = MobileUiKit.dp(this, 20);
+
+        mEmptyCtaBtn = MobileUiKit.makePillButton(this, "导入 / 配置 JSON 源", true);
+        mEmptyCtaBtn.setPadding(MobileUiKit.dp(this, 22), MobileUiKit.dp(this, 11),
+                MobileUiKit.dp(this, 22), MobileUiKit.dp(this, 11));
+        mEmptyCtaBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openConfigScreen();
+            }
+        });
+        mEmptyActionRow.addView(mEmptyCtaBtn);
+        mEmptyStateView.addView(mEmptyActionRow, actLp);
+
+        contentFrame.addView(mEmptyStateView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Centered Loading Overlay
+        mLoadingOverlay = new LinearLayout(this);
+        mLoadingOverlay.setOrientation(LinearLayout.VERTICAL);
+        mLoadingOverlay.setGravity(Gravity.CENTER);
+        mLoadingOverlay.setVisibility(View.GONE);
+        mLoadingOverlay.setPadding(MobileUiKit.dp(this, 24), MobileUiKit.dp(this, 18),
+                MobileUiKit.dp(this, 24), MobileUiKit.dp(this, 18));
+        mLoadingOverlay.setBackground(MobileUiKit.roundedRect(
+                Color.parseColor("#CC131722"),
+                MobileUiKit.dp(this, 14),
+                MobileUiKit.COLOR_BORDER_SUBTLE,
+                MobileUiKit.dp(this, 1)
+        ));
+
+        mLoadingSpinner = new ProgressBar(this);
+        mLoadingOverlay.addView(mLoadingSpinner, new LinearLayout.LayoutParams(
+                MobileUiKit.dp(this, 34), MobileUiKit.dp(this, 34)));
+
+        mLoadingStatusLabel = new TextView(this);
+        mLoadingStatusLabel.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+        mLoadingStatusLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        mLoadingStatusLabel.setGravity(Gravity.CENTER);
+        mLoadingStatusLabel.setMaxWidth(MobileUiKit.dp(this, 240));
+        LinearLayout.LayoutParams lsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lsLp.topMargin = MobileUiKit.dp(this, 10);
+        mLoadingOverlay.addView(mLoadingStatusLabel, lsLp);
+
+        contentFrame.addView(mLoadingOverlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+
+        root.addView(contentFrame, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        setContentView(root);
+    }
+
+    // ==================== LAN Config Server ====================
+
+    private void startConfigServer() {
+        AuraConfigHttpServer server = AuraConfigHttpServer.getInstance(this);
+        server.startIfNeeded();
+        server.setListener(new AuraConfigHttpServer.ServerEventListener() {
+            @Override
+            public void onRemoteLoadSource(final String urlOrPath, final boolean append) {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (mActiveConfigDialog != null && mActiveConfigDialog.isShowing()) {
+                            mActiveConfigDialog.dismiss();
+                        }
+                        Toast.makeText(
+                                MobileSourceHubActivity.this,
+                                (append ? "收到推送，正在追加源…" : "收到推送，正在加载源…"),
+                                Toast.LENGTH_SHORT
+                        ).show();
+                        loadConfigFromUrl(urlOrPath, false, append);
+                    }
+                });
+            }
+
+            @Override
+            public void onRemoteActiveSourcesChanged() {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (mActiveConfigDialog != null && mActiveConfigDialog.isShowing()) {
+                            mActiveConfigDialog.refreshFromRemote();
+                        }
+                        List<String> remaining = TVBoxSourceManager.getInstance(MobileSourceHubActivity.this).getActiveSubscriptionUrls();
+                        if (remaining.isEmpty()) {
+                            resetToEmptySourceState();
+                        } else {
+                            autoLoadLastSubscription();
+                        }
+                    }
+                });
+            }
+
+            @Override
+            public void onRemotePlayDirectUrl(final String url, final String title, final boolean isLive) {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (TextUtils.isEmpty(url)) return;
+                        List<PlaylistItemMeta> single = new ArrayList<>();
+                        single.add(new PlaylistItemMeta(url, !TextUtils.isEmpty(title) ? title : "远程推送", "", isLive ? "直播" : "点播", isLive));
+                        if (isLive) {
+                            AuraTvLivePlayerActivity.launchWithLiveList(MobileSourceHubActivity.this, single, 0);
+                        } else {
+                            AuraTvPlayerActivity.launchWithPlaylist(MobileSourceHubActivity.this, single, 0, false);
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    // ==================== Source Loading ====================
+
+    private void autoLoadLastSubscription() {
+        List<String> activeUrls = TVBoxSourceManager.getInstance(this).getActiveSubscriptionUrls();
+        if (!activeUrls.isEmpty()) {
+            if (activeUrls.size() == 1) {
+                loadConfigFromUrl(activeUrls.get(0), false, false);
+            } else {
+                loadAggregatedConfigsFromUrls(activeUrls);
+            }
+        } else {
+            resetToEmptySourceState();
+        }
+    }
+
+    private void clearDisplayedContent() {
+        mCategories.clear();
+        mVodItems.clear();
+        mSelectedCategoryId = null;
+        mActiveSearchKeyword = null;
+        mCurrentPage = 1;
+        mTotalPages = 1;
+        mLoadingMore = false;
+        mLoadMoreFailed = false;
+        mSearchContextBar.setVisibility(View.GONE);
+        rebuildCategoryChips();
+        mPosterAdapter.notifyDataSetChanged();
+    }
+
+    private void resetToEmptySourceState() {
+        mCurrentMultiRepos.clear();
+        mRepoChip.setVisibility(View.GONE);
+        mSiteChip.setText("影视库 ▾");
+        mSearchToggleBtn.setVisibility(View.GONE);
+        mLiveBtn.setVisibility(View.GONE);
+        closeSearchBar(false);
+        clearDisplayedContent();
+        showEmptyState(
+                "尚未导入 JSON 影视源",
+                "支持 TVBox 单仓/多仓 JSON、直播 (lives)、苹果 CMS 及 M3U 播放列表",
+                true
+        );
+    }
+
+    private void showEmptyState(String title, String sub, boolean showConfigCta) {
+        mEmptyTitleLabel.setText(title);
+        mEmptySubLabel.setText(sub);
+        mEmptyActionRow.setVisibility(showConfigCta ? View.VISIBLE : View.GONE);
+        mEmptyStateView.setVisibility(View.VISIBLE);
+    }
+
+    private void applyLoadedConfig(TVBoxConfig config, boolean isSubRepo, boolean append, Site previousSite) {
+        if (config.isMultiRepo() && !isSubRepo) {
+            mCurrentMultiRepos = new ArrayList<>(config.repos);
+            mCurrentRepoIndex = 0;
+            if (!mCurrentMultiRepos.isEmpty()) {
+                RepoItem firstRepo = mCurrentMultiRepos.get(0);
+                mRepoChip.setText(firstRepo.name + " ▾");
+                mRepoChip.setVisibility(View.VISIBLE);
+                loadConfigFromUrl(firstRepo.url, true, append);
+            }
+            return;
+        }
+
+        if (!isSubRepo && !append) {
+            mCurrentMultiRepos.clear();
+            mRepoChip.setVisibility(View.GONE);
+        }
+
+        Site activeSite = TVBoxSourceManager.getInstance(this).getCurrentSite();
+        updateSiteChipLabel(config, activeSite);
+
+        boolean hasLive = config.lives != null && !config.lives.isEmpty();
+        mLiveBtn.setVisibility(hasLive ? View.VISIBLE : View.GONE);
+        mSearchToggleBtn.setVisibility(activeSite != null ? View.VISIBLE : View.GONE);
+
+        if (activeSite != null) {
+            if (append && activeSite == previousSite && !mVodItems.isEmpty()) {
+                Toast.makeText(this, "已追加源 · 共 " + config.sites.size() + " 个站点", Toast.LENGTH_SHORT).show();
+            } else {
+                loadHomeForSite(activeSite);
+            }
+        } else if (hasLive) {
+            clearDisplayedContent();
+            showEmptyState("已加载直播源", "点击右上角「● 直播」即可观看频道，或继续追加点播 JSON 源", true);
+        } else {
+            clearDisplayedContent();
+            showEmptyState("无可用站点", "当前配置未包含可解析的点播站点，请重新配置或追加其他 JSON 源", true);
+        }
+    }
+
+    private void updateSiteChipLabel(TVBoxConfig config, Site activeSite) {
+        if (config == null || config.sites.isEmpty() || activeSite == null) {
+            mSiteChip.setText("影视库 ▾");
+            return;
+        }
+        String suffix = config.sites.size() > 1 ? (" (" + config.sites.size() + ") ▾") : " ▾";
+        mSiteChip.setText(activeSite.name + suffix);
+    }
+
+    private void loadAggregatedConfigsFromUrls(List<String> urls) {
+        final int token = ++mRequestToken;
+        mLoadingConfig = true;
+        mLoadingHome = false;
+        setLoading(true, "正在恢复 " + urls.size() + " 个影视源…");
+        TVBoxSourceManager.getInstance(this).loadConfigsFromUrlStrings(urls, new TVBoxSourceManager.ConfigCallback() {
+            @Override
+            public void onResult(TVBoxConfig config, Exception error) {
+                if (mRequestToken != token) return;
+                mLoadingConfig = false;
+                setLoading(false, null);
+                if (error != null || config == null) {
+                    String msg = error != null && !TextUtils.isEmpty(error.getMessage()) ? error.getMessage() : "未知错误";
+                    if (mVodItems.isEmpty()) {
+                        showEmptyState("源加载失败", msg, true);
+                    } else {
+                        Toast.makeText(MobileSourceHubActivity.this, "加载失败：" + msg, Toast.LENGTH_SHORT).show();
+                    }
+                    return;
+                }
+                applyLoadedConfig(config, false, false, null);
+            }
+        });
+    }
+
+    private void loadConfigFromUrl(final String urlString, final boolean isSubRepo, final boolean append) {
+        final int token = ++mRequestToken;
+        final Site previousSite = TVBoxSourceManager.getInstance(this).getCurrentSite();
+        mLoadingConfig = true;
+        mLoadingHome = false;
+        setLoading(true, append ? "正在追加影视源…" : "正在加载影视源…");
+        TVBoxSourceManager.getInstance(this).loadConfigFromUrlString(urlString, append, new TVBoxSourceManager.ConfigCallback() {
+            @Override
+            public void onResult(TVBoxConfig config, Exception error) {
+                if (mRequestToken != token) return;
+                mLoadingConfig = false;
+                setLoading(false, null);
+                if (error != null || config == null) {
+                    String msg = error != null && !TextUtils.isEmpty(error.getMessage()) ? error.getMessage() : "请检查网络或 JSON 格式";
+                    if (mVodItems.isEmpty()) {
+                        showEmptyState("源加载失败", msg, true);
+                    } else {
+                        Toast.makeText(MobileSourceHubActivity.this, "加载失败：" + msg, Toast.LENGTH_SHORT).show();
+                    }
+                    return;
+                }
+                applyLoadedConfig(config, isSubRepo, append, previousSite);
+            }
+        });
+    }
+
+    private void loadHomeForSite(final Site site) {
+        final int token = ++mRequestToken;
+        mLoadingHome = true;
+        mLoadingMore = false;
+        mLoadMoreFailed = false;
+        mSelectedCategoryId = null;
+        mActiveSearchKeyword = null;
+        mSearchContextBar.setVisibility(View.GONE);
+        closeSearchBar(false);
+        mCurrentPage = 1;
+        mTotalPages = 1;
+        mCategories.clear();
+        mVodItems.clear();
+        rebuildCategoryChips();
+        mPosterAdapter.notifyDataSetChanged();
+
+        setLoading(true, "正在加载「" + site.name + "」…");
+        TVBoxSourceManager.getInstance(this).fetchHomeForSite(site, new TVBoxSourceManager.HomeCallback() {
+            @Override
+            public void onResult(List<Category> categories, List<VodItem> vods, Exception error) {
+                if (mRequestToken != token) return;
+                mLoadingHome = false;
+                setLoading(false, null);
+
+                mCategories = categories != null ? new ArrayList<>(categories) : new ArrayList<Category>();
+                mVodItems.clear();
+                if (vods != null) {
+                    mVodItems.addAll(vods);
+                }
+                rebuildCategoryChips();
+                mPosterAdapter.notifyDataSetChanged();
+                mPosterGrid.scrollToPosition(0);
+
+                if (error != null && mVodItems.isEmpty()) {
+                    String errMsg = !TextUtils.isEmpty(error.getMessage()) ? error.getMessage() : "站点暂不可用";
+                    showEmptyState(site.name, errMsg, false);
+                } else if (mVodItems.isEmpty()) {
+                    showEmptyState(site.name, "该分类暂无影片，可尝试点击上方其他频道", false);
+                } else {
+                    mEmptyStateView.setVisibility(View.GONE);
+                }
+            }
+        });
+    }
+
+    private void loadFirstPage() {
+        final Site site = TVBoxSourceManager.getInstance(this).getCurrentSite();
+        if (site == null || mLoadingConfig) return;
+
+        final int token = ++mRequestToken;
+        final String categoryId = mSelectedCategoryId;
+        mCurrentPage = 1;
+        mTotalPages = 1;
+        mLoadingMore = false;
+        mLoadMoreFailed = false;
+        mVodItems.clear();
+        mPosterAdapter.notifyDataSetChanged();
+
+        if (!TextUtils.isEmpty(mActiveSearchKeyword)) {
+            mSearchContextBar.setVisibility(View.VISIBLE);
+            mSearchContextLabel.setText("搜索「" + mActiveSearchKeyword + "」…");
+            setLoading(true, "正在搜索「" + mActiveSearchKeyword + "」…");
+            TVBoxSourceManager.getInstance(this).searchKeyword(
+                    mActiveSearchKeyword, site, 1, new TVBoxSourceManager.VodListCallback() {
+                        @Override
+                        public void onResult(List<VodItem> vods, int pageCount, Exception error) {
+                            if (mRequestToken != token) return;
+                            setLoading(false, null);
+                            mVodItems.clear();
+                            if (vods != null) mVodItems.addAll(vods);
+                            mTotalPages = Math.max(1, pageCount);
+                            mPosterAdapter.notifyDataSetChanged();
+                            mPosterGrid.scrollToPosition(0);
+                            mSearchContextLabel.setText("搜索「" + mActiveSearchKeyword + "」· 已加载 " + mVodItems.size() + " 条");
+                            if (mVodItems.isEmpty()) {
+                                showEmptyState("未找到相关内容", "可以尝试切换顶部站点或更换关键词", false);
+                            } else {
+                                mEmptyStateView.setVisibility(View.GONE);
+                            }
+                        }
+                    });
+        } else {
+            mSearchContextBar.setVisibility(View.GONE);
+            setLoading(true, "正在加载频道…");
+            TVBoxSourceManager.getInstance(this).fetchCategory(
+                    categoryId, site, 1, new TVBoxSourceManager.VodListCallback() {
+                        @Override
+                        public void onResult(List<VodItem> vods, int pageCount, Exception error) {
+                            if (mRequestToken != token) return;
+                            setLoading(false, null);
+                            mVodItems.clear();
+                            if (vods != null) mVodItems.addAll(vods);
+                            mTotalPages = Math.max(1, pageCount);
+                            mPosterAdapter.notifyDataSetChanged();
+                            mPosterGrid.scrollToPosition(0);
+                            if (mVodItems.isEmpty()) {
+                                String sub = error != null && !TextUtils.isEmpty(error.getMessage())
+                                        ? error.getMessage()
+                                        : "当前频道暂无影片";
+                                showEmptyState(site.name, sub, false);
+                            } else {
+                                mEmptyStateView.setVisibility(View.GONE);
+                            }
+                        }
+                    });
+        }
+    }
+
+    private void loadNextPage() {
+        final Site site = TVBoxSourceManager.getInstance(this).getCurrentSite();
+        if (site == null || mLoadingConfig || mLoadingHome || mLoadingMore) return;
+        if (mCurrentPage >= mTotalPages) return;
+
+        final int token = mRequestToken;
+        final int targetPage = mCurrentPage + 1;
+        mLoadingMore = true;
+        mLoadMoreFailed = false;
+        mPosterAdapter.notifyFooterChanged();
+
+        TVBoxSourceManager.VodListCallback cb = new TVBoxSourceManager.VodListCallback() {
+            @Override
+            public void onResult(List<VodItem> vods, int pageCount, Exception error) {
+                if (mRequestToken != token) return;
+                mLoadingMore = false;
+                if (error != null) {
+                    mLoadMoreFailed = true;
+                    mPosterAdapter.notifyFooterChanged();
+                    return;
+                }
+                mCurrentPage = targetPage;
+                mTotalPages = Math.max(mTotalPages, pageCount);
+                if (vods != null && !vods.isEmpty()) {
+                    int startPos = mVodItems.size();
+                    mVodItems.addAll(vods);
+                    mPosterAdapter.notifyItemRangeInserted(startPos, vods.size());
+                } else {
+                    // Server returned empty next page; stop trying further
+                    mTotalPages = mCurrentPage;
+                }
+                if (!TextUtils.isEmpty(mActiveSearchKeyword)) {
+                    mSearchContextLabel.setText("搜索「" + mActiveSearchKeyword + "」· 已加载 " + mVodItems.size() + " 条");
+                }
+                mPosterAdapter.notifyFooterChanged();
+            }
+        };
+
+        if (!TextUtils.isEmpty(mActiveSearchKeyword)) {
+            TVBoxSourceManager.getInstance(this).searchKeyword(mActiveSearchKeyword, site, targetPage, cb);
+        } else {
+            TVBoxSourceManager.getInstance(this).fetchCategory(mSelectedCategoryId, site, targetPage, cb);
+        }
+    }
+
+    // ==================== Category Capsules ====================
+
+    private void rebuildCategoryChips() {
+        mCategoryContainer.removeAllViews();
+        mCategoryChips.clear();
+
+        if (mCategories.isEmpty() && mVodItems.isEmpty()) {
+            mCategoryScroll.setVisibility(View.GONE);
+            return;
+        }
+        mCategoryScroll.setVisibility(View.VISIBLE);
+
+        addCategoryChip(0, "", "推荐");
+        for (int i = 0; i < mCategories.size(); i++) {
+            Category c = mCategories.get(i);
+            addCategoryChip(i + 1, c.typeId, c.typeName);
+        }
+        updateCategoryHighlight();
+    }
+
+    private void addCategoryChip(final int index, final String typeId, String name) {
+        final TextView chip = new TextView(this);
+        chip.setText(name);
+        chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        chip.setGravity(Gravity.CENTER);
+        chip.setSingleLine(true);
+        chip.setClickable(true);
+        chip.setPadding(MobileUiKit.dp(this, 14), MobileUiKit.dp(this, 6),
+                MobileUiKit.dp(this, 14), MobileUiKit.dp(this, 6));
+        chip.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (mLoadingConfig || mLoadingHome) return;
+                mActiveSearchKeyword = null;
+                mSearchContextBar.setVisibility(View.GONE);
+                closeSearchBar(false);
+                mSelectedCategoryId = TextUtils.isEmpty(typeId) ? null : typeId;
+                updateCategoryHighlight();
+                scrollChipIntoView(chip);
+                loadFirstPage();
+            }
+        });
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (index > 0) {
+            lp.leftMargin = MobileUiKit.dp(this, 8);
+        }
+        mCategoryContainer.addView(chip, lp);
+        mCategoryChips.add(chip);
+    }
+
+    private void scrollChipIntoView(final View chip) {
+        mCategoryScroll.post(new Runnable() {
+            @Override
+            public void run() {
+                int targetX = chip.getLeft() - (mCategoryScroll.getWidth() - chip.getWidth()) / 2;
+                mCategoryScroll.smoothScrollTo(Math.max(0, targetX), 0);
+            }
+        });
+    }
+
+    private void updateCategoryHighlight() {
+        for (int i = 0; i < mCategoryChips.size(); i++) {
+            TextView chip = mCategoryChips.get(i);
+            boolean selected = false;
+            if (i == 0 && TextUtils.isEmpty(mSelectedCategoryId) && TextUtils.isEmpty(mActiveSearchKeyword)) {
+                selected = true;
+            } else if (i > 0 && (i - 1) < mCategories.size()) {
+                selected = mCategories.get(i - 1).typeId.equals(mSelectedCategoryId)
+                        && TextUtils.isEmpty(mActiveSearchKeyword);
+            }
+            chip.setTextColor(selected ? Color.WHITE : MobileUiKit.COLOR_TEXT_SECONDARY);
+            chip.setTypeface(selected ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            chip.setBackground(MobileUiKit.rippleRounded(
+                    selected ? MobileUiKit.COLOR_ACCENT : MobileUiKit.COLOR_BG_CHIP,
+                    MobileUiKit.dp(this, 16),
+                    selected ? MobileUiKit.COLOR_ACCENT_BRIGHT : MobileUiKit.COLOR_BORDER_SUBTLE,
+                    MobileUiKit.dp(this, 1)
+            ));
+        }
+    }
+
+    // ==================== Search Interactions ====================
+
+    private void openSearchBar() {
+        mTopBarRow.setVisibility(View.GONE);
+        mSearchBarRow.setVisibility(View.VISIBLE);
+        if (!TextUtils.isEmpty(mActiveSearchKeyword)) {
+            mSearchInput.setText(mActiveSearchKeyword);
+            mSearchInput.setSelection(mActiveSearchKeyword.length());
+        }
+        mSearchInput.requestFocus();
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) {
+            imm.showSoftInput(mSearchInput, InputMethodManager.SHOW_IMPLICIT);
+        }
+    }
+
+    private void closeSearchBar(boolean clearIfSearching) {
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null && mSearchInput != null) {
+            imm.hideSoftInputFromWindow(mSearchInput.getWindowToken(), 0);
+        }
+        mSearchBarRow.setVisibility(View.GONE);
+        mTopBarRow.setVisibility(View.VISIBLE);
+        if (clearIfSearching && !TextUtils.isEmpty(mActiveSearchKeyword)) {
+            clearActiveSearch();
+        }
+    }
+
+    private void submitSearch() {
+        if (mLoadingConfig || mLoadingHome) return;
+        String kw = mSearchInput.getText() != null ? mSearchInput.getText().toString().trim() : "";
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) {
+            imm.hideSoftInputFromWindow(mSearchInput.getWindowToken(), 0);
+        }
+        if (kw.isEmpty()) {
+            closeSearchBar(true);
+            return;
+        }
+        mActiveSearchKeyword = kw;
+        mSearchBarRow.setVisibility(View.GONE);
+        mTopBarRow.setVisibility(View.VISIBLE);
+        updateCategoryHighlight();
+        loadFirstPage();
+    }
+
+    private void clearActiveSearch() {
+        mActiveSearchKeyword = null;
+        mSearchInput.setText("");
+        mSearchContextBar.setVisibility(View.GONE);
+        updateCategoryHighlight();
+        loadFirstPage();
+    }
+
+    // ==================== Bottom Sheet Pickers ====================
+
+    private void showSitePickerSheet() {
+        final TVBoxConfig cfg = TVBoxSourceManager.getInstance(this).getCurrentConfig();
+        if (cfg == null || cfg.sites == null || cfg.sites.isEmpty()) {
+            openConfigScreen();
+            return;
+        }
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        int pad = MobileUiKit.dp(this, 16);
+        content.setPadding(pad, MobileUiKit.dp(this, 4), pad, MobileUiKit.dp(this, 20));
+
+        TextView title = new TextView(this);
+        title.setText("切换采集站点（共 " + cfg.sites.size() + " 个）");
+        title.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        content.addView(title);
+
+        final LinearLayout listLayout = new LinearLayout(this);
+        listLayout.setOrientation(LinearLayout.VERTICAL);
+
+        final Site currentSite = TVBoxSourceManager.getInstance(this).getCurrentSite();
+        final Dialog[] dlgRef = new Dialog[1];
+
+        final Runnable[] rebuildList = new Runnable[1];
+        final EditText filterInput;
+        if (cfg.sites.size() > 8) {
+            filterInput = new EditText(this);
+            filterInput.setHint("快速筛选站点…");
+            filterInput.setHintTextColor(MobileUiKit.COLOR_TEXT_MUTED);
+            filterInput.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+            filterInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+            filterInput.setSingleLine(true);
+            filterInput.setPadding(MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 9),
+                    MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 9));
+            filterInput.setBackground(MobileUiKit.roundedRect(
+                    MobileUiKit.COLOR_BG_INPUT,
+                    MobileUiKit.dp(this, 10),
+                    MobileUiKit.COLOR_BORDER_SUBTLE,
+                    MobileUiKit.dp(this, 1)
+            ));
+            LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            fLp.topMargin = MobileUiKit.dp(this, 10);
+            content.addView(filterInput, fLp);
+        } else {
+            filterInput = null;
+        }
+
+        rebuildList[0] = new Runnable() {
+            @Override
+            public void run() {
+                listLayout.removeAllViews();
+                String kw = (filterInput != null && filterInput.getText() != null)
+                        ? filterInput.getText().toString().trim().toLowerCase()
+                        : "";
+                for (final Site s : cfg.sites) {
+                    if (!kw.isEmpty() && (s.name == null || !s.name.toLowerCase().contains(kw))) {
+                        continue;
+                    }
+                    boolean isCurrent = (s == currentSite);
+                    TextView row = new TextView(MobileSourceHubActivity.this);
+                    String label = (isCurrent ? "✓  " : "") + s.name + (s.isJsonSupported() ? "" : " (非JSON)");
+                    row.setText(label);
+                    row.setTextColor(isCurrent ? Color.WHITE : MobileUiKit.COLOR_TEXT_PRIMARY);
+                    row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+                    row.setTypeface(isCurrent ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+                    row.setSingleLine(true);
+                    row.setEllipsize(TextUtils.TruncateAt.END);
+                    row.setPadding(MobileUiKit.dp(MobileSourceHubActivity.this, 14),
+                            MobileUiKit.dp(MobileSourceHubActivity.this, 12),
+                            MobileUiKit.dp(MobileSourceHubActivity.this, 14),
+                            MobileUiKit.dp(MobileSourceHubActivity.this, 12));
+                    row.setBackground(MobileUiKit.rippleRounded(
+                            isCurrent ? MobileUiKit.COLOR_ACCENT : MobileUiKit.COLOR_BG_ELEVATED,
+                            MobileUiKit.dp(MobileSourceHubActivity.this, 10),
+                            isCurrent ? MobileUiKit.COLOR_ACCENT_BRIGHT : MobileUiKit.COLOR_BORDER_SUBTLE,
+                            MobileUiKit.dp(MobileSourceHubActivity.this, 1)
+                    ));
+                    row.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            if (dlgRef[0] != null) dlgRef[0].dismiss();
+                            TVBoxSourceManager.getInstance(MobileSourceHubActivity.this).selectSite(s);
+                            updateSiteChipLabel(cfg, s);
+                            loadHomeForSite(s);
+                        }
+                    });
+                    LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    rLp.topMargin = MobileUiKit.dp(MobileSourceHubActivity.this, 8);
+                    listLayout.addView(row, rLp);
+                }
+            }
+        };
+
+        if (filterInput != null) {
+            filterInput.addTextChangedListener(new TextWatcher() {
+                @Override
+                public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+                }
+
+                @Override
+                public void onTextChanged(CharSequence s, int start, int before, int count) {
+                    rebuildList[0].run();
+                }
+
+                @Override
+                public void afterTextChanged(Editable s) {
+                }
+            });
+        }
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(listLayout);
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sLp.topMargin = MobileUiKit.dp(this, 6);
+        content.addView(scroll, sLp);
+
+        rebuildList[0].run();
+
+        dlgRef[0] = MobileUiKit.createBottomSheetDialog(this, content, 0.78f);
+        dlgRef[0].show();
+    }
+
+    private void showRepoPickerSheet() {
+        if (mCurrentMultiRepos.isEmpty()) return;
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        int pad = MobileUiKit.dp(this, 16);
+        content.setPadding(pad, MobileUiKit.dp(this, 4), pad, MobileUiKit.dp(this, 20));
+
+        TextView title = new TextView(this);
+        title.setText("切换子仓库");
+        title.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        content.addView(title);
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+
+        final Dialog[] dlgRef = new Dialog[1];
+        for (int i = 0; i < mCurrentMultiRepos.size(); i++) {
+            final int idx = i;
+            final RepoItem repo = mCurrentMultiRepos.get(i);
+            boolean isCurrent = (i == mCurrentRepoIndex);
+            TextView row = new TextView(this);
+            row.setText((isCurrent ? "✓  " : "") + repo.name);
+            row.setTextColor(isCurrent ? Color.WHITE : MobileUiKit.COLOR_TEXT_PRIMARY);
+            row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+            row.setTypeface(isCurrent ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            row.setPadding(MobileUiKit.dp(this, 14), MobileUiKit.dp(this, 12),
+                    MobileUiKit.dp(this, 14), MobileUiKit.dp(this, 12));
+            row.setBackground(MobileUiKit.rippleRounded(
+                    isCurrent ? MobileUiKit.COLOR_ACCENT : MobileUiKit.COLOR_BG_ELEVATED,
+                    MobileUiKit.dp(this, 10),
+                    isCurrent ? MobileUiKit.COLOR_ACCENT_BRIGHT : MobileUiKit.COLOR_BORDER_SUBTLE,
+                    MobileUiKit.dp(this, 1)
+            ));
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (dlgRef[0] != null) dlgRef[0].dismiss();
+                    mCurrentRepoIndex = idx;
+                    mRepoChip.setText(repo.name + " ▾");
+                    loadConfigFromUrl(repo.url, true, false);
+                }
+            });
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rLp.topMargin = MobileUiKit.dp(this, 8);
+            list.addView(row, rLp);
+        }
+        scroll.addView(list);
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sLp.topMargin = MobileUiKit.dp(this, 8);
+        content.addView(scroll, sLp);
+
+        dlgRef[0] = MobileUiKit.createBottomSheetDialog(this, content, 0.72f);
+        dlgRef[0].show();
+    }
+
+    private void onLiveClicked() {
+        TVBoxConfig cfg = TVBoxSourceManager.getInstance(this).getCurrentConfig();
+        if (cfg == null || cfg.lives == null || cfg.lives.isEmpty()) {
+            return;
+        }
+        if (cfg.lives.size() == 1) {
+            openLiveSourceUrl(cfg.lives.get(0).url, cfg.lives.get(0).name);
+            return;
+        }
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        int pad = MobileUiKit.dp(this, 16);
+        content.setPadding(pad, MobileUiKit.dp(this, 4), pad, MobileUiKit.dp(this, 20));
+
+        TextView title = new TextView(this);
+        title.setText("选择直播源");
+        title.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        content.addView(title);
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+
+        final Dialog[] dlgRef = new Dialog[1];
+        for (final LiveSource live : cfg.lives) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(MobileUiKit.dp(this, 14), MobileUiKit.dp(this, 11),
+                    MobileUiKit.dp(this, 14), MobileUiKit.dp(this, 11));
+            row.setBackground(MobileUiKit.rippleRounded(
+                    MobileUiKit.COLOR_BG_ELEVATED,
+                    MobileUiKit.dp(this, 10),
+                    MobileUiKit.COLOR_BORDER_SUBTLE,
+                    MobileUiKit.dp(this, 1)
+            ));
+
+            TextView nameTv = new TextView(this);
+            nameTv.setText("●  " + live.name);
+            nameTv.setTextColor(MobileUiKit.COLOR_LIVE_CYAN);
+            nameTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+            nameTv.setTypeface(Typeface.DEFAULT_BOLD);
+            nameTv.setSingleLine(true);
+            row.addView(nameTv);
+
+            TextView urlTv = new TextView(this);
+            urlTv.setText(live.url);
+            urlTv.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
+            urlTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            urlTv.setSingleLine(true);
+            urlTv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+            row.addView(urlTv);
+
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (dlgRef[0] != null) dlgRef[0].dismiss();
+                    openLiveSourceUrl(live.url, live.name);
+                }
+            });
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rLp.topMargin = MobileUiKit.dp(this, 8);
+            list.addView(row, rLp);
+        }
+        scroll.addView(list);
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sLp.topMargin = MobileUiKit.dp(this, 8);
+        content.addView(scroll, sLp);
+
+        dlgRef[0] = MobileUiKit.createBottomSheetDialog(this, content, 0.72f);
+        dlgRef[0].show();
+    }
+
+    // ==================== Navigation to Child Screens ====================
+
+    private void openConfigScreen() {
+        // Temporary fallback to SourceConfigDialog until Screen 2 (MobileSourceConfigActivity) is built
+        mActiveConfigDialog = new SourceConfigDialog(this, new SourceConfigDialog.Listener() {
+            @Override
+            public void onLoadSource(String urlOrPath, boolean append) {
+                loadConfigFromUrl(urlOrPath, false, append);
+            }
+
+            @Override
+            public void onActiveSourcesChanged() {
+                List<String> remaining = TVBoxSourceManager.getInstance(MobileSourceHubActivity.this).getActiveSubscriptionUrls();
+                if (remaining.isEmpty()) {
+                    resetToEmptySourceState();
+                } else {
+                    autoLoadLastSubscription();
+                }
+            }
+        });
+        mActiveConfigDialog.show();
+    }
+
+    private void openLiveSourceUrl(final String liveUrl, final String liveName) {
+        if (TextUtils.isEmpty(liveUrl)) return;
+        if (M3UParser.isM3UUrl(liveUrl)) {
+            setLoading(true, "正在解析直播列表…");
+            M3UParser.parseM3UUrl(this, liveUrl, true, new M3UParser.Callback() {
+                @Override
+                public void onResult(List<PlaylistItemMeta> items, Exception error) {
+                    setLoading(false, null);
+                    if (items != null && !items.isEmpty()) {
+                        AuraTvLivePlayerActivity.launchWithLiveList(MobileSourceHubActivity.this, items, -1);
+                    } else {
+                        List<PlaylistItemMeta> fallback = new ArrayList<>();
+                        fallback.add(new PlaylistItemMeta(liveUrl, !TextUtils.isEmpty(liveName) ? liveName : "直播", "", "直播", true));
+                        AuraTvLivePlayerActivity.launchWithLiveList(MobileSourceHubActivity.this, fallback, 0);
+                    }
+                }
+            });
+        } else {
+            List<PlaylistItemMeta> single = new ArrayList<>();
+            single.add(new PlaylistItemMeta(liveUrl, !TextUtils.isEmpty(liveName) ? liveName : "直播", "", "直播", true));
+            AuraTvLivePlayerActivity.launchWithLiveList(this, single, 0);
+        }
+    }
+
+    private void openDetailForVodItem(VodItem vod) {
+        Site site = TVBoxSourceManager.getInstance(this).getCurrentSite();
+        if (site == null || mLoadingConfig) return;
+
+        // Temporary fallback to VodDetailDialog until Screen 3 (MobileVodDetailActivity) is built
+        VodDetailDialog detailDlg = new VodDetailDialog(this, vod, site, new VodDetailDialog.OnPlayEpisodeListener() {
+            @Override
+            public void onPlayEpisode(final VodItem vodItem, final PlaySource playSource, final int episodeIndex) {
+                final int targetIdx = (episodeIndex >= 0 && episodeIndex < playSource.episodes.size()) ? episodeIndex : 0;
+                final PlayEpisode selectedEp = playSource.episodes.get(targetIdx);
+
+                setLoading(true, "正在准备播放…");
+                TVBoxSourceManager.getInstance(MobileSourceHubActivity.this).resolvePlayableUrl(
+                        selectedEp.url,
+                        new TVBoxSourceManager.ResolveUrlCallback() {
+                            @Override
+                            public void onResolved(String playableUrl) {
+                                setLoading(false, null);
+                                List<PlaylistItemMeta> batch = new ArrayList<>();
+                                for (int i = 0; i < playSource.episodes.size(); i++) {
+                                    PlayEpisode ep = playSource.episodes.get(i);
+                                    String finalUrl = (i == targetIdx) ? playableUrl : ep.url;
+                                    String epTitle = vodItem.vodName.equals(ep.title)
+                                            ? vodItem.vodName
+                                            : (vodItem.vodName + " - " + ep.title);
+                                    batch.add(new PlaylistItemMeta(
+                                            finalUrl,
+                                            epTitle,
+                                            vodItem.vodPic,
+                                            playSource.sourceName,
+                                            false
+                                    ));
+                                }
+                                AuraTvPlayerActivity.launchWithPlaylist(MobileSourceHubActivity.this, batch, targetIdx, false);
+                            }
+                        }
+                );
+            }
+        });
+        detailDlg.show();
+    }
+
+    private void setLoading(boolean loading, String status) {
+        if (loading) {
+            mEmptyStateView.setVisibility(View.GONE);
+            mLoadingStatusLabel.setText(!TextUtils.isEmpty(status) ? status : "加载中…");
+            mLoadingOverlay.setVisibility(View.VISIBLE);
+        } else {
+            mLoadingOverlay.setVisibility(View.GONE);
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (mSearchBarRow.getVisibility() == View.VISIBLE) {
+            closeSearchBar(false);
+            return;
+        }
+        if (!TextUtils.isEmpty(mActiveSearchKeyword)) {
+            clearActiveSearch();
+            return;
+        }
+        if (!TextUtils.isEmpty(mSelectedCategoryId)) {
+            mSelectedCategoryId = null;
+            updateCategoryHighlight();
+            Site site = TVBoxSourceManager.getInstance(this).getCurrentSite();
+            if (site != null) {
+                loadHomeForSite(site);
+                return;
+            }
+        }
+        super.onBackPressed();
+    }
+
+    // ==================== Mobile Poster Grid Adapter ====================
+
+    private class PosterAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
+
+        private static final int VIEW_TYPE_POSTER = 0;
+        private static final int VIEW_TYPE_FOOTER = 1;
+
+        boolean hasFooter() {
+            return !mVodItems.isEmpty();
+        }
+
+        boolean isFooterPosition(int position) {
+            return hasFooter() && position == mVodItems.size();
+        }
+
+        void notifyFooterChanged() {
+            if (hasFooter()) {
+                notifyItemChanged(mVodItems.size());
+            }
+        }
+
+        @Override
+        public int getItemViewType(int position) {
+            return isFooterPosition(position) ? VIEW_TYPE_FOOTER : VIEW_TYPE_POSTER;
+        }
+
+        @NonNull
+        @Override
+        public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            Context ctx = parent.getContext();
+            if (viewType == VIEW_TYPE_FOOTER) {
+                LinearLayout footer = new LinearLayout(ctx);
+                footer.setOrientation(LinearLayout.HORIZONTAL);
+                footer.setGravity(Gravity.CENTER);
+                footer.setPadding(0, MobileUiKit.dp(ctx, 16), 0, MobileUiKit.dp(ctx, 20));
+                footer.setLayoutParams(new RecyclerView.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+                ProgressBar pb = new ProgressBar(ctx, null, android.R.attr.progressBarStyleSmall);
+                pb.setVisibility(View.GONE);
+                LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(
+                        MobileUiKit.dp(ctx, 18), MobileUiKit.dp(ctx, 18));
+                pbLp.rightMargin = MobileUiKit.dp(ctx, 8);
+                footer.addView(pb, pbLp);
+
+                TextView label = new TextView(ctx);
+                label.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
+                label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+                footer.addView(label);
+                return new FooterVH(footer, pb, label);
+            }
+
+            LinearLayout card = new LinearLayout(ctx);
+            card.setOrientation(LinearLayout.VERTICAL);
+            int m = MobileUiKit.dp(ctx, 5);
+            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(m, m, m, MobileUiKit.dp(ctx, 8));
+            card.setLayoutParams(lp);
+            card.setClickable(true);
+            card.setBackground(MobileUiKit.rippleRounded(Color.TRANSPARENT, MobileUiKit.dp(ctx, 10), 0, 0));
+
+            // 2:3 Poster Frame
+            FrameLayout posterBox = new FrameLayout(ctx);
+            posterBox.setBackground(MobileUiKit.roundedRect(
+                    MobileUiKit.COLOR_BG_ELEVATED,
+                    MobileUiKit.dp(ctx, 10),
+                    MobileUiKit.COLOR_BORDER_SUBTLE,
+                    MobileUiKit.dp(ctx, 0.8f)
+            ));
+            MobileUiKit.clipToRoundedRect(posterBox, MobileUiKit.dp(ctx, 10));
+
+            TextView monogram = new TextView(ctx);
+            monogram.setTextColor(Color.parseColor("#3E4A66"));
+            monogram.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f);
+            monogram.setTypeface(Typeface.DEFAULT_BOLD);
+            monogram.setGravity(Gravity.CENTER);
+            posterBox.addView(monogram, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            ImageView posterImg = new ImageView(ctx);
+            posterImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            posterBox.addView(posterImg, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            // Bottom gradient scrim for remark readability
+            View bottomScrim = new View(ctx);
+            bottomScrim.setBackground(MobileUiKit.verticalGradient(
+                    Color.TRANSPARENT, Color.parseColor("#C8000000"), 0f));
+            posterBox.addView(bottomScrim, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, MobileUiKit.dp(ctx, 42), Gravity.BOTTOM));
+
+            // Bottom-right crisp remark text
+            TextView remarkTv = new TextView(ctx);
+            remarkTv.setTextColor(Color.parseColor("#F1F5F9"));
+            remarkTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+            remarkTv.setTypeface(Typeface.DEFAULT_BOLD);
+            remarkTv.setSingleLine(true);
+            remarkTv.setEllipsize(TextUtils.TruncateAt.END);
+            remarkTv.setPadding(MobileUiKit.dp(ctx, 6), MobileUiKit.dp(ctx, 2),
+                    MobileUiKit.dp(ctx, 6), MobileUiKit.dp(ctx, 5));
+            posterBox.addView(remarkTv, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM | Gravity.END));
+            remarkTv.setGravity(Gravity.END);
+
+            card.addView(posterBox, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, mPosterHeightPx));
+
+            // Title below poster
+            TextView titleTv = new TextView(ctx);
+            titleTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+            titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+            titleTv.setSingleLine(true);
+            titleTv.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tLp.topMargin = MobileUiKit.dp(ctx, 6);
+            tLp.leftMargin = MobileUiKit.dp(ctx, 2);
+            tLp.rightMargin = MobileUiKit.dp(ctx, 2);
+            card.addView(titleTv, tLp);
+
+            // Subtle meta subtitle
+            TextView subTv = new TextView(ctx);
+            subTv.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
+            subTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+            subTv.setSingleLine(true);
+            subTv.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            sLp.topMargin = MobileUiKit.dp(ctx, 1);
+            sLp.leftMargin = MobileUiKit.dp(ctx, 2);
+            sLp.rightMargin = MobileUiKit.dp(ctx, 2);
+            card.addView(subTv, sLp);
+
+            return new PosterVH(card, posterBox, posterImg, monogram, bottomScrim, remarkTv, titleTv, subTv);
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
+            if (holder instanceof FooterVH) {
+                FooterVH fvh = (FooterVH) holder;
+                if (mLoadingMore) {
+                    fvh.spinner.setVisibility(View.VISIBLE);
+                    fvh.label.setText("正在加载更多…");
+                    fvh.itemView.setOnClickListener(null);
+                } else if (mLoadMoreFailed) {
+                    fvh.spinner.setVisibility(View.GONE);
+                    fvh.label.setText("加载失败，点击重试");
+                    fvh.itemView.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            loadNextPage();
+                        }
+                    });
+                } else if (mCurrentPage < mTotalPages) {
+                    fvh.spinner.setVisibility(View.GONE);
+                    fvh.label.setText("上拉加载更多 (" + mCurrentPage + "/" + mTotalPages + ")");
+                    fvh.itemView.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            loadNextPage();
+                        }
+                    });
+                } else {
+                    fvh.spinner.setVisibility(View.GONE);
+                    fvh.label.setText("— 共 " + mVodItems.size() + " 部影片 —");
+                    fvh.itemView.setOnClickListener(null);
+                }
+                return;
+            }
+
+            PosterVH pvh = (PosterVH) holder;
+            // Ensure poster height stays synced across orientation changes
+            ViewGroup.LayoutParams boxLp = pvh.posterBox.getLayoutParams();
+            if (boxLp.height != mPosterHeightPx) {
+                boxLp.height = mPosterHeightPx;
+                pvh.posterBox.setLayoutParams(boxLp);
+            }
+
+            final VodItem item = mVodItems.get(position);
+            String title = !TextUtils.isEmpty(item.vodName) ? item.vodName : "未知影片";
+            pvh.titleTv.setText(title);
+            pvh.monogramTv.setText(title.substring(0, 1));
+
+            List<String> subParts = new ArrayList<>();
+            if (!TextUtils.isEmpty(item.typeName)) subParts.add(item.typeName);
+            if (!TextUtils.isEmpty(item.vodYear)) subParts.add(item.vodYear);
+            if (!TextUtils.isEmpty(item.vodArea)) subParts.add(item.vodArea);
+            pvh.subTv.setText(!subParts.isEmpty() ? TextUtils.join(" · ", subParts) : "影视");
+
+            if (!TextUtils.isEmpty(item.vodRemarks)) {
+                pvh.remarkTv.setText(item.vodRemarks);
+                pvh.remarkTv.setVisibility(View.VISIBLE);
+                pvh.bottomScrim.setVisibility(View.VISIBLE);
+            } else {
+                pvh.remarkTv.setVisibility(View.GONE);
+                pvh.bottomScrim.setVisibility(View.GONE);
+            }
+
+            TVBoxSourceManager.getInstance(MobileSourceHubActivity.this).loadImage(item.vodPic, pvh.posterImg);
+
+            pvh.itemView.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    openDetailForVodItem(item);
+                }
+            });
+        }
+
+        @Override
+        public int getItemCount() {
+            return mVodItems.size() + (hasFooter() ? 1 : 0);
+        }
+
+        class PosterVH extends RecyclerView.ViewHolder {
+            final FrameLayout posterBox;
+            final ImageView posterImg;
+            final TextView monogramTv;
+            final View bottomScrim;
+            final TextView remarkTv;
+            final TextView titleTv;
+            final TextView subTv;
+
+            PosterVH(View itemView,
+                     FrameLayout posterBox,
+                     ImageView posterImg,
+                     TextView monogramTv,
+                     View bottomScrim,
+                     TextView remarkTv,
+                     TextView titleTv,
+                     TextView subTv) {
+                super(itemView);
+                this.posterBox = posterBox;
+                this.posterImg = posterImg;
+                this.monogramTv = monogramTv;
+                this.bottomScrim = bottomScrim;
+                this.remarkTv = remarkTv;
+                this.titleTv = titleTv;
+                this.subTv = subTv;
+            }
+        }
+
+        class FooterVH extends RecyclerView.ViewHolder {
+            final ProgressBar spinner;
+            final TextView label;
+
+            FooterVH(View itemView, ProgressBar spinner, TextView label) {
+                super(itemView);
+                this.spinner = spinner;
+                this.label = label;
+            }
+        }
+    }
+}

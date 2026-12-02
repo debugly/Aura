@@ -99,6 +99,12 @@ public class SourceHubTvActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (!com.debugly.aura.mobile.MobileUiKit.isTvDevice(this)) {
+            startActivity(new android.content.Intent(this, com.debugly.aura.mobile.MobileSourceHubActivity.class));
+            overridePendingTransition(0, 0);
+            finish();
+            return;
+        }
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         getWindow().setFlags(
                 WindowManager.LayoutParams.FLAG_FULLSCREEN,
