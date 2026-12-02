@@ -1397,43 +1397,7 @@ public class MobileSourceHubActivity extends Activity {
     private void openDetailForVodItem(VodItem vod) {
         Site site = TVBoxSourceManager.getInstance(this).getCurrentSite();
         if (site == null || mLoadingConfig) return;
-
-        // Temporary fallback to VodDetailDialog until Screen 3 (MobileVodDetailActivity) is built
-        VodDetailDialog detailDlg = new VodDetailDialog(this, vod, site, new VodDetailDialog.OnPlayEpisodeListener() {
-            @Override
-            public void onPlayEpisode(final VodItem vodItem, final PlaySource playSource, final int episodeIndex) {
-                final int targetIdx = (episodeIndex >= 0 && episodeIndex < playSource.episodes.size()) ? episodeIndex : 0;
-                final PlayEpisode selectedEp = playSource.episodes.get(targetIdx);
-
-                setLoading(true, "正在准备播放…");
-                TVBoxSourceManager.getInstance(MobileSourceHubActivity.this).resolvePlayableUrl(
-                        selectedEp.url,
-                        new TVBoxSourceManager.ResolveUrlCallback() {
-                            @Override
-                            public void onResolved(String playableUrl) {
-                                setLoading(false, null);
-                                List<PlaylistItemMeta> batch = new ArrayList<>();
-                                for (int i = 0; i < playSource.episodes.size(); i++) {
-                                    PlayEpisode ep = playSource.episodes.get(i);
-                                    String finalUrl = (i == targetIdx) ? playableUrl : ep.url;
-                                    String epTitle = vodItem.vodName.equals(ep.title)
-                                            ? vodItem.vodName
-                                            : (vodItem.vodName + " - " + ep.title);
-                                    batch.add(new PlaylistItemMeta(
-                                            finalUrl,
-                                            epTitle,
-                                            vodItem.vodPic,
-                                            playSource.sourceName,
-                                            false
-                                    ));
-                                }
-                                AuraTvPlayerActivity.launchWithPlaylist(MobileSourceHubActivity.this, batch, targetIdx, false);
-                            }
-                        }
-                );
-            }
-        });
-        detailDlg.show();
+        MobileVodDetailActivity.launch(this, vod, site);
     }
 
     private void setLoading(boolean loading, String status) {
