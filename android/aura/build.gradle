@@ -21,11 +21,9 @@ android {
     buildToolsVersion '35.0.0'
 
     defaultConfig {
-        // Aura 的正式包名。历史上用过 com.debugly.fsplayer.demo，改名后旧包
-        // 无法覆盖升级（会被当成另一个 app 并存），需要手动卸载。
         applicationId "com.debugly.aura"
         minSdk 21
-        targetSdk 35
+        targetSdk 36
         // 本地构建使用默认版本，aura-android workflow 根据 GitHub Release 传入版本。
         versionCode((project.findProperty("versionCode") ?: 1100).toInteger())
         versionName(project.findProperty("versionName") ?: "0.11.0")
