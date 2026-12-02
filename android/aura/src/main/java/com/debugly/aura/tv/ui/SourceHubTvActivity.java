@@ -75,6 +75,7 @@ public class SourceHubTvActivity extends Activity {
     private ProgressBar mLoadingSpinner;
 
     // Bottom pagination bar
+    private LinearLayout mBottomBar;
     private TextView mStatusLabel;
     private TextView mPrevPageBtn;
     private TextView mPageLabel;
@@ -418,19 +419,20 @@ public class SourceHubTvActivity extends Activity {
         root.addView(bottomDivider, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, TvUiKit.dp(this, 1)));
 
-        LinearLayout bottomBar = new LinearLayout(this);
-        bottomBar.setOrientation(LinearLayout.HORIZONTAL);
-        bottomBar.setGravity(Gravity.CENTER_VERTICAL);
-        bottomBar.setBackgroundColor(Color.parseColor("#151821"));
-        bottomBar.setPadding(TvUiKit.dp(this, 22), TvUiKit.dp(this, 8), TvUiKit.dp(this, 22), TvUiKit.dp(this, 8));
+        mBottomBar = new LinearLayout(this);
+        mBottomBar.setOrientation(LinearLayout.HORIZONTAL);
+        mBottomBar.setGravity(Gravity.CENTER_VERTICAL);
+        mBottomBar.setBackgroundColor(Color.parseColor("#151821"));
+        mBottomBar.setPadding(TvUiKit.dp(this, 22), TvUiKit.dp(this, 8), TvUiKit.dp(this, 22), TvUiKit.dp(this, 8));
+        mBottomBar.setVisibility(View.GONE);
 
         mStatusLabel = new TextView(this);
-        mStatusLabel.setText("就绪 · 按遥控器菜单键可快速配置源");
+        mStatusLabel.setText("");
         mStatusLabel.setTextColor(TvUiKit.COLOR_TEXT_SECONDARY);
         mStatusLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         mStatusLabel.setSingleLine(true);
         mStatusLabel.setEllipsize(TextUtils.TruncateAt.END);
-        bottomBar.addView(mStatusLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        mBottomBar.addView(mStatusLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         mPrevPageBtn = TvUiKit.makeActionButton(this, "<", false);
         mPrevPageBtn.setOnClickListener(new View.OnClickListener() {
@@ -439,7 +441,7 @@ public class SourceHubTvActivity extends Activity {
                 onPrevPage();
             }
         });
-        bottomBar.addView(mPrevPageBtn);
+        mBottomBar.addView(mPrevPageBtn);
 
         mPageLabel = new TextView(this);
         mPageLabel.setText("1 / 1");
@@ -448,7 +450,7 @@ public class SourceHubTvActivity extends Activity {
         mPageLabel.setGravity(Gravity.CENTER);
         int pPadH = TvUiKit.dp(this, 12);
         mPageLabel.setPadding(pPadH, 0, pPadH, 0);
-        bottomBar.addView(mPageLabel);
+        mBottomBar.addView(mPageLabel);
 
         mNextPageBtn = TvUiKit.makeActionButton(this, ">", false);
         mNextPageBtn.setOnClickListener(new View.OnClickListener() {
@@ -457,9 +459,9 @@ public class SourceHubTvActivity extends Activity {
                 onNextPage();
             }
         });
-        bottomBar.addView(mNextPageBtn);
+        mBottomBar.addView(mNextPageBtn);
 
-        root.addView(bottomBar, new LinearLayout.LayoutParams(
+        root.addView(mBottomBar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         setContentView(root);
@@ -485,6 +487,15 @@ public class SourceHubTvActivity extends Activity {
         }
     }
 
+    private void setTopBarActionsVisible(boolean visible) {
+        int v = visible ? View.VISIBLE : View.GONE;
+        if (mSiteBtn != null) mSiteBtn.setVisibility(v);
+        if (mSearchEdit != null) mSearchEdit.setVisibility(v);
+        if (mSearchBtn != null) mSearchBtn.setVisibility(v);
+        if (mLiveBtn != null) mLiveBtn.setVisibility(v);
+        if (mConfigBtn != null) mConfigBtn.setVisibility(v);
+    }
+
     private void clearDisplayedContent() {
         mSelectedCategoryId = null;
         mActiveSearchKeyword = null;
@@ -505,9 +516,10 @@ public class SourceHubTvActivity extends Activity {
         mRepoBtn.setVisibility(View.GONE);
         mSiteBtn.setText("站点：无可用站点 ▾");
         setLiveButtonEnabled(false);
+        setTopBarActionsVisible(false);
         clearDisplayedContent();
         String serverUrl = AuraConfigHttpServer.getInstance(this).getServerUrl();
-        mStatusLabel.setText("就绪 · 手机扫码或浏览器访问 " + serverUrl + " 可远程免输入配置源");
+        mBottomBar.setVisibility(View.GONE);
         mEmptyTitleLabel.setText("尚未导入 JSON 影视源");
         mEmptySubLabel.setText("支持 TVBox 单仓/多仓 JSON、直播 (lives)、苹果 CMS 及 M3U · 手机访问 " + serverUrl + " 可扫码配置");
         mEmptyStateView.setVisibility(View.VISIBLE);
@@ -535,10 +547,12 @@ public class SourceHubTvActivity extends Activity {
         Site activeSite = TVBoxSourceManager.getInstance(this).getCurrentSite();
         updateSiteButtonLabel(config, activeSite);
 
+        setTopBarActionsVisible(true);
         setLiveButtonEnabled(config.lives != null && !config.lives.isEmpty());
 
         if (activeSite != null) {
             if (append && activeSite == previousSite && !mVodItems.isEmpty()) {
+                mBottomBar.setVisibility(View.VISIBLE);
                 mStatusLabel.setText(String.format(
                         "已追加源 · 共 %d 个站点 · %d 个直播源",
                         config.sites.size(),
@@ -549,6 +563,7 @@ public class SourceHubTvActivity extends Activity {
             }
         } else if (config.lives != null && !config.lives.isEmpty()) {
             clearDisplayedContent();
+            mBottomBar.setVisibility(View.VISIBLE);
             mStatusLabel.setText("已加载 " + config.lives.size() + " 个直播源，可点击右上角「直播」播放");
             mEmptyTitleLabel.setText("已加载直播源");
             mEmptySubLabel.setText("点击右上角「● 直播」按钮即可展开全部频道播放，或继续追加点播 JSON 源");
@@ -556,6 +571,7 @@ public class SourceHubTvActivity extends Activity {
             mLiveBtn.requestFocus();
         } else {
             clearDisplayedContent();
+            mBottomBar.setVisibility(View.VISIBLE);
             mStatusLabel.setText("配置已加载，但未找到可解析站点");
             mEmptyTitleLabel.setText("无可用站点");
             mEmptySubLabel.setText("当前配置未包含可解析的点播站点，请重新配置或追加其他 JSON 源");
@@ -585,6 +601,7 @@ public class SourceHubTvActivity extends Activity {
                 setLoading(false, null);
                 if (error != null || config == null) {
                     String msg = error != null && !TextUtils.isEmpty(error.getMessage()) ? error.getMessage() : "未知错误";
+                    mBottomBar.setVisibility(View.VISIBLE);
                     mStatusLabel.setText("加载失败：" + msg);
                     mEmptyStateView.setVisibility(mVodItems.isEmpty() ? View.VISIBLE : View.GONE);
                     mEmptyTitleLabel.setText("源加载失败");
@@ -610,6 +627,7 @@ public class SourceHubTvActivity extends Activity {
                 setLoading(false, null);
                 if (error != null || config == null) {
                     String msg = error != null && !TextUtils.isEmpty(error.getMessage()) ? error.getMessage() : "请检查网络或 JSON 格式";
+                    mBottomBar.setVisibility(View.VISIBLE);
                     mStatusLabel.setText("加载失败：" + msg);
                     mEmptyStateView.setVisibility(mVodItems.isEmpty() ? View.VISIBLE : View.GONE);
                     mEmptyTitleLabel.setText("源加载失败");
@@ -651,11 +669,13 @@ public class SourceHubTvActivity extends Activity {
 
                 if (error != null && mVodItems.isEmpty()) {
                     String errMsg = !TextUtils.isEmpty(error.getMessage()) ? error.getMessage() : "站点暂不可用";
+                    mBottomBar.setVisibility(View.VISIBLE);
                     mStatusLabel.setText(errMsg);
                     mEmptyTitleLabel.setText(site.name);
                     mEmptySubLabel.setText(errMsg);
                     mEmptyStateView.setVisibility(View.VISIBLE);
                 } else {
+                    mBottomBar.setVisibility(View.VISIBLE);
                     mStatusLabel.setText("当前站点：" + site.name + " · 共 " + mVodItems.size() + " 部影片");
                     mEmptyStateView.setVisibility(mVodItems.isEmpty() ? View.VISIBLE : View.GONE);
                     if (mVodItems.isEmpty()) {
