@@ -72,6 +72,14 @@
             android:resizeableActivity="true"
             android:theme="@android:style/Theme.Black.NoTitleBar" />
         <activity
+            android:name="com.debugly.aura.mobile.MobileLivePlayerActivity"
+            android:configChanges="orientation|keyboardHidden|screenSize|smallestScreenSize|screenLayout|navigation|uiMode"
+            android:label="@string/app_name"
+            android:exported="false"
+            android:supportsPictureInPicture="true"
+            android:resizeableActivity="true"
+            android:theme="@android:style/Theme.Black.NoTitleBar" />
+        <activity
             android:name="com.debugly.aura.tv.player.AuraTvPlayerActivity"
             android:configChanges="orientation|keyboardHidden|screenSize|smallestScreenSize|screenLayout|navigation|uiMode"
             android:label="@string/app_name"

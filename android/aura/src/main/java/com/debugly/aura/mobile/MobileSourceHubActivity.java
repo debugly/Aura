@@ -621,7 +621,7 @@ public class MobileSourceHubActivity extends Activity {
                         List<PlaylistItemMeta> single = new ArrayList<>();
                         single.add(new PlaylistItemMeta(url, !TextUtils.isEmpty(title) ? title : "远程推送", "", isLive ? "直播" : "点播", isLive));
                         if (isLive) {
-                            AuraTvLivePlayerActivity.launchWithLiveList(MobileSourceHubActivity.this, single, 0);
+                            MobileLivePlayerActivity.launchWithLiveList(MobileSourceHubActivity.this, single, 0);
                         } else {
                             MobilePlayerActivity.launchWithPlaylist(MobileSourceHubActivity.this, single, 0);
                         }
@@ -1379,18 +1379,18 @@ public class MobileSourceHubActivity extends Activity {
                 public void onResult(List<PlaylistItemMeta> items, Exception error) {
                     setLoading(false, null);
                     if (items != null && !items.isEmpty()) {
-                        AuraTvLivePlayerActivity.launchWithLiveList(MobileSourceHubActivity.this, items, -1);
+                        MobileLivePlayerActivity.launchWithLiveList(MobileSourceHubActivity.this, items, -1);
                     } else {
                         List<PlaylistItemMeta> fallback = new ArrayList<>();
                         fallback.add(new PlaylistItemMeta(liveUrl, !TextUtils.isEmpty(liveName) ? liveName : "直播", "", "直播", true));
-                        AuraTvLivePlayerActivity.launchWithLiveList(MobileSourceHubActivity.this, fallback, 0);
+                        MobileLivePlayerActivity.launchWithLiveList(MobileSourceHubActivity.this, fallback, 0);
                     }
                 }
             });
         } else {
             List<PlaylistItemMeta> single = new ArrayList<>();
             single.add(new PlaylistItemMeta(liveUrl, !TextUtils.isEmpty(liveName) ? liveName : "直播", "", "直播", true));
-            AuraTvLivePlayerActivity.launchWithLiveList(this, single, 0);
+            MobileLivePlayerActivity.launchWithLiveList(this, single, 0);
         }
     }
 
