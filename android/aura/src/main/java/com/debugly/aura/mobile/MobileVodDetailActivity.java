@@ -647,8 +647,7 @@ public class MobileVodDetailActivity extends Activity {
     }
 
     private void launchVodPlayer(List<PlaylistItemMeta> playlist, int startIndex) {
-        // Temporary fallback to AuraTvPlayerActivity until Screen 4 (MobilePlayerActivity) is built
-        AuraTvPlayerActivity.launchWithPlaylist(this, playlist, startIndex, false);
+        MobilePlayerActivity.launchWithPlaylist(this, playlist, startIndex);
     }
 
     // ==================== Episode Grid Adapter ====================

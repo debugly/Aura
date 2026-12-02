@@ -623,7 +623,7 @@ public class MobileSourceHubActivity extends Activity {
                         if (isLive) {
                             AuraTvLivePlayerActivity.launchWithLiveList(MobileSourceHubActivity.this, single, 0);
                         } else {
-                            AuraTvPlayerActivity.launchWithPlaylist(MobileSourceHubActivity.this, single, 0, false);
+                            MobilePlayerActivity.launchWithPlaylist(MobileSourceHubActivity.this, single, 0);
                         }
                     }
                 });

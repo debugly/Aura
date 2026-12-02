@@ -1,0 +1,1517 @@
+package com.debugly.aura.mobile;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.app.PictureInPictureParams;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.media.AudioManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.TextUtils;
+import android.util.Rational;
+import android.util.TypedValue;
+import android.view.GestureDetector;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.annotation.NonNull;
+import androidx.recyclerview.widget.GridLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+
+import com.debugly.aura.tv.model.TVBoxModels.PlaylistItemMeta;
+import com.debugly.aura.tv.source.TVBoxSourceManager;
+import com.debugly.fsplayer.player.FSHudView;
+import com.debugly.fsplayer.player.FSPlayer;
+import com.debugly.fsplayer.player.IMediaPlayer;
+import com.debugly.fsplayer.player.misc.FSTrackInfo;
+import com.debugly.fsplayer.player.misc.ITrackInfo;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Dedicated mobile VOD Player Activity.
+ * - Portrait mode: Top 16:9 player + bottom companion panel (title, quick controls, full episode grid)
+ * - Landscape mode: Immersive fullscreen player with lock screen, edge-to-edge HUD, bottom-sheet settings & episodes
+ * - Native mobile gestures:
+ *   - Single tap: toggle controls
+ *   - Double tap: play/pause
+ *   - Long press: temporary 2.0x speed boost
+ *   - Horizontal drag: seek preview
+ *   - Left vertical drag: brightness
+ *   - Right vertical drag: volume
+ */
+public class MobilePlayerActivity extends Activity implements SurfaceHolder.Callback {
+
+    private static final String PREFS_PLAYER = "aura_tv_player_prefs_v1";
+    private static final int CONTROLS_AUTO_HIDE_MS = 4000;
+
+    private static List<PlaylistItemMeta> sPendingPlaylist;
+    private static int sPendingStartIndex = 0;
+
+    public static void launchWithPlaylist(Context context, List<PlaylistItemMeta> playlist, int startIndex) {
+        sPendingPlaylist = playlist != null ? new ArrayList<>(playlist) : new ArrayList<PlaylistItemMeta>();
+        sPendingStartIndex = startIndex;
+        Intent intent = new Intent(context, MobilePlayerActivity.class);
+        context.startActivity(intent);
+    }
+
+    // Core Player
+    private FSPlayer mPlayer;
+    private FrameLayout mVideoContainer;
+    private SurfaceView mSurfaceView;
+    private SurfaceHolder mSurfaceHolder;
+    private FSHudView mHudView;
+    private ProgressBar mBufferingSpinner;
+    private TextView mGestureBadge;
+    private TextView mLongPressBadge;
+    private boolean mIsPrepared = false;
+    private boolean mIsSeekingByBar = false;
+    private boolean mIsLocked = false;
+    private boolean mControlsVisible = true;
+    private boolean mIsInPip = false;
+
+    // Overlay Controls
+    private FrameLayout mControlsOverlay;
+    private LinearLayout mTopControlBar;
+    private TextView mOverlayTitleTv;
+    private TextView mOverlaySpeedBtn;
+    private TextView mOverlaySettingsBtn;
+    private TextView mOverlayPipBtn;
+    private TextView mLockBtn;
+    private LinearLayout mBottomControlBar;
+    private TextView mPlayPauseBtn;
+    private TextView mNextEpBtn;
+    private TextView mCurrentTimeTv;
+    private TextView mTotalTimeTv;
+    private SeekBar mSeekBar;
+    private TextView mOverlayEpisodesBtn;
+    private TextView mFullscreenToggleBtn;
+
+    // Portrait Companion Panel (hidden in landscape)
+    private LinearLayout mCompanionPanel;
+    private TextView mCompanionTitleTv;
+    private TextView mCompanionMetaTv;
+    private RecyclerView mCompanionEpisodeGrid;
+    private CompanionEpisodeAdapter mCompanionAdapter;
+
+    // Playlist
+    private final List<PlaylistItemMeta> mPlaylist = new ArrayList<>();
+    private int mCurrentIndex = 0;
+    private String mCurrentUrl = "";
+
+    // Settings State
+    private SharedPreferences mPrefs;
+    private int mScalingMode = FSPlayer.FS_SCALING_MODE_ASPECT_FIT;
+    private int mRotateZIndex = 0;
+    private boolean mFlipH = false;
+    private boolean mFlipV = false;
+    private boolean mUseMediaCodec = true;
+    private String mRendererBackend = "opengl"; // Safe mobile default (avoids Vulkan preTransform rotation bug)
+    private float mPlaybackSpeed = 1.0f;
+    private float mPreLongPressSpeed = 1.0f;
+    private boolean mIsLongPressSpeeding = false;
+    private boolean mLoopPlay = false;
+    private boolean mShowHud = false;
+
+    // Touch Gesture State
+    private GestureDetector mGestureDetector;
+    private AudioManager mAudioManager;
+    private static final int GESTURE_NONE = 0;
+    private static final int GESTURE_SEEK = 1;
+    private static final int GESTURE_BRIGHTNESS = 2;
+    private static final int GESTURE_VOLUME = 3;
+    private int mActiveGesture = GESTURE_NONE;
+    private float mTouchDownX = 0f;
+    private float mTouchDownY = 0f;
+    private long mGestureStartPos = 0;
+    private long mGestureTargetPos = 0;
+    private float mGestureStartBrightness = 0.5f;
+    private int mGestureStartVolume = 0;
+
+    private final Handler mHandler = new Handler(Looper.getMainLooper());
+
+    private final Runnable mHideControlsRunnable = new Runnable() {
+        @Override
+        public void run() {
+            setControlsVisible(false);
+        }
+    };
+
+    private final Runnable mHideGestureBadgeRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (mGestureBadge != null) {
+                mGestureBadge.setVisibility(View.GONE);
+            }
+        }
+    };
+
+    private final Runnable mProgressPollRunnable = new Runnable() {
+        @Override
+        public void run() {
+            updatePlaybackProgress();
+            mHandler.postDelayed(this, 500);
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+
+        mPrefs = getSharedPreferences(PREFS_PLAYER, Context.MODE_PRIVATE);
+        mAudioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        loadPreferences();
+
+        FSPlayer.loadLibrariesOnce(null);
+
+        if (sPendingPlaylist != null && !sPendingPlaylist.isEmpty()) {
+            mPlaylist.addAll(sPendingPlaylist);
+            mCurrentIndex = Math.max(0, Math.min(sPendingStartIndex, mPlaylist.size() - 1));
+        }
+        if (mPlaylist.isEmpty()) {
+            Toast.makeText(this, "无可播放内容", Toast.LENGTH_SHORT).show();
+            finish();
+            return;
+        }
+
+        setupGestureDetector();
+        setupUI();
+        applyOrientationLayout();
+        playItemAt(mCurrentIndex);
+        mHandler.post(mProgressPollRunnable);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (!mIsInPip && mPlayer != null && mPlayer.isPlaying()) {
+            mPlayer.pause();
+            updatePlayPauseIcon();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        mHandler.removeCallbacksAndMessages(null);
+        releasePlayer();
+        super.onDestroy();
+    }
+
+    @Override
+    public void onConfigurationChanged(@NonNull Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyOrientationLayout();
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, Configuration newConfig) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
+        mIsInPip = isInPictureInPictureMode;
+        if (isInPictureInPictureMode) {
+            mControlsOverlay.setVisibility(View.GONE);
+            mCompanionPanel.setVisibility(View.GONE);
+            ViewGroup.LayoutParams lp = mVideoContainer.getLayoutParams();
+            lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+            mVideoContainer.setLayoutParams(lp);
+        } else {
+            applyOrientationLayout();
+        }
+    }
+
+    private void loadPreferences() {
+        mScalingMode = mPrefs.getInt("picture_fill_mode", FSPlayer.FS_SCALING_MODE_ASPECT_FIT);
+        mUseMediaCodec = mPrefs.getBoolean("enable_hw_decode", true);
+        // On mobile default to opengl unless user explicitly saved a mobile renderer choice
+        mRendererBackend = mPrefs.getString("mobile_video_renderer", "opengl");
+        mLoopPlay = mPrefs.getBoolean("loop_play", false);
+        mShowHud = mPrefs.getBoolean("show_hud", false);
+    }
+
+    // ==================== UI Construction ====================
+
+    private void setupUI() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(MobileUiKit.COLOR_BG_CANVAS);
+
+        // 1. Video Viewport Container
+        mVideoContainer = new FrameLayout(this);
+        mVideoContainer.setBackgroundColor(Color.BLACK);
+
+        mSurfaceView = new SurfaceView(this);
+        mSurfaceView.getHolder().addCallback(this);
+        mVideoContainer.addView(mSurfaceView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+
+        mHudView = new FSHudView(this);
+        mHudView.setVisibility(mShowHud ? View.VISIBLE : View.GONE);
+        FrameLayout.LayoutParams hudLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.END);
+        hudLp.topMargin = MobileUiKit.dp(this, 44);
+        hudLp.rightMargin = MobileUiKit.dp(this, 10);
+        mVideoContainer.addView(mHudView, hudLp);
+
+        // Buffering Spinner
+        mBufferingSpinner = new ProgressBar(this);
+        mVideoContainer.addView(mBufferingSpinner, new FrameLayout.LayoutParams(
+                MobileUiKit.dp(this, 42), MobileUiKit.dp(this, 42), Gravity.CENTER));
+
+        // Center Gesture Feedback Badge (Brightness / Volume / Seek)
+        mGestureBadge = new TextView(this);
+        mGestureBadge.setTextColor(Color.WHITE);
+        mGestureBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        mGestureBadge.setTypeface(Typeface.DEFAULT_BOLD);
+        mGestureBadge.setGravity(Gravity.CENTER);
+        mGestureBadge.setPadding(MobileUiKit.dp(this, 18), MobileUiKit.dp(this, 10),
+                MobileUiKit.dp(this, 18), MobileUiKit.dp(this, 10));
+        mGestureBadge.setBackground(MobileUiKit.roundedRect(
+                Color.parseColor("#CC111622"), MobileUiKit.dp(this, 12),
+                MobileUiKit.COLOR_BORDER_SUBTLE, MobileUiKit.dp(this, 1)));
+        mGestureBadge.setVisibility(View.GONE);
+        mVideoContainer.addView(mGestureBadge, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+
+        // Top Long-Press 2.0x Speed Badge
+        mLongPressBadge = new TextView(this);
+        mLongPressBadge.setText("▶▶  2.0× 倍速播放中");
+        mLongPressBadge.setTextColor(Color.WHITE);
+        mLongPressBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        mLongPressBadge.setTypeface(Typeface.DEFAULT_BOLD);
+        mLongPressBadge.setPadding(MobileUiKit.dp(this, 14), MobileUiKit.dp(this, 6),
+                MobileUiKit.dp(this, 14), MobileUiKit.dp(this, 6));
+        mLongPressBadge.setBackground(MobileUiKit.roundedRect(
+                Color.parseColor("#CC0A84FF"), MobileUiKit.dp(this, 16), 0, 0));
+        mLongPressBadge.setVisibility(View.GONE);
+        FrameLayout.LayoutParams lpBadgeLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        lpBadgeLp.topMargin = MobileUiKit.dp(this, 18);
+        mVideoContainer.addView(mLongPressBadge, lpBadgeLp);
+
+        // Touch Gesture Layer
+        View touchLayer = new View(this);
+        touchLayer.setClickable(true);
+        touchLayer.setOnTouchListener(new View.OnTouchListener() {
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                return handleViewportTouch(event);
+            }
+        });
+        mVideoContainer.addView(touchLayer, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Controls Overlay
+        mControlsOverlay = new FrameLayout(this);
+
+        // Top Control Bar
+        mTopControlBar = new LinearLayout(this);
+        mTopControlBar.setOrientation(LinearLayout.HORIZONTAL);
+        mTopControlBar.setGravity(Gravity.CENTER_VERTICAL);
+        mTopControlBar.setBackground(MobileUiKit.verticalGradient(
+                Color.parseColor("#C8000000"), Color.TRANSPARENT, 0f));
+        mTopControlBar.setPadding(MobileUiKit.dp(this, 8), MobileUiKit.dp(this, 8),
+                MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 14));
+
+        TextView backBtn = makeOverlayBtn("←", 19f);
+        backBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                onBackPressed();
+            }
+        });
+        mTopControlBar.addView(backBtn);
+
+        mOverlayTitleTv = new TextView(this);
+        mOverlayTitleTv.setTextColor(Color.WHITE);
+        mOverlayTitleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        mOverlayTitleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        mOverlayTitleTv.setSingleLine(true);
+        mOverlayTitleTv.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams otLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        otLp.leftMargin = MobileUiKit.dp(this, 4);
+        mTopControlBar.addView(mOverlayTitleTv, otLp);
+
+        mOverlayPipBtn = makeOverlayChip("画中画");
+        mOverlayPipBtn.setVisibility(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ? View.VISIBLE : View.GONE);
+        mOverlayPipBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                enterPipIfSupported();
+            }
+        });
+        mTopControlBar.addView(mOverlayPipBtn);
+
+        mOverlaySpeedBtn = makeOverlayChip("1.0×");
+        mOverlaySpeedBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showSpeedSheet();
+            }
+        });
+        LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        spLp.leftMargin = MobileUiKit.dp(this, 6);
+        mTopControlBar.addView(mOverlaySpeedBtn, spLp);
+
+        mOverlaySettingsBtn = makeOverlayChip("设置");
+        mOverlaySettingsBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showSettingsSheet();
+            }
+        });
+        LinearLayout.LayoutParams setLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        setLp.leftMargin = MobileUiKit.dp(this, 6);
+        mTopControlBar.addView(mOverlaySettingsBtn, setLp);
+
+        mControlsOverlay.addView(mTopControlBar, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
+
+        // Left-edge Screen Lock Button (shown in landscape)
+        mLockBtn = new TextView(this);
+        mLockBtn.setText("🔓");
+        mLockBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        mLockBtn.setGravity(Gravity.CENTER);
+        mLockBtn.setBackground(MobileUiKit.rippleRounded(
+                Color.parseColor("#88000000"), MobileUiKit.dp(this, 20),
+                Color.parseColor("#44FFFFFF"), MobileUiKit.dp(this, 1)));
+        mLockBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                mIsLocked = !mIsLocked;
+                mLockBtn.setText(mIsLocked ? "🔒" : "🔓");
+                mTopControlBar.setVisibility(mIsLocked ? View.GONE : View.VISIBLE);
+                mBottomControlBar.setVisibility(mIsLocked ? View.GONE : View.VISIBLE);
+                showGestureToast(mIsLocked ? "已锁定屏幕，点击锁图标解锁" : "已解锁屏幕");
+                scheduleControlsAutoHide();
+            }
+        });
+        FrameLayout.LayoutParams lockLp = new FrameLayout.LayoutParams(
+                MobileUiKit.dp(this, 40), MobileUiKit.dp(this, 40), Gravity.START | Gravity.CENTER_VERTICAL);
+        lockLp.leftMargin = MobileUiKit.dp(this, 14);
+        mControlsOverlay.addView(mLockBtn, lockLp);
+
+        // Bottom Control Bar
+        mBottomControlBar = new LinearLayout(this);
+        mBottomControlBar.setOrientation(LinearLayout.VERTICAL);
+        mBottomControlBar.setBackground(MobileUiKit.verticalGradient(
+                Color.TRANSPARENT, Color.parseColor("#D8000000"), 0f));
+        mBottomControlBar.setPadding(MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 14),
+                MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 8));
+
+        // Seekbar Row
+        LinearLayout seekRow = new LinearLayout(this);
+        seekRow.setOrientation(LinearLayout.HORIZONTAL);
+        seekRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        mCurrentTimeTv = new TextView(this);
+        mCurrentTimeTv.setText("00:00");
+        mCurrentTimeTv.setTextColor(Color.WHITE);
+        mCurrentTimeTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        seekRow.addView(mCurrentTimeTv);
+
+        mSeekBar = new SeekBar(this);
+        mSeekBar.setMax(1000);
+        mSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                if (fromUser && mPlayer != null) {
+                    long dur = mPlayer.getDuration();
+                    if (dur > 0) {
+                        long pos = (dur * progress) / 1000;
+                        mCurrentTimeTv.setText(formatTime(pos));
+                    }
+                }
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar seekBar) {
+                mIsSeekingByBar = true;
+                mHandler.removeCallbacks(mHideControlsRunnable);
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {
+                mIsSeekingByBar = false;
+                if (mPlayer != null) {
+                    long dur = mPlayer.getDuration();
+                    if (dur > 0) {
+                        long target = (dur * seekBar.getProgress()) / 1000;
+                        mPlayer.seekTo(target);
+                    }
+                }
+                scheduleControlsAutoHide();
+            }
+        });
+        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        sbLp.leftMargin = MobileUiKit.dp(this, 6);
+        sbLp.rightMargin = MobileUiKit.dp(this, 6);
+        seekRow.addView(mSeekBar, sbLp);
+
+        mTotalTimeTv = new TextView(this);
+        mTotalTimeTv.setText("00:00");
+        mTotalTimeTv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+        mTotalTimeTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        seekRow.addView(mTotalTimeTv);
+        mBottomControlBar.addView(seekRow);
+
+        // Action Buttons Row
+        LinearLayout actionRow = new LinearLayout(this);
+        actionRow.setOrientation(LinearLayout.HORIZONTAL);
+        actionRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams arLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        arLp.topMargin = MobileUiKit.dp(this, 2);
+
+        mPlayPauseBtn = makeOverlayBtn("❚❚", 16f);
+        mPlayPauseBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                togglePlayPause();
+            }
+        });
+        actionRow.addView(mPlayPauseBtn);
+
+        mNextEpBtn = makeOverlayBtn("⏭", 16f);
+        mNextEpBtn.setVisibility(mPlaylist.size() > 1 ? View.VISIBLE : View.GONE);
+        mNextEpBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (mCurrentIndex + 1 < mPlaylist.size()) {
+                    playItemAt(mCurrentIndex + 1);
+                } else {
+                    Toast.makeText(MobilePlayerActivity.this, "已是最后一集", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+        actionRow.addView(mNextEpBtn);
+
+        actionRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+
+        mOverlayEpisodesBtn = makeOverlayChip("选集");
+        mOverlayEpisodesBtn.setVisibility(mPlaylist.size() > 1 ? View.VISIBLE : View.GONE);
+        mOverlayEpisodesBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showEpisodesSheet();
+            }
+        });
+        actionRow.addView(mOverlayEpisodesBtn);
+
+        mFullscreenToggleBtn = makeOverlayBtn("⛶", 18f);
+        mFullscreenToggleBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                toggleOrientation();
+            }
+        });
+        LinearLayout.LayoutParams fsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        fsLp.leftMargin = MobileUiKit.dp(this, 6);
+        actionRow.addView(mFullscreenToggleBtn, fsLp);
+
+        mBottomControlBar.addView(actionRow, arLp);
+
+        mControlsOverlay.addView(mBottomControlBar, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+
+        mVideoContainer.addView(mControlsOverlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        root.addView(mVideoContainer, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, MobileUiKit.dp(this, 220)));
+
+        // 2. Portrait Companion Panel (Title + Quick Chips + Episode Grid)
+        mCompanionPanel = new LinearLayout(this);
+        mCompanionPanel.setOrientation(LinearLayout.VERTICAL);
+        mCompanionPanel.setBackgroundColor(MobileUiKit.COLOR_BG_CANVAS);
+        int cPad = MobileUiKit.dp(this, 14);
+        mCompanionPanel.setPadding(cPad, MobileUiKit.dp(this, 14), cPad, MobileUiKit.dp(this, 14));
+
+        mCompanionTitleTv = new TextView(this);
+        mCompanionTitleTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+        mCompanionTitleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
+        mCompanionTitleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        mCompanionTitleTv.setMaxLines(2);
+        mCompanionTitleTv.setEllipsize(TextUtils.TruncateAt.END);
+        mCompanionPanel.addView(mCompanionTitleTv);
+
+        mCompanionMetaTv = new TextView(this);
+        mCompanionMetaTv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+        mCompanionMetaTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        LinearLayout.LayoutParams cmLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cmLp.topMargin = MobileUiKit.dp(this, 4);
+        mCompanionPanel.addView(mCompanionMetaTv, cmLp);
+
+        // Quick Mobile Controls Row in Portrait
+        LinearLayout quickChipsRow = new LinearLayout(this);
+        quickChipsRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams qcrLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        qcrLp.topMargin = MobileUiKit.dp(this, 12);
+
+        TextView qSpeed = MobileUiKit.makePillButton(this, "倍速", false);
+        qSpeed.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showSpeedSheet();
+            }
+        });
+        quickChipsRow.addView(qSpeed, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView qTrack = MobileUiKit.makePillButton(this, "音轨/字幕", false);
+        qTrack.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showTracksSheet();
+            }
+        });
+        LinearLayout.LayoutParams qtLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        qtLp.leftMargin = MobileUiKit.dp(this, 8);
+        quickChipsRow.addView(qTrack, qtLp);
+
+        TextView qSet = MobileUiKit.makePillButton(this, "画面/解码", false);
+        qSet.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showSettingsSheet();
+            }
+        });
+        LinearLayout.LayoutParams qsLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        qsLp.leftMargin = MobileUiKit.dp(this, 8);
+        quickChipsRow.addView(qSet, qsLp);
+
+        mCompanionPanel.addView(quickChipsRow, qcrLp);
+
+        // Divider
+        View compDiv = new View(this);
+        compDiv.setBackgroundColor(MobileUiKit.COLOR_DIVIDER);
+        LinearLayout.LayoutParams cdLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, MobileUiKit.dp(this, 1));
+        cdLp.topMargin = MobileUiKit.dp(this, 14);
+        cdLp.bottomMargin = MobileUiKit.dp(this, 10);
+        mCompanionPanel.addView(compDiv, cdLp);
+
+        TextView epSectionTitle = new TextView(this);
+        epSectionTitle.setText("选集（共 " + mPlaylist.size() + " 集）");
+        epSectionTitle.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+        epSectionTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        epSectionTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        mCompanionPanel.addView(epSectionTitle);
+
+        mCompanionEpisodeGrid = new RecyclerView(this);
+        mCompanionEpisodeGrid.setLayoutManager(new GridLayoutManager(this, 3));
+        mCompanionAdapter = new CompanionEpisodeAdapter();
+        mCompanionEpisodeGrid.setAdapter(mCompanionAdapter);
+        LinearLayout.LayoutParams egLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        egLp.topMargin = MobileUiKit.dp(this, 8);
+        mCompanionPanel.addView(mCompanionEpisodeGrid, egLp);
+
+        root.addView(mCompanionPanel, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        setContentView(root);
+    }
+
+    private TextView makeOverlayBtn(String text, float sp) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextColor(Color.WHITE);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        tv.setGravity(Gravity.CENTER);
+        tv.setClickable(true);
+        tv.setPadding(MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 6),
+                MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 6));
+        tv.setBackground(MobileUiKit.rippleRounded(Color.TRANSPARENT, MobileUiKit.dp(this, 16), 0, 0));
+        return tv;
+    }
+
+    private TextView makeOverlayChip(String text) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextColor(Color.WHITE);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setGravity(Gravity.CENTER);
+        tv.setClickable(true);
+        tv.setPadding(MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 5),
+                MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 5));
+        tv.setBackground(MobileUiKit.rippleRounded(
+                Color.parseColor("#66000000"), MobileUiKit.dp(this, 14),
+                Color.parseColor("#44FFFFFF"), MobileUiKit.dp(this, 1)));
+        return tv;
+    }
+
+    // ==================== Portrait / Landscape Adaptive Layout ====================
+
+    private void applyOrientationLayout() {
+        if (mIsInPip) return;
+        boolean land = MobileUiKit.isLandscape(this);
+        MobileUiKit.setupEdgeToEdgeBars(this, land);
+
+        LinearLayout.LayoutParams vcLp = (LinearLayout.LayoutParams) mVideoContainer.getLayoutParams();
+        if (land) {
+            vcLp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            vcLp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+            vcLp.weight = 1f;
+            vcLp.topMargin = 0;
+            mCompanionPanel.setVisibility(View.GONE);
+            mLockBtn.setVisibility(View.VISIBLE);
+            mOverlayEpisodesBtn.setVisibility(mPlaylist.size() > 1 ? View.VISIBLE : View.GONE);
+            mFullscreenToggleBtn.setText("↙");
+        } else {
+            int w = MobileUiKit.screenWidthPx(this);
+            vcLp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            vcLp.height = (int) (w * 9f / 16f);
+            vcLp.weight = 0f;
+            vcLp.topMargin = MobileUiKit.getStatusBarHeight(this);
+            mCompanionPanel.setVisibility(View.VISIBLE);
+            mLockBtn.setVisibility(View.GONE);
+            mIsLocked = false;
+            mLockBtn.setText("🔓");
+            mTopControlBar.setVisibility(View.VISIBLE);
+            mBottomControlBar.setVisibility(View.VISIBLE);
+            mOverlayEpisodesBtn.setVisibility(View.GONE);
+            mFullscreenToggleBtn.setText("⛶");
+        }
+        mVideoContainer.setLayoutParams(vcLp);
+    }
+
+    private void toggleOrientation() {
+        if (MobileUiKit.isLandscape(this)) {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        } else {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        }
+        // After rotating, unlock orientation so physical sensor rotation keeps working naturally
+        mHandler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (!isFinishing()) {
+                    setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                }
+            }
+        }, 1200);
+    }
+
+    // ==================== Touch Gestures ====================
+
+    private void setupGestureDetector() {
+        mGestureDetector = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
+            @Override
+            public boolean onSingleTapConfirmed(MotionEvent e) {
+                if (mIsLocked) {
+                    setControlsVisible(!mControlsVisible);
+                } else {
+                    setControlsVisible(!mControlsVisible);
+                }
+                return true;
+            }
+
+            @Override
+            public boolean onDoubleTap(MotionEvent e) {
+                if (!mIsLocked) {
+                    togglePlayPause();
+                }
+                return true;
+            }
+
+            @Override
+            public void onLongPress(MotionEvent e) {
+                if (mIsLocked || mPlayer == null || !mIsPrepared) return;
+                mIsLongPressSpeeding = true;
+                mPreLongPressSpeed = mPlaybackSpeed;
+                mPlayer.setSpeed(2.0f);
+                mLongPressBadge.setVisibility(View.VISIBLE);
+            }
+        });
+    }
+
+    private boolean handleViewportTouch(MotionEvent event) {
+        mGestureDetector.onTouchEvent(event);
+
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            mTouchDownX = event.getX();
+            mTouchDownY = event.getY();
+            mActiveGesture = GESTURE_NONE;
+            if (mPlayer != null) {
+                mGestureStartPos = mPlayer.getCurrentPosition();
+            }
+            float curBright = getWindow().getAttributes().screenBrightness;
+            mGestureStartBrightness = curBright < 0 ? 0.5f : curBright;
+            if (mAudioManager != null) {
+                mGestureStartVolume = mAudioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
+            }
+        } else if (action == MotionEvent.ACTION_MOVE) {
+            if (mIsLocked || mIsLongPressSpeeding) return true;
+            float dx = event.getX() - mTouchDownX;
+            float dy = event.getY() - mTouchDownY;
+            int slop = MobileUiKit.dp(this, 16);
+
+            if (mActiveGesture == GESTURE_NONE) {
+                if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy)) {
+                    mActiveGesture = GESTURE_SEEK;
+                } else if (Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx)) {
+                    boolean leftHalf = mTouchDownX < mVideoContainer.getWidth() * 0.5f;
+                    mActiveGesture = leftHalf ? GESTURE_BRIGHTNESS : GESTURE_VOLUME;
+                }
+            }
+
+            if (mActiveGesture == GESTURE_SEEK && mPlayer != null && mIsPrepared) {
+                long dur = mPlayer.getDuration();
+                if (dur > 0) {
+                    float ratio = dx / Math.max(1f, mVideoContainer.getWidth());
+                    long deltaMs = (long) (ratio * Math.min(dur, 180_000L));
+                    mGestureTargetPos = Math.max(0, Math.min(dur, mGestureStartPos + deltaMs));
+                    long diffSec = (mGestureTargetPos - mGestureStartPos) / 1000L;
+                    String sign = diffSec >= 0 ? "+" : "";
+                    showGestureToast(formatTime(mGestureTargetPos) + " / " + formatTime(dur)
+                            + "  (" + sign + diffSec + "s)");
+                }
+            } else if (mActiveGesture == GESTURE_BRIGHTNESS) {
+                float delta = -dy / Math.max(1f, mVideoContainer.getHeight() * 0.75f);
+                float next = Math.max(0.05f, Math.min(1.0f, mGestureStartBrightness + delta));
+                WindowManager.LayoutParams lp = getWindow().getAttributes();
+                lp.screenBrightness = next;
+                getWindow().setAttributes(lp);
+                showGestureToast("亮度 " + (int) (next * 100) + "%");
+            } else if (mActiveGesture == GESTURE_VOLUME && mAudioManager != null) {
+                int maxVol = mAudioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                if (maxVol > 0) {
+                    float delta = -dy / Math.max(1f, mVideoContainer.getHeight() * 0.75f);
+                    int nextVol = Math.max(0, Math.min(maxVol, Math.round(mGestureStartVolume + delta * maxVol)));
+                    mAudioManager.setStreamVolume(AudioManager.STREAM_MUSIC, nextVol, 0);
+                    showGestureToast("音量 " + (int) (nextVol * 100f / maxVol) + "%");
+                }
+            }
+        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            if (mIsLongPressSpeeding) {
+                mIsLongPressSpeeding = false;
+                mLongPressBadge.setVisibility(View.GONE);
+                if (mPlayer != null) {
+                    mPlayer.setSpeed(mPreLongPressSpeed);
+                }
+            }
+            if (mActiveGesture == GESTURE_SEEK && mPlayer != null && mIsPrepared) {
+                mPlayer.seekTo(mGestureTargetPos);
+            }
+            mActiveGesture = GESTURE_NONE;
+        }
+        return true;
+    }
+
+    private void showGestureToast(String msg) {
+        mGestureBadge.setText(msg);
+        mGestureBadge.setVisibility(View.VISIBLE);
+        mHandler.removeCallbacks(mHideGestureBadgeRunnable);
+        mHandler.postDelayed(mHideGestureBadgeRunnable, 1100);
+    }
+
+    private void setControlsVisible(boolean visible) {
+        mControlsVisible = visible;
+        mControlsOverlay.setVisibility(visible ? View.VISIBLE : View.GONE);
+        if (visible) {
+            mTopControlBar.setVisibility(mIsLocked ? View.GONE : View.VISIBLE);
+            mBottomControlBar.setVisibility(mIsLocked ? View.GONE : View.VISIBLE);
+            scheduleControlsAutoHide();
+        } else {
+            mHandler.removeCallbacks(mHideControlsRunnable);
+        }
+    }
+
+    private void scheduleControlsAutoHide() {
+        mHandler.removeCallbacks(mHideControlsRunnable);
+        if (mPlayer != null && mPlayer.isPlaying()) {
+            mHandler.postDelayed(mHideControlsRunnable, CONTROLS_AUTO_HIDE_MS);
+        }
+    }
+
+    // ==================== Playback Core ====================
+
+    private void playItemAt(int index) {
+        if (mPlaylist.isEmpty()) return;
+        final int targetIdx = Math.max(0, Math.min(index, mPlaylist.size() - 1));
+        mCurrentIndex = targetIdx;
+        final PlaylistItemMeta item = mPlaylist.get(targetIdx);
+
+        String title = !TextUtils.isEmpty(item.title) ? item.title : ("第 " + (targetIdx + 1) + " 集");
+        mOverlayTitleTv.setText(title);
+        mCompanionTitleTv.setText(title);
+        String lineInfo = !TextUtils.isEmpty(item.group) ? ("线路：" + item.group) : "点播";
+        mCompanionMetaTv.setText(lineInfo + " · 渲染：" + rendererDisplayName(mRendererBackend)
+                + " · " + (mUseMediaCodec ? "硬解" : "软解"));
+        if (mCompanionAdapter != null) {
+            mCompanionAdapter.notifyDataSetChanged();
+        }
+
+        mBufferingSpinner.setVisibility(View.VISIBLE);
+        mIsPrepared = false;
+
+        TVBoxSourceManager.getInstance(this).resolvePlayableUrl(item.url, new TVBoxSourceManager.ResolveUrlCallback() {
+            @Override
+            public void onResolved(String playableUrl) {
+                if (mCurrentIndex != targetIdx || isFinishing()) return;
+                item.url = playableUrl;
+                mCurrentUrl = playableUrl;
+                prepareFSPlayer(playableUrl);
+            }
+        });
+    }
+
+    private void prepareFSPlayer(String urlStr) {
+        releasePlayer();
+        if (TextUtils.isEmpty(urlStr)) return;
+
+        mPlayer = new FSPlayer();
+        mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "video-renderer", mRendererBackend);
+        mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "infbuf", 0);
+        mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "packet-buffering", 1);
+        mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "analyzeduration", "1000000");
+        mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "probesize", "10000000");
+        mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "framedrop", 1);
+        mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "video-pictq-size", 6);
+        mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "max-fps", 119);
+        mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "loop", mLoopPlay ? 0 : 1);
+        mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "seek_flag_keyframe", 1);
+        mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "http_persistent", 0);
+        mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "max_reload", 1);
+        mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "extension_picky", 0);
+        mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "reconnect", 1);
+
+        if (mUseMediaCodec) {
+            mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "mediacodec-all-videos", 1);
+            mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "mediacodec-auto-rotate", 1);
+            mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "mediacodec-handle-resolution-change", 1);
+        }
+
+        mPlayer.attachHudView(mHudView);
+        mPlayer.setShouldShowHudView(mShowHud);
+
+        if (mSurfaceHolder != null && mSurfaceHolder.getSurface() != null && mSurfaceHolder.getSurface().isValid()) {
+            mPlayer.setDisplay(mSurfaceHolder);
+        }
+
+        mPlayer.setScalingMode(mScalingMode);
+        applyRotationAndFlip();
+        mPlayer.setLooping(mLoopPlay);
+
+        mPlayer.setOnPreparedListener(new IMediaPlayer.OnPreparedListener() {
+            @Override
+            public void onPrepared(IMediaPlayer mp) {
+                mIsPrepared = true;
+                mBufferingSpinner.setVisibility(View.GONE);
+                mPlayer.setScalingMode(mScalingMode);
+                applyRotationAndFlip();
+                mPlayer.setSpeed(mPlaybackSpeed);
+                mp.start();
+                updatePlayPauseIcon();
+                scheduleControlsAutoHide();
+            }
+        });
+
+        mPlayer.setOnInfoListener(new IMediaPlayer.OnInfoListener() {
+            @Override
+            public boolean onInfo(IMediaPlayer mp, int what, int extra) {
+                if (what == IMediaPlayer.MEDIA_INFO_BUFFERING_START) {
+                    mBufferingSpinner.setVisibility(View.VISIBLE);
+                } else if (what == IMediaPlayer.MEDIA_INFO_BUFFERING_END
+                        || what == IMediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
+                    mBufferingSpinner.setVisibility(View.GONE);
+                }
+                return false;
+            }
+        });
+
+        mPlayer.setOnCompletionListener(new IMediaPlayer.OnCompletionListener() {
+            @Override
+            public void onCompletion(IMediaPlayer mp) {
+                if (mLoopPlay) return;
+                if (mCurrentIndex + 1 < mPlaylist.size()) {
+                    playItemAt(mCurrentIndex + 1);
+                } else {
+                    updatePlayPauseIcon();
+                    setControlsVisible(true);
+                }
+            }
+        });
+
+        mPlayer.setOnErrorListener(new IMediaPlayer.OnErrorListener() {
+            @Override
+            public boolean onError(IMediaPlayer mp, int what, int extra) {
+                mBufferingSpinner.setVisibility(View.GONE);
+                Toast.makeText(MobilePlayerActivity.this, "播放失败 (" + what + ")", Toast.LENGTH_SHORT).show();
+                setControlsVisible(true);
+                return true;
+            }
+        });
+
+        try {
+            mPlayer.setDataSource(urlStr);
+            mPlayer.prepareAsync();
+        } catch (Exception e) {
+            mBufferingSpinner.setVisibility(View.GONE);
+            Toast.makeText(this, "无法打开视频：" + e.getMessage(), Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void releasePlayer() {
+        if (mPlayer != null) {
+            try {
+                mPlayer.stop();
+                mPlayer.release();
+            } catch (Exception ignored) {
+            }
+            mPlayer = null;
+        }
+        mIsPrepared = false;
+    }
+
+    private void togglePlayPause() {
+        if (mPlayer == null || !mIsPrepared) return;
+        if (mPlayer.isPlaying()) {
+            mPlayer.pause();
+            showGestureToast("已暂停");
+            mHandler.removeCallbacks(mHideControlsRunnable);
+        } else {
+            mPlayer.start();
+            showGestureToast("继续播放");
+            scheduleControlsAutoHide();
+        }
+        updatePlayPauseIcon();
+    }
+
+    private void updatePlayPauseIcon() {
+        boolean playing = mPlayer != null && mPlayer.isPlaying();
+        mPlayPauseBtn.setText(playing ? "❚❚" : "▶");
+    }
+
+    private void updatePlaybackProgress() {
+        if (mPlayer == null || !mIsPrepared || mIsSeekingByBar) return;
+        long pos = mPlayer.getCurrentPosition();
+        long dur = mPlayer.getDuration();
+        if (dur > 0) {
+            mCurrentTimeTv.setText(formatTime(pos));
+            mTotalTimeTv.setText(formatTime(dur));
+            int progress = (int) ((pos * 1000L) / dur);
+            mSeekBar.setProgress(Math.max(0, Math.min(1000, progress)));
+        }
+    }
+
+    private void applyRotationAndFlip() {
+        if (mPlayer == null) return;
+        float rx = mFlipV ? 180f : 0f;
+        float ry = mFlipH ? 180f : 0f;
+        float rz = mRotateZIndex * 90f;
+        mPlayer.setRotateDegrees(rx, ry, rz);
+    }
+
+    private void enterPipIfSupported() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            try {
+                PictureInPictureParams.Builder b = new PictureInPictureParams.Builder();
+                if (mPlayer != null && mPlayer.getVideoWidth() > 0 && mPlayer.getVideoHeight() > 0) {
+                    b.setAspectRatio(new Rational(mPlayer.getVideoWidth(), mPlayer.getVideoHeight()));
+                }
+                enterPictureInPictureMode(b.build());
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    // ==================== Bottom Sheets (Speed / Episodes / Tracks / Settings) ====================
+
+    private void showSpeedSheet() {
+        final float[] speeds = {0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f};
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        int pad = MobileUiKit.dp(this, 16);
+        content.setPadding(pad, MobileUiKit.dp(this, 4), pad, MobileUiKit.dp(this, 22));
+
+        TextView title = new TextView(this);
+        title.setText("播放倍速");
+        title.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        content.addView(title);
+
+        final Dialog[] dlgRef = new Dialog[1];
+        for (final float spd : speeds) {
+            boolean active = Math.abs(mPlaybackSpeed - spd) < 0.01f;
+            TextView row = makeSheetOptionRow((active ? "✓  " : "") + spd + "×", active);
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    mPlaybackSpeed = spd;
+                    mOverlaySpeedBtn.setText(spd + "×");
+                    if (mPlayer != null) mPlayer.setSpeed(spd);
+                    if (dlgRef[0] != null) dlgRef[0].dismiss();
+                }
+            });
+            content.addView(row);
+        }
+        dlgRef[0] = MobileUiKit.createBottomSheetDialog(this, content, 0.75f);
+        dlgRef[0].show();
+    }
+
+    private void showEpisodesSheet() {
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        int pad = MobileUiKit.dp(this, 16);
+        content.setPadding(pad, MobileUiKit.dp(this, 4), pad, MobileUiKit.dp(this, 20));
+
+        TextView title = new TextView(this);
+        title.setText("选集（共 " + mPlaylist.size() + " 集）");
+        title.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        content.addView(title);
+
+        final Dialog[] dlgRef = new Dialog[1];
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        for (int i = 0; i < mPlaylist.size(); i++) {
+            final int idx = i;
+            PlaylistItemMeta item = mPlaylist.get(i);
+            boolean active = (i == mCurrentIndex);
+            TextView row = makeSheetOptionRow((active ? "▶  " : "") + item.title, active);
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (dlgRef[0] != null) dlgRef[0].dismiss();
+                    playItemAt(idx);
+                }
+            });
+            list.addView(row);
+        }
+        scroll.addView(list);
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sLp.topMargin = MobileUiKit.dp(this, 8);
+        content.addView(scroll, sLp);
+
+        dlgRef[0] = MobileUiKit.createBottomSheetDialog(this, content, 0.78f);
+        dlgRef[0].show();
+    }
+
+    private void showTracksSheet() {
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        int pad = MobileUiKit.dp(this, 16);
+        content.setPadding(pad, MobileUiKit.dp(this, 4), pad, MobileUiKit.dp(this, 22));
+
+        TextView title = new TextView(this);
+        title.setText("音轨与字幕");
+        title.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        content.addView(title);
+
+        final Dialog[] dlgRef = new Dialog[1];
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+
+        if (mPlayer == null || !mIsPrepared) {
+            TextView empty = new TextView(this);
+            empty.setText("视频缓冲完成后可切换音轨与字幕");
+            empty.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
+            empty.setPadding(0, MobileUiKit.dp(this, 16), 0, MobileUiKit.dp(this, 16));
+            body.addView(empty);
+        } else {
+            addTrackSection(body, "音轨", ITrackInfo.MEDIA_TRACK_TYPE_AUDIO, dlgRef);
+            addTrackSection(body, "字幕", ITrackInfo.MEDIA_TRACK_TYPE_TIMEDTEXT, dlgRef);
+        }
+
+        scroll.addView(body);
+        content.addView(scroll);
+        dlgRef[0] = MobileUiKit.createBottomSheetDialog(this, content, 0.75f);
+        dlgRef[0].show();
+    }
+
+    private void addTrackSection(LinearLayout parent, String sectionTitle, final int trackType, final Dialog[] dlgRef) {
+        TextView hdr = new TextView(this);
+        hdr.setText(sectionTitle);
+        hdr.setTextColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
+        hdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        hdr.setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hLp.topMargin = MobileUiKit.dp(this, 12);
+        parent.addView(hdr, hLp);
+
+        FSTrackInfo[] tracks = mPlayer.getTrackInfo();
+        final int selected = mPlayer.getSelectedTrack(trackType);
+        int count = 0;
+
+        if (trackType == ITrackInfo.MEDIA_TRACK_TYPE_TIMEDTEXT) {
+            TextView offRow = makeSheetOptionRow((selected < 0 ? "✓  " : "") + "关闭字幕", selected < 0);
+            offRow.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (selected >= 0) mPlayer.deselectTrack(selected);
+                    if (dlgRef[0] != null) dlgRef[0].dismiss();
+                }
+            });
+            parent.addView(offRow);
+        }
+
+        if (tracks != null) {
+            for (int i = 0; i < tracks.length; i++) {
+                if (tracks[i].getTrackType() == trackType) {
+                    final int idx = i;
+                    count++;
+                    boolean isSel = (i == selected);
+                    String lang = !TextUtils.isEmpty(tracks[i].getLanguage()) ? tracks[i].getLanguage() : ("轨道 " + count);
+                    TextView row = makeSheetOptionRow((isSel ? "✓  " : "") + lang, isSel);
+                    row.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            mPlayer.selectTrack(idx);
+                            if (dlgRef[0] != null) dlgRef[0].dismiss();
+                        }
+                    });
+                    parent.addView(row);
+                }
+            }
+        }
+        if (count == 0) {
+            TextView none = new TextView(this);
+            none.setText("当前流无可选" + sectionTitle);
+            none.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
+            none.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            none.setPadding(0, MobileUiKit.dp(this, 6), 0, MobileUiKit.dp(this, 4));
+            parent.addView(none);
+        }
+    }
+
+    private void showSettingsSheet() {
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        int pad = MobileUiKit.dp(this, 16);
+        content.setPadding(pad, MobileUiKit.dp(this, 4), pad, MobileUiKit.dp(this, 22));
+
+        TextView title = new TextView(this);
+        title.setText("播放设置");
+        title.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        content.addView(title);
+
+        final Dialog[] dlgRef = new Dialog[1];
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+
+        // Scaling mode
+        addSettingChipGroup(body, "画面铺满模式",
+                new String[]{"适应", "填充", "拉伸"},
+                mScalingMode,
+                new OnChipSelected() {
+                    @Override
+                    public void onSelected(int idx) {
+                        mScalingMode = idx;
+                        mPrefs.edit().putInt("picture_fill_mode", idx).apply();
+                        if (mPlayer != null) mPlayer.setScalingMode(idx);
+                    }
+                });
+
+        // Rotation
+        addSettingChipGroup(body, "画面旋转",
+                new String[]{"0°", "90°", "180°", "270°"},
+                mRotateZIndex,
+                new OnChipSelected() {
+                    @Override
+                    public void onSelected(int idx) {
+                        mRotateZIndex = idx;
+                        applyRotationAndFlip();
+                    }
+                });
+
+        // Decoder
+        addSettingChipGroup(body, "解码方式（重载生效）",
+                new String[]{"硬件解码", "软件解码"},
+                mUseMediaCodec ? 0 : 1,
+                new OnChipSelected() {
+                    @Override
+                    public void onSelected(int idx) {
+                        mUseMediaCodec = (idx == 0);
+                        mPrefs.edit().putBoolean("enable_hw_decode", mUseMediaCodec).apply();
+                        if (dlgRef[0] != null) dlgRef[0].dismiss();
+                        prepareFSPlayer(mCurrentUrl);
+                    }
+                });
+
+        // Renderer
+        final String[] renderers = {"opengl", "auto", "vulkan"};
+        int rIdx = "auto".equals(mRendererBackend) ? 1 : ("vulkan".equals(mRendererBackend) ? 2 : 0);
+        addSettingChipGroup(body, "渲染后端（重载生效）",
+                new String[]{"OpenGL ES", "自动", "Vulkan"},
+                rIdx,
+                new OnChipSelected() {
+                    @Override
+                    public void onSelected(int idx) {
+                        mRendererBackend = renderers[idx];
+                        mPrefs.edit().putString("mobile_video_renderer", mRendererBackend).apply();
+                        if (dlgRef[0] != null) dlgRef[0].dismiss();
+                        prepareFSPlayer(mCurrentUrl);
+                    }
+                });
+
+        // Loop & HUD toggles
+        addSettingChipGroup(body, "单集循环",
+                new String[]{"关闭", "开启"},
+                mLoopPlay ? 1 : 0,
+                new OnChipSelected() {
+                    @Override
+                    public void onSelected(int idx) {
+                        mLoopPlay = (idx == 1);
+                        mPrefs.edit().putBoolean("loop_play", mLoopPlay).apply();
+                        if (mPlayer != null) mPlayer.setLooping(mLoopPlay);
+                    }
+                });
+
+        addSettingChipGroup(body, "调试信息 (HUD)",
+                new String[]{"隐藏", "显示"},
+                mShowHud ? 1 : 0,
+                new OnChipSelected() {
+                    @Override
+                    public void onSelected(int idx) {
+                        mShowHud = (idx == 1);
+                        mPrefs.edit().putBoolean("show_hud", mShowHud).apply();
+                        mHudView.setVisibility(mShowHud ? View.VISIBLE : View.GONE);
+                        if (mPlayer != null) mPlayer.setShouldShowHudView(mShowHud);
+                    }
+                });
+
+        scroll.addView(body);
+        content.addView(scroll);
+        dlgRef[0] = MobileUiKit.createBottomSheetDialog(this, content, 0.82f);
+        dlgRef[0].show();
+    }
+
+    private interface OnChipSelected {
+        void onSelected(int index);
+    }
+
+    private void addSettingChipGroup(LinearLayout parent, String label, String[] options,
+                                     final int activeIdx, final OnChipSelected cb) {
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tLp.topMargin = MobileUiKit.dp(this, 14);
+        parent.addView(tv, tLp);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rLp.topMargin = MobileUiKit.dp(this, 8);
+
+        final TextView[] btns = new TextView[options.length];
+        for (int i = 0; i < options.length; i++) {
+            final int idx = i;
+            boolean sel = (i == activeIdx);
+            TextView btn = MobileUiKit.makePillButton(this, options[i], sel);
+            btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            btn.setPadding(MobileUiKit.dp(this, 6), MobileUiKit.dp(this, 9),
+                    MobileUiKit.dp(this, 6), MobileUiKit.dp(this, 9));
+            btn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    for (int j = 0; j < btns.length; j++) {
+                        boolean isSel = (j == idx);
+                        btns[j].setTextColor(isSel ? Color.WHITE : MobileUiKit.COLOR_TEXT_PRIMARY);
+                        btns[j].setTypeface(isSel ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+                        btns[j].setBackground(MobileUiKit.rippleRounded(
+                                isSel ? MobileUiKit.COLOR_ACCENT : MobileUiKit.COLOR_BG_ELEVATED,
+                                MobileUiKit.dp(MobilePlayerActivity.this, 18),
+                                isSel ? MobileUiKit.COLOR_ACCENT_BRIGHT : MobileUiKit.COLOR_BORDER_SUBTLE,
+                                MobileUiKit.dp(MobilePlayerActivity.this, 1)
+                        ));
+                    }
+                    cb.onSelected(idx);
+                }
+            });
+            btns[i] = btn;
+            LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) bLp.leftMargin = MobileUiKit.dp(this, 8);
+            row.addView(btn, bLp);
+        }
+        parent.addView(row, rLp);
+    }
+
+    private TextView makeSheetOptionRow(String label, boolean active) {
+        TextView row = new TextView(this);
+        row.setText(label);
+        row.setTextColor(active ? Color.WHITE : MobileUiKit.COLOR_TEXT_PRIMARY);
+        row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        row.setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        row.setSingleLine(true);
+        row.setEllipsize(TextUtils.TruncateAt.END);
+        row.setPadding(MobileUiKit.dp(this, 14), MobileUiKit.dp(this, 12),
+                MobileUiKit.dp(this, 14), MobileUiKit.dp(this, 12));
+        row.setBackground(MobileUiKit.rippleRounded(
+                active ? MobileUiKit.COLOR_ACCENT : MobileUiKit.COLOR_BG_ELEVATED,
+                MobileUiKit.dp(this, 10),
+                active ? MobileUiKit.COLOR_ACCENT_BRIGHT : MobileUiKit.COLOR_BORDER_SUBTLE,
+                MobileUiKit.dp(this, 1)
+        ));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = MobileUiKit.dp(this, 8);
+        row.setLayoutParams(lp);
+        return row;
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (MobileUiKit.isLandscape(this)) {
+            toggleOrientation();
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    // ==================== SurfaceHolder.Callback ====================
+
+    @Override
+    public void surfaceCreated(@NonNull SurfaceHolder holder) {
+        mSurfaceHolder = holder;
+        if (mPlayer != null) {
+            mPlayer.setDisplay(holder);
+        }
+    }
+
+    @Override
+    public void surfaceChanged(@NonNull SurfaceHolder holder, int format, int width, int height) {
+        mSurfaceHolder = holder;
+    }
+
+    @Override
+    public void surfaceDestroyed(@NonNull SurfaceHolder holder) {
+        mSurfaceHolder = null;
+        if (mPlayer != null) {
+            mPlayer.setDisplay(null);
+        }
+    }
+
+    private static String rendererDisplayName(String backend) {
+        if ("vulkan".equals(backend)) return "Vulkan";
+        if ("auto".equals(backend)) return "自动";
+        return "OpenGL ES";
+    }
+
+    private static String formatTime(long ms) {
+        if (ms < 0) ms = 0;
+        long totalSec = ms / 1000L;
+        long hrs = totalSec / 3600L;
+        long mins = (totalSec % 3600L) / 60L;
+        long secs = totalSec % 60L;
+        if (hrs > 0) {
+            return String.format(Locale.US, "%02d:%02d:%02d", hrs, mins, secs);
+        }
+        return String.format(Locale.US, "%02d:%02d", mins, secs);
+    }
+
+    // ==================== Portrait Companion Episode Grid ====================
+
+    private class CompanionEpisodeAdapter extends RecyclerView.Adapter<CompanionEpisodeAdapter.VH> {
+
+        @NonNull
+        @Override
+        public VH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            Context ctx = parent.getContext();
+            TextView tv = new TextView(ctx);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            tv.setGravity(Gravity.CENTER);
+            tv.setSingleLine(true);
+            tv.setEllipsize(TextUtils.TruncateAt.END);
+            tv.setClickable(true);
+            tv.setPadding(MobileUiKit.dp(ctx, 8), MobileUiKit.dp(ctx, 11),
+                    MobileUiKit.dp(ctx, 8), MobileUiKit.dp(ctx, 11));
+            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            int m = MobileUiKit.dp(ctx, 4);
+            lp.setMargins(m, m, m, m);
+            tv.setLayoutParams(lp);
+            return new VH(tv);
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull VH holder, int position) {
+            final int idx = position;
+            PlaylistItemMeta item = mPlaylist.get(position);
+            boolean active = (position == mCurrentIndex);
+            String shortLabel = item.title;
+            int dash = shortLabel.lastIndexOf(" - ");
+            if (dash >= 0 && dash + 3 < shortLabel.length()) {
+                shortLabel = shortLabel.substring(dash + 3);
+            }
+            holder.tv.setText(shortLabel);
+            holder.tv.setTextColor(active ? Color.WHITE : MobileUiKit.COLOR_TEXT_PRIMARY);
+            holder.tv.setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            holder.tv.setBackground(MobileUiKit.rippleRounded(
+                    active ? MobileUiKit.COLOR_ACCENT : MobileUiKit.COLOR_BG_ELEVATED,
+                    MobileUiKit.dp(MobilePlayerActivity.this, 9),
+                    active ? MobileUiKit.COLOR_ACCENT_BRIGHT : MobileUiKit.COLOR_BORDER_SUBTLE,
+                    MobileUiKit.dp(MobilePlayerActivity.this, 1)
+            ));
+            holder.tv.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    playItemAt(idx);
+                }
+            });
+        }
+
+        @Override
+        public int getItemCount() {
+            return mPlaylist.size();
+        }
+
+        class VH extends RecyclerView.ViewHolder {
+            final TextView tv;
+
+            VH(TextView itemView) {
+                super(itemView);
+                this.tv = itemView;
+            }
+        }
+    }
+}
