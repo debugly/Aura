@@ -35,20 +35,14 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.debugly.aura.tv.model.TVBoxModels.Category;
 import com.debugly.aura.tv.model.TVBoxModels.LiveSource;
-import com.debugly.aura.tv.model.TVBoxModels.PlayEpisode;
-import com.debugly.aura.tv.model.TVBoxModels.PlaySource;
 import com.debugly.aura.tv.model.TVBoxModels.PlaylistItemMeta;
 import com.debugly.aura.tv.model.TVBoxModels.RepoItem;
 import com.debugly.aura.tv.model.TVBoxModels.Site;
 import com.debugly.aura.tv.model.TVBoxModels.TVBoxConfig;
 import com.debugly.aura.tv.model.TVBoxModels.VodItem;
-import com.debugly.aura.tv.player.AuraTvLivePlayerActivity;
-import com.debugly.aura.tv.player.AuraTvPlayerActivity;
 import com.debugly.aura.tv.server.AuraConfigHttpServer;
 import com.debugly.aura.tv.source.M3UParser;
 import com.debugly.aura.tv.source.TVBoxSourceManager;
-import com.debugly.aura.tv.ui.SourceConfigDialog;
-import com.debugly.aura.tv.ui.VodDetailDialog;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -114,8 +108,6 @@ public class MobileSourceHubActivity extends Activity {
     private boolean mLoadMoreFailed = false;
     private int mCurrentSpanCount = 3;
     private int mPosterHeightPx = 0;
-
-    private SourceConfigDialog mActiveConfigDialog;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -581,9 +573,6 @@ public class MobileSourceHubActivity extends Activity {
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
-                        if (mActiveConfigDialog != null && mActiveConfigDialog.isShowing()) {
-                            mActiveConfigDialog.dismiss();
-                        }
                         Toast.makeText(
                                 MobileSourceHubActivity.this,
                                 (append ? "收到推送，正在追加源…" : "收到推送，正在加载源…"),
@@ -599,9 +588,6 @@ public class MobileSourceHubActivity extends Activity {
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
-                        if (mActiveConfigDialog != null && mActiveConfigDialog.isShowing()) {
-                            mActiveConfigDialog.refreshFromRemote();
-                        }
                         List<String> remaining = TVBoxSourceManager.getInstance(MobileSourceHubActivity.this).getActiveSubscriptionUrls();
                         if (remaining.isEmpty()) {
                             resetToEmptySourceState();

@@ -31,7 +31,6 @@ import com.debugly.aura.tv.model.TVBoxModels.PlaySource;
 import com.debugly.aura.tv.model.TVBoxModels.PlaylistItemMeta;
 import com.debugly.aura.tv.model.TVBoxModels.Site;
 import com.debugly.aura.tv.model.TVBoxModels.VodItem;
-import com.debugly.aura.tv.player.AuraTvPlayerActivity;
 import com.debugly.aura.tv.source.TVBoxSourceManager;
 
 import java.util.ArrayList;
