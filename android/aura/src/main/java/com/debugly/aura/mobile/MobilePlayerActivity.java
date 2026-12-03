@@ -502,7 +502,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
 
         mTotalTimeTv = new TextView(this);
         mTotalTimeTv.setText("00:00");
-        mTotalTimeTv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+        mTotalTimeTv.setTextColor(Color.WHITE);
         mTotalTimeTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         mTotalTimeTv.setSingleLine(true);
         LinearLayout.LayoutParams ttLp = new LinearLayout.LayoutParams(

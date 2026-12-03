@@ -12,15 +12,18 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.text.TextUtils;
 import android.util.TypedValue;
+import android.view.DisplayCutout;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowInsets;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.ImageView;
@@ -77,11 +80,17 @@ public class MobileSourceConfigActivity extends Activity {
     private TextView mHistoryCountLabel;
     private LinearLayout mHistoryListContainer;
 
+    private int mInsetLeft = 0;
+    private int mInsetTop = 0;
+    private int mInsetRight = 0;
+    private int mInsetBottom = 0;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
-        MobileUiKit.setupEdgeToEdgeBars(this, false);
+        MobileUiKit.setupTranslucentBackdropBars(this);
+        mInsetTop = MobileUiKit.getStatusBarHeight(this);
         buildUI();
         reloadLists();
     }
@@ -89,7 +98,7 @@ public class MobileSourceConfigActivity extends Activity {
     @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        MobileUiKit.setupEdgeToEdgeBars(this, false);
+        MobileUiKit.setupTranslucentBackdropBars(this);
         String draft = mUrlEdit != null && mUrlEdit.getText() != null ? mUrlEdit.getText().toString() : "";
         buildUI();
         if (!TextUtils.isEmpty(draft) && mUrlEdit != null) {
@@ -122,22 +131,21 @@ public class MobileSourceConfigActivity extends Activity {
     // ==================== UI Construction ====================
 
     private void buildUI() {
-        boolean land = MobileUiKit.isLandscape(this);
+        final boolean land = MobileUiKit.isLandscape(this);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(MobileUiKit.COLOR_BG_CANVAS);
-        root.setFitsSystemWindows(true);
 
-        // 1. Top Navigation Bar
-        LinearLayout topBar = new LinearLayout(this);
+        // 1. Top Navigation Bar (extends seamlessly into status bar & notch/cutout)
+        final LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         topBar.setBackgroundColor(MobileUiKit.COLOR_BG_SURFACE);
         topBar.setPadding(
-                MobileUiKit.dp(this, 6),
-                MobileUiKit.dp(this, land ? 4 : 8),
-                MobileUiKit.dp(this, 14),
+                mInsetLeft + MobileUiKit.dp(this, 6),
+                mInsetTop + MobileUiKit.dp(this, land ? 4 : 8),
+                mInsetRight + MobileUiKit.dp(this, 14),
                 MobileUiKit.dp(this, land ? 4 : 8)
         );
 
@@ -161,7 +169,7 @@ public class MobileSourceConfigActivity extends Activity {
 
         TextView qrBtn = MobileUiKit.makeIconChip(
                 this,
-                "局域网传源",
+                "扫码添加",
                 MobileUiKit.COLOR_LIVE_CYAN,
                 Color.parseColor("#1822D3EE"),
                 Color.parseColor("#4422D3EE")
@@ -189,7 +197,12 @@ public class MobileSourceConfigActivity extends Activity {
             mBodyContainer = new LinearLayout(this);
             mBodyContainer.setOrientation(LinearLayout.HORIZONTAL);
             int pad = MobileUiKit.dp(this, 14);
-            mBodyContainer.setPadding(pad, MobileUiKit.dp(this, 12), pad, MobileUiKit.dp(this, 12));
+            mBodyContainer.setPadding(
+                    mInsetLeft + pad,
+                    MobileUiKit.dp(this, 12),
+                    mInsetRight + pad,
+                    mInsetBottom + MobileUiKit.dp(this, 12)
+            );
 
             ScrollView leftScroll = new ScrollView(this);
             leftScroll.setVerticalScrollBarEnabled(false);
@@ -212,7 +225,12 @@ public class MobileSourceConfigActivity extends Activity {
             mBodyContainer = new LinearLayout(this);
             mBodyContainer.setOrientation(LinearLayout.VERTICAL);
             int pad = MobileUiKit.dp(this, 14);
-            mBodyContainer.setPadding(pad, pad, pad, MobileUiKit.dp(this, 28));
+            mBodyContainer.setPadding(
+                    mInsetLeft + pad,
+                    pad,
+                    mInsetRight + pad,
+                    mInsetBottom + MobileUiKit.dp(this, 28)
+            );
 
             mBodyContainer.addView(addCard, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -227,7 +245,59 @@ public class MobileSourceConfigActivity extends Activity {
                     ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         }
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                @Override
+                public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                    int left = insets.getSystemWindowInsetLeft();
+                    int top = insets.getSystemWindowInsetTop();
+                    int right = insets.getSystemWindowInsetRight();
+                    int bottom = insets.getSystemWindowInsetBottom();
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        DisplayCutout cutout = insets.getDisplayCutout();
+                        if (cutout != null) {
+                            left = Math.max(left, cutout.getSafeInsetLeft());
+                            top = Math.max(top, cutout.getSafeInsetTop());
+                            right = Math.max(right, cutout.getSafeInsetRight());
+                            bottom = Math.max(bottom, cutout.getSafeInsetBottom());
+                        }
+                    }
+                    mInsetLeft = left;
+                    mInsetTop = top;
+                    mInsetRight = right;
+                    mInsetBottom = bottom;
+
+                    topBar.setPadding(
+                            mInsetLeft + MobileUiKit.dp(MobileSourceConfigActivity.this, 6),
+                            mInsetTop + MobileUiKit.dp(MobileSourceConfigActivity.this, land ? 4 : 8),
+                            mInsetRight + MobileUiKit.dp(MobileSourceConfigActivity.this, 14),
+                            MobileUiKit.dp(MobileSourceConfigActivity.this, land ? 4 : 8)
+                    );
+                    int pad = MobileUiKit.dp(MobileSourceConfigActivity.this, 14);
+                    if (land) {
+                        mBodyContainer.setPadding(
+                                mInsetLeft + pad,
+                                MobileUiKit.dp(MobileSourceConfigActivity.this, 12),
+                                mInsetRight + pad,
+                                mInsetBottom + MobileUiKit.dp(MobileSourceConfigActivity.this, 12)
+                        );
+                    } else {
+                        mBodyContainer.setPadding(
+                                mInsetLeft + pad,
+                                pad,
+                                mInsetRight + pad,
+                                mInsetBottom + MobileUiKit.dp(MobileSourceConfigActivity.this, 28)
+                        );
+                    }
+                    return insets;
+                }
+            });
+        }
+
         setContentView(root);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT_WATCH) {
+            root.requestApplyInsets();
+        }
         updateAppendToggleUI();
     }
 

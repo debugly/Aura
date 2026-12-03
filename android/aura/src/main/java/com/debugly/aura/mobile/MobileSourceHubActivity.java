@@ -7,16 +7,19 @@ import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.TypedValue;
+import android.view.DisplayCutout;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowInsets;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
@@ -57,6 +60,7 @@ import java.util.List;
 public class MobileSourceHubActivity extends Activity {
 
     // Header & Search
+    private LinearLayout mRootLayout;
     private LinearLayout mHeaderContainer;
     private LinearLayout mTopBarRow;
     private TextView mBrandTitleTv;
@@ -110,12 +114,17 @@ public class MobileSourceHubActivity extends Activity {
     private boolean mLoadMoreFailed = false;
     private int mCurrentSpanCount = 3;
     private int mPosterHeightPx = 0;
+    private int mInsetLeft = 0;
+    private int mInsetTop = 0;
+    private int mInsetRight = 0;
+    private int mInsetBottom = 0;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
-        MobileUiKit.setupEdgeToEdgeBars(this, false);
+        MobileUiKit.setupTranslucentBackdropBars(this);
+        mInsetTop = MobileUiKit.getStatusBarHeight(this);
 
         computeGridMetrics();
         setupUI();
@@ -132,9 +141,12 @@ public class MobileSourceHubActivity extends Activity {
     @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        MobileUiKit.setupEdgeToEdgeBars(this, false);
+        MobileUiKit.setupTranslucentBackdropBars(this);
         computeGridMetrics();
         applyAdaptiveLayoutMetrics();
+        if (mRootLayout != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT_WATCH) {
+            mRootLayout.requestApplyInsets();
+        }
     }
 
     private void computeGridMetrics() {
@@ -145,7 +157,7 @@ public class MobileSourceHubActivity extends Activity {
         } else {
             mCurrentSpanCount = widthDp >= 600 ? 4 : 3;
         }
-        int horizontalPadPx = MobileUiKit.dp(this, 20); // 10dp left + 10dp right
+        int horizontalPadPx = MobileUiKit.dp(this, 20) + mInsetLeft + mInsetRight;
         int itemGapPx = MobileUiKit.dp(this, 10) * mCurrentSpanCount;
         int colWidth = Math.max(MobileUiKit.dp(this, 90),
                 (MobileUiKit.screenWidthPx(this) - horizontalPadPx - itemGapPx) / mCurrentSpanCount);
@@ -159,7 +171,39 @@ public class MobileSourceHubActivity extends Activity {
             int padH = MobileUiKit.dp(this, land ? 16 : 14);
             int padTop = MobileUiKit.dp(this, land ? 6 : 10);
             int padBottom = MobileUiKit.dp(this, land ? 6 : 8);
-            mHeaderContainer.setPadding(padH, padTop, padH, padBottom);
+            mHeaderContainer.setPadding(
+                    mInsetLeft + padH,
+                    mInsetTop + padTop,
+                    mInsetRight + padH,
+                    padBottom
+            );
+        }
+        if (mCategoryScroll != null) {
+            int catPadH = MobileUiKit.dp(this, 12);
+            mCategoryScroll.setPadding(
+                    mInsetLeft + catPadH,
+                    MobileUiKit.dp(this, 2),
+                    mInsetRight + catPadH,
+                    MobileUiKit.dp(this, 10)
+            );
+        }
+        if (mSearchContextBar != null) {
+            int ctxPadH = MobileUiKit.dp(this, 14);
+            mSearchContextBar.setPadding(
+                    mInsetLeft + ctxPadH,
+                    MobileUiKit.dp(this, 8),
+                    mInsetRight + ctxPadH,
+                    MobileUiKit.dp(this, 8)
+            );
+        }
+        if (mPosterGrid != null) {
+            int gridPadH = MobileUiKit.dp(this, 10);
+            mPosterGrid.setPadding(
+                    mInsetLeft + gridPadH,
+                    MobileUiKit.dp(this, 10),
+                    mInsetRight + gridPadH,
+                    mInsetBottom + MobileUiKit.dp(this, 20)
+            );
         }
         if (mBrandTitleTv != null) {
             mBrandTitleTv.setVisibility(land ? View.VISIBLE : View.GONE);
@@ -179,9 +223,39 @@ public class MobileSourceHubActivity extends Activity {
 
     private void setupUI() {
         LinearLayout root = new LinearLayout(this);
+        mRootLayout = root;
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(MobileUiKit.COLOR_BG_CANVAS);
-        root.setFitsSystemWindows(true);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                @Override
+                public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                    int left = insets.getSystemWindowInsetLeft();
+                    int top = insets.getSystemWindowInsetTop();
+                    int right = insets.getSystemWindowInsetRight();
+                    int bottom = insets.getSystemWindowInsetBottom();
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        DisplayCutout cutout = insets.getDisplayCutout();
+                        if (cutout != null) {
+                            left = Math.max(left, cutout.getSafeInsetLeft());
+                            top = Math.max(top, cutout.getSafeInsetTop());
+                            right = Math.max(right, cutout.getSafeInsetRight());
+                            bottom = Math.max(bottom, cutout.getSafeInsetBottom());
+                        }
+                    }
+                    if (left != mInsetLeft || top != mInsetTop
+                            || right != mInsetRight || bottom != mInsetBottom) {
+                        mInsetLeft = left;
+                        mInsetTop = top;
+                        mInsetRight = right;
+                        mInsetBottom = bottom;
+                        computeGridMetrics();
+                        applyAdaptiveLayoutMetrics();
+                    }
+                    return insets;
+                }
+            });
+        }
 
         // 1. Header Container (Top Bar + Expandable Search Bar)
         mHeaderContainer = new LinearLayout(this);
@@ -189,9 +263,9 @@ public class MobileSourceHubActivity extends Activity {
         mHeaderContainer.setBackgroundColor(MobileUiKit.COLOR_BG_SURFACE);
         boolean land = MobileUiKit.isLandscape(this);
         mHeaderContainer.setPadding(
-                MobileUiKit.dp(this, land ? 16 : 14),
-                MobileUiKit.dp(this, land ? 6 : 10),
-                MobileUiKit.dp(this, land ? 16 : 14),
+                mInsetLeft + MobileUiKit.dp(this, land ? 16 : 14),
+                mInsetTop + MobileUiKit.dp(this, land ? 6 : 10),
+                mInsetRight + MobileUiKit.dp(this, land ? 16 : 14),
                 MobileUiKit.dp(this, land ? 6 : 8)
         );
 
@@ -606,6 +680,9 @@ public class MobileSourceHubActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         setContentView(root);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT_WATCH) {
+            root.requestApplyInsets();
+        }
     }
 
     // ==================== LAN Config Server ====================
