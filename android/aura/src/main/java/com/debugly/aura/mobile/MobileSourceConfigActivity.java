@@ -135,20 +135,13 @@ public class MobileSourceConfigActivity extends Activity {
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         topBar.setBackgroundColor(MobileUiKit.COLOR_BG_SURFACE);
         topBar.setPadding(
-                MobileUiKit.dp(this, 10),
-                MobileUiKit.dp(this, land ? 6 : 10),
+                MobileUiKit.dp(this, 6),
+                MobileUiKit.dp(this, land ? 4 : 8),
                 MobileUiKit.dp(this, 14),
-                MobileUiKit.dp(this, land ? 6 : 10)
+                MobileUiKit.dp(this, land ? 4 : 8)
         );
 
-        TextView backBtn = new TextView(this);
-        backBtn.setText("←");
-        backBtn.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        backBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f);
-        backBtn.setGravity(Gravity.CENTER);
-        backBtn.setPadding(MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 4),
-                MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 4));
-        backBtn.setBackground(MobileUiKit.rippleRounded(Color.TRANSPARENT, MobileUiKit.dp(this, 18), 0, 0));
+        View backBtn = MobileUiKit.makeIosBackButton(this);
         backBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -163,7 +156,7 @@ public class MobileSourceConfigActivity extends Activity {
         titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
         titleTv.setTypeface(Typeface.DEFAULT_BOLD);
         LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        tLp.leftMargin = MobileUiKit.dp(this, 6);
+        tLp.leftMargin = MobileUiKit.dp(this, 4);
         topBar.addView(titleTv, tLp);
 
         TextView qrBtn = MobileUiKit.makeIconChip(

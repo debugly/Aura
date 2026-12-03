@@ -224,8 +224,8 @@ public class MobileSourceHubActivity extends Activity {
         mSiteChip.setEllipsize(TextUtils.TruncateAt.END);
         mSiteChip.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         mSiteChip.setClickable(true);
-        mSiteChip.setPadding(MobileUiKit.dp(this, 8), MobileUiKit.dp(this, 6),
-                MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 6));
+        mSiteChip.setPadding(MobileUiKit.dp(this, 8), 0,
+                MobileUiKit.dp(this, 10), 0);
         mSiteChip.setBackground(MobileUiKit.rippleRounded(
                 Color.TRANSPARENT, MobileUiKit.dp(this, 10), 0, 0));
         mSiteChip.setOnClickListener(new View.OnClickListener() {
@@ -235,7 +235,7 @@ public class MobileSourceHubActivity extends Activity {
             }
         });
         LinearLayout.LayoutParams siteLp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         siteLp.rightMargin = MobileUiKit.dp(this, 8);
         mTopBarRow.addView(mSiteChip, siteLp);
 
@@ -303,9 +303,10 @@ public class MobileSourceHubActivity extends Activity {
             }
         });
         mTopBarRow.addView(mConfigBtn, new LinearLayout.LayoutParams(actionBtnSize, actionBtnSize));
-        mHeaderContainer.addView(mTopBarRow);
+        mHeaderContainer.addView(mTopBarRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, actionBtnSize));
 
-        // 1b. Expandable Inline Search Bar Row
+        // 1b. Expandable Inline Search Bar Row (identical height to mTopBarRow to avoid layout shift)
         mSearchBarRow = new LinearLayout(this);
         mSearchBarRow.setOrientation(LinearLayout.HORIZONTAL);
         mSearchBarRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -316,7 +317,7 @@ public class MobileSourceHubActivity extends Activity {
         searchBox.setGravity(Gravity.CENTER_VERTICAL);
         searchBox.setBackground(MobileUiKit.roundedRect(
                 MobileUiKit.COLOR_BG_INPUT,
-                MobileUiKit.dp(this, 18),
+                actionBtnRadius,
                 MobileUiKit.COLOR_BORDER_SUBTLE,
                 MobileUiKit.dp(this, 1)
         ));
@@ -328,9 +329,10 @@ public class MobileSourceHubActivity extends Activity {
         mSearchInput.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
         mSearchInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         mSearchInput.setSingleLine(true);
+        mSearchInput.setGravity(Gravity.CENTER_VERTICAL);
         mSearchInput.setBackground(null);
         mSearchInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        mSearchInput.setPadding(0, MobileUiKit.dp(this, 8), 0, MobileUiKit.dp(this, 8));
+        mSearchInput.setPadding(0, 0, 0, 0);
         mSearchInput.setOnEditorActionListener(new TextView.OnEditorActionListener() {
             @Override
             public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
@@ -357,7 +359,7 @@ public class MobileSourceHubActivity extends Activity {
             }
         });
         searchBox.addView(mSearchInput, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
 
         mSearchClearBtn = new TextView(this);
         mSearchClearBtn.setText("✕");
@@ -365,8 +367,8 @@ public class MobileSourceHubActivity extends Activity {
         mSearchClearBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         mSearchClearBtn.setGravity(Gravity.CENTER);
         mSearchClearBtn.setVisibility(View.GONE);
-        mSearchClearBtn.setPadding(MobileUiKit.dp(this, 8), MobileUiKit.dp(this, 6),
-                MobileUiKit.dp(this, 8), MobileUiKit.dp(this, 6));
+        mSearchClearBtn.setPadding(MobileUiKit.dp(this, 8), 0,
+                MobileUiKit.dp(this, 8), 0);
         mSearchClearBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -374,25 +376,29 @@ public class MobileSourceHubActivity extends Activity {
                 mSearchInput.requestFocus();
             }
         });
-        searchBox.addView(mSearchClearBtn);
+        searchBox.addView(mSearchClearBtn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         mSearchBarRow.addView(searchBox, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
 
         mSearchCancelBtn = new TextView(this);
         mSearchCancelBtn.setText("取消");
         mSearchCancelBtn.setTextColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
         mSearchCancelBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        mSearchCancelBtn.setPadding(MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 8),
-                MobileUiKit.dp(this, 4), MobileUiKit.dp(this, 8));
+        mSearchCancelBtn.setGravity(Gravity.CENTER_VERTICAL);
+        mSearchCancelBtn.setPadding(MobileUiKit.dp(this, 12), 0,
+                MobileUiKit.dp(this, 4), 0);
         mSearchCancelBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 closeSearchBar(true);
             }
         });
-        mSearchBarRow.addView(mSearchCancelBtn);
-        mHeaderContainer.addView(mSearchBarRow);
+        mSearchBarRow.addView(mSearchCancelBtn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        mHeaderContainer.addView(mSearchBarRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, actionBtnSize));
 
         root.addView(mHeaderContainer);
 

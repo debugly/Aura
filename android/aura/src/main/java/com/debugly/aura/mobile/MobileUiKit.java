@@ -536,41 +536,12 @@ public final class MobileUiKit {
     }
 
     /**
-     * Creates a crisp vector iOS-style left chevron back button with rounded stroke caps/joins.
+     * Creates a crisp vector iOS-style left chevron back button matching the unified thin-line icon set.
      */
-    public static View makeIosBackButton(final Context ctx) {
-        final float strokePx = TypedValue.applyDimension(
-                TypedValue.COMPLEX_UNIT_DIP, 2.2f, ctx.getResources().getDisplayMetrics());
-        final float dx = TypedValue.applyDimension(
-                TypedValue.COMPLEX_UNIT_DIP, 4.2f, ctx.getResources().getDisplayMetrics());
-        final float dy = TypedValue.applyDimension(
-                TypedValue.COMPLEX_UNIT_DIP, 8.2f, ctx.getResources().getDisplayMetrics());
-
-        final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        paint.setColor(COLOR_TEXT_PRIMARY);
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(strokePx);
-        paint.setStrokeCap(Paint.Cap.ROUND);
-        paint.setStrokeJoin(Paint.Join.ROUND);
-
-        final Path path = new Path();
-        View btn = new View(ctx) {
-            @Override
-            protected void onDraw(Canvas canvas) {
-                super.onDraw(canvas);
-                float cx = getWidth() * 0.5f;
-                float cy = getHeight() * 0.5f;
-                path.reset();
-                path.moveTo(cx + dx, cy - dy);
-                path.lineTo(cx - dx, cy);
-                path.lineTo(cx + dx, cy + dy);
-                canvas.drawPath(path, paint);
-            }
-        };
-        btn.setClickable(true);
-        btn.setFocusable(true);
+    public static PlayerIconView makeIosBackButton(final Context ctx) {
+        PlayerIconView btn = new PlayerIconView(ctx, PlayerIconView.ICON_BACK, 19f);
+        btn.setIconColor(COLOR_TEXT_PRIMARY);
         btn.setContentDescription("返回");
-        btn.setBackground(rippleRounded(Color.TRANSPARENT, dp(ctx, 18), 0, 0));
         btn.setLayoutParams(new LinearLayout.LayoutParams(dp(ctx, 36), dp(ctx, 36)));
         return btn;
     }
