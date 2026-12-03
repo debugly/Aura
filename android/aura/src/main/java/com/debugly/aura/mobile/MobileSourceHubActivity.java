@@ -59,6 +59,8 @@ public class MobileSourceHubActivity extends Activity {
     // Header & Search
     private LinearLayout mHeaderContainer;
     private LinearLayout mTopBarRow;
+    private TextView mBrandTitleTv;
+    private View mBrandDivider;
     private TextView mRepoChip;
     private TextView mSiteChip;
     private MobileUiKit.PlayerIconView mSearchToggleBtn;
@@ -152,12 +154,18 @@ public class MobileSourceHubActivity extends Activity {
     }
 
     private void applyAdaptiveLayoutMetrics() {
+        boolean land = MobileUiKit.isLandscape(this);
         if (mHeaderContainer != null) {
-            boolean land = MobileUiKit.isLandscape(this);
             int padH = MobileUiKit.dp(this, land ? 16 : 14);
             int padTop = MobileUiKit.dp(this, land ? 6 : 10);
             int padBottom = MobileUiKit.dp(this, land ? 6 : 8);
             mHeaderContainer.setPadding(padH, padTop, padH, padBottom);
+        }
+        if (mBrandTitleTv != null) {
+            mBrandTitleTv.setVisibility(land ? View.VISIBLE : View.GONE);
+        }
+        if (mBrandDivider != null) {
+            mBrandDivider.setVisibility(land ? View.VISIBLE : View.GONE);
         }
         if (mGridLayoutManager != null) {
             mGridLayoutManager.setSpanCount(mCurrentSpanCount);
@@ -191,6 +199,28 @@ public class MobileSourceHubActivity extends Activity {
         mTopBarRow = new LinearLayout(this);
         mTopBarRow.setOrientation(LinearLayout.HORIZONTAL);
         mTopBarRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        // Landscape brand title on the left
+        mBrandTitleTv = new TextView(this);
+        mBrandTitleTv.setText("Aura 影视库");
+        mBrandTitleTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+        mBrandTitleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
+        mBrandTitleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        mBrandTitleTv.setSingleLine(true);
+        mBrandTitleTv.setGravity(Gravity.CENTER_VERTICAL);
+        mBrandTitleTv.setVisibility(land ? View.VISIBLE : View.GONE);
+        LinearLayout.LayoutParams brandLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        brandLp.rightMargin = MobileUiKit.dp(this, 10);
+        mTopBarRow.addView(mBrandTitleTv, brandLp);
+
+        mBrandDivider = new View(this);
+        mBrandDivider.setBackgroundColor(MobileUiKit.COLOR_BORDER_SUBTLE);
+        mBrandDivider.setVisibility(land ? View.VISIBLE : View.GONE);
+        LinearLayout.LayoutParams brandDivLp = new LinearLayout.LayoutParams(
+                MobileUiKit.dp(this, 1), MobileUiKit.dp(this, 16));
+        brandDivLp.rightMargin = MobileUiKit.dp(this, 10);
+        mTopBarRow.addView(mBrandDivider, brandDivLp);
 
         // Repo chip (hidden unless multi-repo)
         mRepoChip = MobileUiKit.makeIconChip(
