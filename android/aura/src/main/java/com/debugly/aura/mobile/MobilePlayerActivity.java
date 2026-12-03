@@ -34,6 +34,7 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -46,7 +47,11 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.debugly.aura.tv.model.TVBoxModels.PlayEpisode;
+import com.debugly.aura.tv.model.TVBoxModels.PlaySource;
 import com.debugly.aura.tv.model.TVBoxModels.PlaylistItemMeta;
+import com.debugly.aura.tv.model.TVBoxModels.Site;
+import com.debugly.aura.tv.model.TVBoxModels.VodItem;
 import com.debugly.aura.tv.source.TVBoxSourceManager;
 import com.debugly.fsplayer.player.FSHudView;
 import com.debugly.fsplayer.player.FSPlayer;
@@ -75,10 +80,23 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
     private static final String PREFS_PLAYER = "aura_tv_player_prefs_v1";
     private static final int CONTROLS_AUTO_HIDE_MS = 4000;
 
+    private static VodItem sPendingVodItem;
+    private static Site sPendingSite;
     private static List<PlaylistItemMeta> sPendingPlaylist;
     private static int sPendingStartIndex = 0;
 
+    public static void launchWithVod(Context context, VodItem vodItem, Site site) {
+        sPendingVodItem = vodItem;
+        sPendingSite = site;
+        sPendingPlaylist = null;
+        sPendingStartIndex = 0;
+        Intent intent = new Intent(context, MobilePlayerActivity.class);
+        context.startActivity(intent);
+    }
+
     public static void launchWithPlaylist(Context context, List<PlaylistItemMeta> playlist, int startIndex) {
+        sPendingVodItem = null;
+        sPendingSite = null;
         sPendingPlaylist = playlist != null ? new ArrayList<>(playlist) : new ArrayList<PlaylistItemMeta>();
         sPendingStartIndex = startIndex;
         Intent intent = new Intent(context, MobilePlayerActivity.class);
@@ -122,17 +140,35 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
     private ImageView mBackdropImg;
     private View mBackdropScrim;
     private LinearLayout mCompanionPanel;
+    private LinearLayout mCompanionHeaderView;
     private TextView mCompanionTitleTv;
+    private TextView mCompanionVodMetaTv;
+    private TextView mCompanionDirectorTv;
+    private TextView mCompanionCastTv;
+    private TextView mCompanionSynopsisTv;
+    private TextView mCompanionSynopsisToggleTv;
     private TextView mCompanionMetaTv;
+    private HorizontalScrollView mSourceTabScroll;
+    private LinearLayout mSourceTabContainer;
+    private TextView mEpisodeSectionTitleTv;
+    private TextView mEpisodeCountTv;
+    private TextView mSortToggleBtn;
+    private TextView mEmptyEpisodeTv;
     private RecyclerView mCompanionEpisodeGrid;
     private CompanionEpisodeAdapter mCompanionAdapter;
     private String mLoadedBackdropUrl = "";
     private int mInsetTop = 0;
     private int mInsetBottom = 0;
 
-    // Playlist
+    // VOD Detail & Playlist
+    private VodItem mVodItem;
+    private Site mSite;
+    private int mSelectedSourceIndex = 0;
+    private boolean mReverseEpisodes = false;
+    private boolean mSynopsisExpanded = false;
     private final List<PlaylistItemMeta> mPlaylist = new ArrayList<>();
     private int mCurrentIndex = 0;
+    private int mPlayRequestSeq = 0;
     private String mCurrentUrl = "";
 
     // Settings State
@@ -211,21 +247,40 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
 
         FSPlayer.loadLibrariesOnce(null);
 
-        if (sPendingPlaylist != null && !sPendingPlaylist.isEmpty()) {
-            mPlaylist.addAll(sPendingPlaylist);
-            mCurrentIndex = Math.max(0, Math.min(sPendingStartIndex, mPlaylist.size() - 1));
-        }
-        if (mPlaylist.isEmpty()) {
-            Toast.makeText(this, "无可播放内容", Toast.LENGTH_SHORT).show();
-            finish();
-            return;
+        mVodItem = sPendingVodItem;
+        mSite = sPendingSite;
+        if (mVodItem == null) {
+            if (sPendingPlaylist != null && !sPendingPlaylist.isEmpty()) {
+                mPlaylist.addAll(sPendingPlaylist);
+                mCurrentIndex = Math.max(0, Math.min(sPendingStartIndex, mPlaylist.size() - 1));
+            }
+            if (mPlaylist.isEmpty()) {
+                Toast.makeText(this, "无可播放内容", Toast.LENGTH_SHORT).show();
+                finish();
+                return;
+            }
         }
 
         setupGestureDetector();
         mInsetTop = MobileUiKit.getStatusBarHeight(this);
         setupUI();
         applyOrientationLayout();
-        playItemAt(mCurrentIndex);
+
+        if (mVodItem != null) {
+            populateVodInfo();
+            if (mVodItem.playSources != null && !mVodItem.playSources.isEmpty()) {
+                applySelectedPlaySource(0, true);
+            } else if (!TextUtils.isEmpty(mVodItem.vodId) && mSite != null) {
+                loadFullVodDetail();
+            } else {
+                mBufferingSpinner.setVisibility(View.GONE);
+                refreshEpisodeHeaderAndGrid();
+            }
+        } else {
+            hideVodDetailOnlyFields();
+            refreshEpisodeHeaderAndGrid();
+            playItemAt(mCurrentIndex);
+        }
         mHandler.post(mProgressPollRunnable);
     }
 
@@ -577,28 +632,162 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         root.addView(mVideoContainer, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, MobileUiKit.dp(this, 220)));
 
-        // 2. Portrait Companion Panel (Title + Quick Chips + Episode Grid over blurred backdrop)
+        // 2. Portrait Companion Panel (Unified scrollable VOD Info + Quick Controls + Play Sources + Episode Grid)
         mCompanionPanel = new LinearLayout(this);
         mCompanionPanel.setOrientation(LinearLayout.VERTICAL);
         mCompanionPanel.setBackgroundColor(Color.TRANSPARENT);
-        int cPad = MobileUiKit.dp(this, 14);
-        mCompanionPanel.setPadding(cPad, MobileUiKit.dp(this, 14), cPad, 0);
 
+        mCompanionHeaderView = buildCompanionHeaderView();
+
+        int epSpan = MobileUiKit.screenWidthDp(this) >= 520 ? 5 : 3;
+        final int finalSpan = epSpan;
+        GridLayoutManager companionGm = new GridLayoutManager(this, epSpan);
+        companionGm.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
+            @Override
+            public int getSpanSize(int position) {
+                return position == 0 ? finalSpan : 1;
+            }
+        });
+
+        mCompanionEpisodeGrid = new RecyclerView(this);
+        mCompanionEpisodeGrid.setClipToPadding(false);
+        int sidePad = MobileUiKit.dp(this, 10);
+        mCompanionEpisodeGrid.setPadding(sidePad, 0, sidePad, mInsetBottom + MobileUiKit.dp(this, 18));
+        mCompanionEpisodeGrid.setLayoutManager(companionGm);
+        mCompanionAdapter = new CompanionEpisodeAdapter();
+        mCompanionEpisodeGrid.setAdapter(mCompanionAdapter);
+        mCompanionPanel.addView(mCompanionEpisodeGrid, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        root.addView(mCompanionPanel, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        mOuterFrame.addView(root, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            mOuterFrame.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                @Override
+                public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                    int top = insets.getSystemWindowInsetTop();
+                    int bottom = insets.getSystemWindowInsetBottom();
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        DisplayCutout cutout = insets.getDisplayCutout();
+                        if (cutout != null) {
+                            top = Math.max(top, cutout.getSafeInsetTop());
+                            bottom = Math.max(bottom, cutout.getSafeInsetBottom());
+                        }
+                    }
+                    if (top != mInsetTop || bottom != mInsetBottom) {
+                        mInsetTop = top;
+                        mInsetBottom = bottom;
+                        if (mCompanionEpisodeGrid != null) {
+                            int hPad = MobileUiKit.dp(MobilePlayerActivity.this, 10);
+                            mCompanionEpisodeGrid.setPadding(hPad, 0, hPad,
+                                    mInsetBottom + MobileUiKit.dp(MobilePlayerActivity.this, 18));
+                        }
+                        if (!mIsInPip && !MobileUiKit.isLandscape(MobilePlayerActivity.this)) {
+                            LinearLayout.LayoutParams vcLp =
+                                    (LinearLayout.LayoutParams) mVideoContainer.getLayoutParams();
+                            vcLp.topMargin = mInsetTop;
+                            mVideoContainer.setLayoutParams(vcLp);
+                        }
+                    }
+                    return insets;
+                }
+            });
+        }
+
+        setContentView(mOuterFrame);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT_WATCH) {
+            mOuterFrame.requestApplyInsets();
+        }
+    }
+
+    private LinearLayout buildCompanionHeaderView() {
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.VERTICAL);
+        header.setLayoutParams(new RecyclerView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        int hPad = MobileUiKit.dp(this, 4);
+        header.setPadding(hPad, MobileUiKit.dp(this, 14), hPad, MobileUiKit.dp(this, 6));
+
+        // Title
         mCompanionTitleTv = new TextView(this);
         mCompanionTitleTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        mCompanionTitleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
+        mCompanionTitleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
         mCompanionTitleTv.setTypeface(Typeface.DEFAULT_BOLD);
         mCompanionTitleTv.setMaxLines(2);
         mCompanionTitleTv.setEllipsize(TextUtils.TruncateAt.END);
-        mCompanionPanel.addView(mCompanionTitleTv);
+        header.addView(mCompanionTitleTv);
 
+        // Type / Remarks / Year / Area
+        mCompanionVodMetaTv = new TextView(this);
+        mCompanionVodMetaTv.setTextColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
+        mCompanionVodMetaTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        mCompanionVodMetaTv.setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout.LayoutParams vmLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        vmLp.topMargin = MobileUiKit.dp(this, 6);
+        header.addView(mCompanionVodMetaTv, vmLp);
+
+        // Director
+        mCompanionDirectorTv = new TextView(this);
+        mCompanionDirectorTv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+        mCompanionDirectorTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        mCompanionDirectorTv.setSingleLine(true);
+        mCompanionDirectorTv.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams dirLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dirLp.topMargin = MobileUiKit.dp(this, 6);
+        header.addView(mCompanionDirectorTv, dirLp);
+
+        // Cast / Actors
+        mCompanionCastTv = new TextView(this);
+        mCompanionCastTv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+        mCompanionCastTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        mCompanionCastTv.setMaxLines(2);
+        mCompanionCastTv.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams castLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        castLp.topMargin = MobileUiKit.dp(this, 3);
+        header.addView(mCompanionCastTv, castLp);
+
+        // Expandable Synopsis
+        mCompanionSynopsisTv = new TextView(this);
+        mCompanionSynopsisTv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+        mCompanionSynopsisTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        mCompanionSynopsisTv.setLineSpacing(MobileUiKit.dp(this, 2), 1.0f);
+        mCompanionSynopsisTv.setMaxLines(mSynopsisExpanded ? 20 : 3);
+        mCompanionSynopsisTv.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams synLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        synLp.topMargin = MobileUiKit.dp(this, 8);
+        header.addView(mCompanionSynopsisTv, synLp);
+
+        mCompanionSynopsisToggleTv = new TextView(this);
+        mCompanionSynopsisToggleTv.setText(mSynopsisExpanded ? "收起简介 ▴" : "展开简介 ▾");
+        mCompanionSynopsisToggleTv.setTextColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
+        mCompanionSynopsisToggleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        mCompanionSynopsisToggleTv.setPadding(0, MobileUiKit.dp(this, 4), MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 2));
+        mCompanionSynopsisToggleTv.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                mSynopsisExpanded = !mSynopsisExpanded;
+                mCompanionSynopsisTv.setMaxLines(mSynopsisExpanded ? 20 : 3);
+                mCompanionSynopsisToggleTv.setText(mSynopsisExpanded ? "收起简介 ▴" : "展开简介 ▾");
+            }
+        });
+        header.addView(mCompanionSynopsisToggleTv);
+
+        // Playback technical meta (line / renderer / decode)
         mCompanionMetaTv = new TextView(this);
-        mCompanionMetaTv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
-        mCompanionMetaTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        mCompanionMetaTv.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
+        mCompanionMetaTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         LinearLayout.LayoutParams cmLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cmLp.topMargin = MobileUiKit.dp(this, 4);
-        mCompanionPanel.addView(mCompanionMetaTv, cmLp);
+        cmLp.topMargin = MobileUiKit.dp(this, 6);
+        header.addView(mCompanionMetaTv, cmLp);
 
         // Quick Mobile Controls Row in Portrait
         LinearLayout quickChipsRow = new LinearLayout(this);
@@ -638,7 +827,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         qsLp.leftMargin = MobileUiKit.dp(this, 8);
         quickChipsRow.addView(qSet, qsLp);
 
-        mCompanionPanel.addView(quickChipsRow, qcrLp);
+        header.addView(quickChipsRow, qcrLp);
 
         // Divider
         View compDiv = new View(this);
@@ -646,69 +835,78 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         LinearLayout.LayoutParams cdLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, MobileUiKit.dp(this, 1));
         cdLp.topMargin = MobileUiKit.dp(this, 14);
-        cdLp.bottomMargin = MobileUiKit.dp(this, 10);
-        mCompanionPanel.addView(compDiv, cdLp);
+        cdLp.bottomMargin = MobileUiKit.dp(this, 12);
+        header.addView(compDiv, cdLp);
 
-        TextView epSectionTitle = new TextView(this);
-        epSectionTitle.setText("选集（共 " + mPlaylist.size() + " 集）");
-        epSectionTitle.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        epSectionTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-        epSectionTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        mCompanionPanel.addView(epSectionTitle);
+        // Episodes Section Header + Sort Toggle
+        LinearLayout epHeaderRow = new LinearLayout(this);
+        epHeaderRow.setOrientation(LinearLayout.HORIZONTAL);
+        epHeaderRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        mCompanionEpisodeGrid = new RecyclerView(this);
-        mCompanionEpisodeGrid.setClipToPadding(false);
-        mCompanionEpisodeGrid.setPadding(0, 0, 0, mInsetBottom + MobileUiKit.dp(this, 16));
-        mCompanionEpisodeGrid.setLayoutManager(new GridLayoutManager(this, 3));
-        mCompanionAdapter = new CompanionEpisodeAdapter();
-        mCompanionEpisodeGrid.setAdapter(mCompanionAdapter);
-        LinearLayout.LayoutParams egLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        egLp.topMargin = MobileUiKit.dp(this, 8);
-        mCompanionPanel.addView(mCompanionEpisodeGrid, egLp);
+        mEpisodeSectionTitleTv = new TextView(this);
+        mEpisodeSectionTitleTv.setText("选集与线路");
+        mEpisodeSectionTitleTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+        mEpisodeSectionTitleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        mEpisodeSectionTitleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        epHeaderRow.addView(mEpisodeSectionTitleTv);
 
-        root.addView(mCompanionPanel, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        mEpisodeCountTv = new TextView(this);
+        mEpisodeCountTv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+        mEpisodeCountTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        LinearLayout.LayoutParams ecLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ecLp.leftMargin = MobileUiKit.dp(this, 8);
+        epHeaderRow.addView(mEpisodeCountTv, ecLp);
 
-        mOuterFrame.addView(root, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        epHeaderRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            mOuterFrame.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
-                @Override
-                public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
-                    int top = insets.getSystemWindowInsetTop();
-                    int bottom = insets.getSystemWindowInsetBottom();
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                        DisplayCutout cutout = insets.getDisplayCutout();
-                        if (cutout != null) {
-                            top = Math.max(top, cutout.getSafeInsetTop());
-                            bottom = Math.max(bottom, cutout.getSafeInsetBottom());
-                        }
-                    }
-                    if (top != mInsetTop || bottom != mInsetBottom) {
-                        mInsetTop = top;
-                        mInsetBottom = bottom;
-                        if (mCompanionEpisodeGrid != null) {
-                            mCompanionEpisodeGrid.setPadding(0, 0, 0,
-                                    mInsetBottom + MobileUiKit.dp(MobilePlayerActivity.this, 16));
-                        }
-                        if (!mIsInPip && !MobileUiKit.isLandscape(MobilePlayerActivity.this)) {
-                            LinearLayout.LayoutParams vcLp =
-                                    (LinearLayout.LayoutParams) mVideoContainer.getLayoutParams();
-                            vcLp.topMargin = mInsetTop;
-                            mVideoContainer.setLayoutParams(vcLp);
-                        }
-                    }
-                    return insets;
+        mSortToggleBtn = MobileUiKit.makeIconChip(
+                this,
+                mReverseEpisodes ? "倒序 ⇅" : "正序 ⇅",
+                MobileUiKit.COLOR_TEXT_PRIMARY,
+                Color.parseColor("#661B2130"),
+                Color.parseColor("#2EFFFFFF")
+        );
+        mSortToggleBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        mSortToggleBtn.setPadding(MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 5),
+                MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 5));
+        mSortToggleBtn.setVisibility(View.GONE);
+        mSortToggleBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                mReverseEpisodes = !mReverseEpisodes;
+                mSortToggleBtn.setText(mReverseEpisodes ? "倒序 ⇅" : "正序 ⇅");
+                if (mCompanionAdapter != null) {
+                    mCompanionAdapter.notifyDataSetChanged();
                 }
-            });
-        }
+            }
+        });
+        epHeaderRow.addView(mSortToggleBtn);
+        header.addView(epHeaderRow);
 
-        setContentView(mOuterFrame);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT_WATCH) {
-            mOuterFrame.requestApplyInsets();
-        }
+        // Play Source Tabs Row (hidden when <= 1 source or no VodItem)
+        mSourceTabScroll = new HorizontalScrollView(this);
+        mSourceTabScroll.setHorizontalScrollBarEnabled(false);
+        mSourceTabScroll.setVisibility(View.GONE);
+        mSourceTabContainer = new LinearLayout(this);
+        mSourceTabContainer.setOrientation(LinearLayout.HORIZONTAL);
+        mSourceTabContainer.setGravity(Gravity.CENTER_VERTICAL);
+        mSourceTabScroll.addView(mSourceTabContainer);
+        LinearLayout.LayoutParams ssLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ssLp.topMargin = MobileUiKit.dp(this, 10);
+        header.addView(mSourceTabScroll, ssLp);
+
+        mEmptyEpisodeTv = new TextView(this);
+        mEmptyEpisodeTv.setText("暂无可播放剧集");
+        mEmptyEpisodeTv.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
+        mEmptyEpisodeTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        mEmptyEpisodeTv.setGravity(Gravity.CENTER);
+        mEmptyEpisodeTv.setPadding(0, MobileUiKit.dp(this, 20), 0, MobileUiKit.dp(this, 12));
+        mEmptyEpisodeTv.setVisibility(View.GONE);
+        header.addView(mEmptyEpisodeTv);
+
+        return header;
     }
 
     private TextView makeGlassPillButton(String text) {
@@ -981,16 +1179,187 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         }
     }
 
+    // ==================== VOD Detail Loading & Source Tabs ====================
+
+    private void hideVodDetailOnlyFields() {
+        mCompanionVodMetaTv.setVisibility(View.GONE);
+        mCompanionDirectorTv.setVisibility(View.GONE);
+        mCompanionCastTv.setVisibility(View.GONE);
+        mCompanionSynopsisTv.setVisibility(View.GONE);
+        mCompanionSynopsisToggleTv.setVisibility(View.GONE);
+        mSourceTabScroll.setVisibility(View.GONE);
+    }
+
+    private void populateVodInfo() {
+        if (mVodItem == null) return;
+        String name = !TextUtils.isEmpty(mVodItem.vodName) ? mVodItem.vodName : "未知影片";
+        mCompanionTitleTv.setText(name);
+
+        List<String> metaParts = new ArrayList<>();
+        if (!TextUtils.isEmpty(mVodItem.typeName)) metaParts.add(mVodItem.typeName);
+        if (!TextUtils.isEmpty(mVodItem.vodRemarks)) metaParts.add(mVodItem.vodRemarks);
+        if (!TextUtils.isEmpty(mVodItem.vodYear)) metaParts.add(mVodItem.vodYear);
+        if (!TextUtils.isEmpty(mVodItem.vodArea)) metaParts.add(mVodItem.vodArea);
+        mCompanionVodMetaTv.setVisibility(View.VISIBLE);
+        mCompanionVodMetaTv.setText(metaParts.isEmpty() ? "影视详情" : TextUtils.join(" · ", metaParts));
+
+        mCompanionDirectorTv.setVisibility(View.VISIBLE);
+        mCompanionDirectorTv.setText("导演：" + (!TextUtils.isEmpty(mVodItem.vodDirector) ? mVodItem.vodDirector : "未知"));
+
+        mCompanionCastTv.setVisibility(View.VISIBLE);
+        mCompanionCastTv.setText("主演：" + (!TextUtils.isEmpty(mVodItem.vodActor) ? mVodItem.vodActor : "未知"));
+
+        String syn = !TextUtils.isEmpty(mVodItem.vodContent) ? mVodItem.vodContent : "暂无剧情简介";
+        mCompanionSynopsisTv.setVisibility(View.VISIBLE);
+        mCompanionSynopsisTv.setText(syn);
+        mCompanionSynopsisToggleTv.setVisibility(syn.length() > 60 ? View.VISIBLE : View.GONE);
+
+        if (mBackdropImg != null && !TextUtils.isEmpty(mVodItem.vodPic) && !mVodItem.vodPic.equals(mLoadedBackdropUrl)) {
+            mLoadedBackdropUrl = mVodItem.vodPic;
+            TVBoxSourceManager.getInstance(this).loadImage(mVodItem.vodPic, mBackdropImg);
+        }
+    }
+
+    private void loadFullVodDetail() {
+        mBufferingSpinner.setVisibility(View.VISIBLE);
+        mEmptyEpisodeTv.setVisibility(View.GONE);
+        TVBoxSourceManager.getInstance(this).fetchDetailForVodId(
+                mVodItem.vodId,
+                mSite,
+                new TVBoxSourceManager.VodDetailCallback() {
+                    @Override
+                    public void onResult(VodItem detail, Exception error) {
+                        if (isFinishing()) return;
+                        if (detail != null) {
+                            mVodItem = detail;
+                            populateVodInfo();
+                        }
+                        if (mVodItem.playSources != null && !mVodItem.playSources.isEmpty()) {
+                            applySelectedPlaySource(0, true);
+                        } else {
+                            mBufferingSpinner.setVisibility(View.GONE);
+                            refreshEpisodeHeaderAndGrid();
+                            Toast.makeText(MobilePlayerActivity.this, "暂无可播放剧集", Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                }
+        );
+    }
+
+    private void applySelectedPlaySource(int sourceIndex, boolean autoPlay) {
+        if (mVodItem == null || mVodItem.playSources == null || mVodItem.playSources.isEmpty()) {
+            mPlaylist.clear();
+            refreshSourceTabs();
+            refreshEpisodeHeaderAndGrid();
+            return;
+        }
+        mSelectedSourceIndex = Math.max(0, Math.min(sourceIndex, mVodItem.playSources.size() - 1));
+        PlaySource src = mVodItem.playSources.get(mSelectedSourceIndex);
+
+        int preservedIndex = mCurrentIndex;
+        mPlaylist.clear();
+        if (src.episodes != null) {
+            String vodName = !TextUtils.isEmpty(mVodItem.vodName) ? mVodItem.vodName : "";
+            for (int i = 0; i < src.episodes.size(); i++) {
+                PlayEpisode ep = src.episodes.get(i);
+                String epTitle = (TextUtils.isEmpty(vodName) || vodName.equals(ep.title))
+                        ? ep.title
+                        : (vodName + " - " + ep.title);
+                mPlaylist.add(new PlaylistItemMeta(
+                        ep.url,
+                        epTitle,
+                        mVodItem.vodPic,
+                        src.sourceName,
+                        false
+                ));
+            }
+        }
+        mCurrentIndex = mPlaylist.isEmpty() ? 0 : Math.max(0, Math.min(preservedIndex, mPlaylist.size() - 1));
+        refreshSourceTabs();
+        refreshEpisodeHeaderAndGrid();
+
+        if (mOverlayEpisodesBtn != null) {
+            mOverlayEpisodesBtn.setVisibility(
+                    MobileUiKit.isLandscape(this) && mPlaylist.size() > 1 ? View.VISIBLE : View.GONE);
+        }
+
+        if (autoPlay && !mPlaylist.isEmpty()) {
+            playItemAt(mCurrentIndex);
+        } else if (mPlaylist.isEmpty()) {
+            mBufferingSpinner.setVisibility(View.GONE);
+        }
+    }
+
+    private void refreshSourceTabs() {
+        mSourceTabContainer.removeAllViews();
+        if (mVodItem == null || mVodItem.playSources == null || mVodItem.playSources.isEmpty()) {
+            mSourceTabScroll.setVisibility(View.GONE);
+            return;
+        }
+        mSourceTabScroll.setVisibility(View.VISIBLE);
+        List<PlaySource> sources = mVodItem.playSources;
+        for (int i = 0; i < sources.size(); i++) {
+            final int idx = i;
+            PlaySource src = sources.get(i);
+            boolean selected = (i == mSelectedSourceIndex);
+            TextView tab = new TextView(this);
+            tab.setText(src.sourceName + " (" + src.episodes.size() + ")");
+            tab.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            tab.setTextColor(selected ? Color.WHITE : MobileUiKit.COLOR_TEXT_SECONDARY);
+            tab.setTypeface(selected ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            tab.setSingleLine(true);
+            tab.setClickable(true);
+            tab.setPadding(MobileUiKit.dp(this, 13), MobileUiKit.dp(this, 6),
+                    MobileUiKit.dp(this, 13), MobileUiKit.dp(this, 6));
+            tab.setBackground(MobileUiKit.rippleRounded(
+                    selected ? MobileUiKit.COLOR_ACCENT : Color.parseColor("#661C2233"),
+                    MobileUiKit.dp(this, 16),
+                    selected ? MobileUiKit.COLOR_ACCENT_BRIGHT : Color.parseColor("#2EFFFFFF"),
+                    MobileUiKit.dp(this, 1)
+            ));
+            tab.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (idx != mSelectedSourceIndex) {
+                        applySelectedPlaySource(idx, true);
+                    }
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i > 0) lp.leftMargin = MobileUiKit.dp(this, 8);
+            mSourceTabContainer.addView(tab, lp);
+        }
+    }
+
+    private void refreshEpisodeHeaderAndGrid() {
+        if (mEpisodeCountTv != null) {
+            mEpisodeCountTv.setText(mPlaylist.isEmpty() ? "" : ("共 " + mPlaylist.size() + " 集"));
+        }
+        if (mSortToggleBtn != null) {
+            mSortToggleBtn.setVisibility(mPlaylist.size() > 1 ? View.VISIBLE : View.GONE);
+        }
+        if (mEmptyEpisodeTv != null) {
+            mEmptyEpisodeTv.setVisibility(mPlaylist.isEmpty() ? View.VISIBLE : View.GONE);
+        }
+        if (mCompanionAdapter != null) {
+            mCompanionAdapter.notifyDataSetChanged();
+        }
+    }
+
     // ==================== Playback Core ====================
 
     private void playItemAt(int index) {
         if (mPlaylist.isEmpty()) return;
         final int targetIdx = Math.max(0, Math.min(index, mPlaylist.size() - 1));
+        final int requestSeq = ++mPlayRequestSeq;
         mCurrentIndex = targetIdx;
         final PlaylistItemMeta item = mPlaylist.get(targetIdx);
 
-        String title = !TextUtils.isEmpty(item.title) ? item.title : ("第 " + (targetIdx + 1) + " 集");
-        mCompanionTitleTv.setText(title);
+        if (mVodItem == null) {
+            String title = !TextUtils.isEmpty(item.title) ? item.title : ("第 " + (targetIdx + 1) + " 集");
+            mCompanionTitleTv.setText(title);
+        }
         if (mBackdropImg != null && !TextUtils.isEmpty(item.logo) && !item.logo.equals(mLoadedBackdropUrl)) {
             mLoadedBackdropUrl = item.logo;
             TVBoxSourceManager.getInstance(this).loadImage(item.logo, mBackdropImg);
@@ -1008,7 +1377,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         TVBoxSourceManager.getInstance(this).resolvePlayableUrl(item.url, new TVBoxSourceManager.ResolveUrlCallback() {
             @Override
             public void onResolved(String playableUrl) {
-                if (mCurrentIndex != targetIdx || isFinishing()) return;
+                if (mPlayRequestSeq != requestSeq || mCurrentIndex != targetIdx || isFinishing()) return;
                 item.url = playableUrl;
                 mCurrentUrl = playableUrl;
                 prepareFSPlayer(playableUrl);
@@ -1640,11 +2009,25 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
 
     // ==================== Portrait Companion Episode Grid ====================
 
-    private class CompanionEpisodeAdapter extends RecyclerView.Adapter<CompanionEpisodeAdapter.VH> {
+    private class CompanionEpisodeAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
+
+        private static final int VIEW_TYPE_HEADER = 0;
+        private static final int VIEW_TYPE_EPISODE = 1;
+
+        @Override
+        public int getItemViewType(int position) {
+            return position == 0 ? VIEW_TYPE_HEADER : VIEW_TYPE_EPISODE;
+        }
 
         @NonNull
         @Override
-        public VH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+        public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            if (viewType == VIEW_TYPE_HEADER) {
+                if (mCompanionHeaderView.getParent() instanceof ViewGroup) {
+                    ((ViewGroup) mCompanionHeaderView.getParent()).removeView(mCompanionHeaderView);
+                }
+                return new HeaderVH(mCompanionHeaderView);
+            }
             Context ctx = parent.getContext();
             TextView tv = new TextView(ctx);
             tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
@@ -1659,29 +2042,34 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
             int m = MobileUiKit.dp(ctx, 4);
             lp.setMargins(m, m, m, m);
             tv.setLayoutParams(lp);
-            return new VH(tv);
+            return new EpisodeVH(tv);
         }
 
         @Override
-        public void onBindViewHolder(@NonNull VH holder, int position) {
-            final int idx = position;
-            PlaylistItemMeta item = mPlaylist.get(position);
-            boolean active = (position == mCurrentIndex);
+        public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
+            if (position == 0 || !(holder instanceof EpisodeVH)) {
+                return;
+            }
+            int listPos = position - 1;
+            final int idx = mReverseEpisodes ? (mPlaylist.size() - 1 - listPos) : listPos;
+            PlaylistItemMeta item = mPlaylist.get(idx);
+            boolean active = (idx == mCurrentIndex);
             String shortLabel = item.title;
             int dash = shortLabel.lastIndexOf(" - ");
             if (dash >= 0 && dash + 3 < shortLabel.length()) {
                 shortLabel = shortLabel.substring(dash + 3);
             }
-            holder.tv.setText(shortLabel);
-            holder.tv.setTextColor(active ? Color.WHITE : MobileUiKit.COLOR_TEXT_PRIMARY);
-            holder.tv.setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            holder.tv.setBackground(MobileUiKit.rippleRounded(
+            EpisodeVH epHolder = (EpisodeVH) holder;
+            epHolder.tv.setText(shortLabel);
+            epHolder.tv.setTextColor(active ? Color.WHITE : MobileUiKit.COLOR_TEXT_PRIMARY);
+            epHolder.tv.setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            epHolder.tv.setBackground(MobileUiKit.rippleRounded(
                     active ? MobileUiKit.COLOR_ACCENT : Color.parseColor("#731B2130"),
                     MobileUiKit.dp(MobilePlayerActivity.this, 9),
                     active ? MobileUiKit.COLOR_ACCENT_BRIGHT : Color.parseColor("#2EFFFFFF"),
                     MobileUiKit.dp(MobilePlayerActivity.this, 1)
             ));
-            holder.tv.setOnClickListener(new View.OnClickListener() {
+            epHolder.tv.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     playItemAt(idx);
@@ -1691,13 +2079,19 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
 
         @Override
         public int getItemCount() {
-            return mPlaylist.size();
+            return 1 + mPlaylist.size();
         }
 
-        class VH extends RecyclerView.ViewHolder {
+        class HeaderVH extends RecyclerView.ViewHolder {
+            HeaderVH(View itemView) {
+                super(itemView);
+            }
+        }
+
+        class EpisodeVH extends RecyclerView.ViewHolder {
             final TextView tv;
 
-            VH(TextView itemView) {
+            EpisodeVH(TextView itemView) {
                 super(itemView);
                 this.tv = itemView;
             }

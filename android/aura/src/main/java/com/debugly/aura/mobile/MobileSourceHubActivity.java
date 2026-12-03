@@ -1506,7 +1506,7 @@ public class MobileSourceHubActivity extends Activity {
     private void openDetailForVodItem(VodItem vod) {
         Site site = TVBoxSourceManager.getInstance(this).getCurrentSite();
         if (site == null || mLoadingConfig) return;
-        MobileVodDetailActivity.launch(this, vod, site);
+        MobilePlayerActivity.launchWithVod(this, vod, site);
     }
 
     private void setLoading(boolean loading, String status) {
