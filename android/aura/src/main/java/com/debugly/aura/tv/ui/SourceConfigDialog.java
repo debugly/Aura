@@ -82,8 +82,8 @@ public class SourceConfigDialog extends Dialog {
         FrameWrapper rootOverlay = new FrameWrapper(ctx);
         rootOverlay.setBackgroundColor(Color.parseColor("#B8080A0F"));
         rootOverlay.setGravity(Gravity.CENTER);
-        int outerPadH = TvUiKit.dp(ctx, 80);
-        int outerPadV = TvUiKit.dp(ctx, 28);
+        int outerPadH = TvUiKit.dp(ctx, 44);
+        int outerPadV = TvUiKit.dp(ctx, 26);
         rootOverlay.setPadding(outerPadH, outerPadV, outerPadH, outerPadV);
 
         LinearLayout panel = new LinearLayout(ctx);
@@ -94,7 +94,7 @@ public class SourceConfigDialog extends Dialog {
                 Color.parseColor("#2E374A"),
                 TvUiKit.dp(ctx, 1.5f)
         ));
-        int pad = TvUiKit.dp(ctx, 22);
+        int pad = TvUiKit.dp(ctx, 20);
         panel.setPadding(pad, TvUiKit.dp(ctx, 18), pad, TvUiKit.dp(ctx, 14));
 
         // 1. Header Row (No big logo — focused configuration title & close button)
@@ -222,6 +222,8 @@ public class SourceConfigDialog extends Dialog {
         LinearLayout modeRow = new LinearLayout(ctx);
         modeRow.setOrientation(LinearLayout.HORIZONTAL);
         modeRow.setGravity(Gravity.CENTER_VERTICAL);
+        modeRow.setClipChildren(false);
+        modeRow.setClipToPadding(false);
         LinearLayout.LayoutParams modeRowLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         modeRowLp.topMargin = TvUiKit.dp(ctx, 10);
@@ -229,10 +231,14 @@ public class SourceConfigDialog extends Dialog {
         TextView modeLbl = new TextView(ctx);
         modeLbl.setText("导入方式：");
         modeLbl.setTextColor(TvUiKit.COLOR_TEXT_SECONDARY);
-        modeLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        modeLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         modeRow.addView(modeLbl);
 
+        int modePadH = TvUiKit.dp(ctx, 11);
+        int modePadV = TvUiKit.dp(ctx, 6);
         mAppendModeBtn = TvUiKit.makeActionButton(ctx, "✓ 追加（汇集多源）", true);
+        mAppendModeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        mAppendModeBtn.setPadding(modePadH, modePadV, modePadH, modePadV);
         mAppendModeBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -245,6 +251,8 @@ public class SourceConfigDialog extends Dialog {
         modeRow.addView(mAppendModeBtn, appendLp);
 
         mOverwriteModeBtn = TvUiKit.makeActionButton(ctx, "覆盖（替换现有）", false);
+        mOverwriteModeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        mOverwriteModeBtn.setPadding(modePadH, modePadV, modePadH, modePadV);
         mOverwriteModeBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -260,13 +268,17 @@ public class SourceConfigDialog extends Dialog {
         modeRow.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
 
         TextView loadBtn = TvUiKit.makeActionButton(ctx, "加载并应用", true);
+        loadBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         loadBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 submitInputUrl();
             }
         });
-        modeRow.addView(loadBtn);
+        LinearLayout.LayoutParams loadLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        loadLp.leftMargin = TvUiKit.dp(ctx, 8);
+        modeRow.addView(loadBtn, loadLp);
         importCard.addView(modeRow, modeRowLp);
 
         // Top section combining Import Card (Left) + QR Code Remote Config Card (Right)
@@ -397,6 +409,8 @@ public class SourceConfigDialog extends Dialog {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         ScrollView activeScroll = new ScrollView(ctx);
+        activeScroll.setFocusable(false);
+        activeScroll.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         activeScroll.setBackground(TvUiKit.roundedRect(
                 Color.parseColor("#181C25"),
                 TvUiKit.dp(ctx, 10),
@@ -443,6 +457,8 @@ public class SourceConfigDialog extends Dialog {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         ScrollView historyScroll = new ScrollView(ctx);
+        historyScroll.setFocusable(false);
+        historyScroll.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         historyScroll.setBackground(TvUiKit.roundedRect(
                 Color.parseColor("#181C25"),
                 TvUiKit.dp(ctx, 10),
@@ -495,10 +511,12 @@ public class SourceConfigDialog extends Dialog {
         Window win = getWindow();
         if (win != null) {
             win.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
+            win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
         }
 
         setAppendMode(true);
         reloadLists();
+        mUrlEdit.requestFocus();
     }
 
     private void setAppendMode(boolean append) {
