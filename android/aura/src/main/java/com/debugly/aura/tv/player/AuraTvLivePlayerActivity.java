@@ -96,6 +96,7 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
     private TextView mCenterToastBadge;
     private boolean mIsPrepared = false;
     private boolean mIsRecording = false;
+    private Object mBackInvokedCallback;
 
     // Top-Right Digital Channel Number Input Overlay ("001" + target channel preview)
     private LinearLayout mNumberTuneOverlay;
@@ -226,6 +227,7 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
 
         setupGestureDetector();
         setupUI();
+        registerPredictiveBackHandler();
         initChannelsAndStart();
     }
 
@@ -1896,27 +1898,9 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
             return true;
         }
 
-        // 4. BACK Key Handling
-        if (keyCode == KeyEvent.KEYCODE_BACK) {
-            if (mNumberInputBuffer.length() > 0) {
-                mNumberInputBuffer.setLength(0);
-                mHandler.removeCallbacks(mCommitNumberTuneRunnable);
-                mNumberTuneOverlay.setVisibility(View.GONE);
-                return true;
-            }
-            if (isSettingsVisible()) {
-                hideSettingsDrawer();
-                return true;
-            }
-            if (isChannelSelectorVisible()) {
-                hideChannelSelector();
-                return true;
-            }
-            if (mChannelInfoBanner.getVisibility() == View.VISIBLE) {
-                mChannelInfoBanner.setVisibility(View.GONE);
-                return true;
-            }
-            finish();
+        // 4. BACK Key Handling (API 33+ is dispatched once via OnBackInvokedCallback)
+        if (keyCode == KeyEvent.KEYCODE_BACK && mBackInvokedCallback == null) {
+            handleBackAction();
             return true;
         }
 
@@ -2065,8 +2049,77 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         }
     }
 
+    private void handleBackAction() {
+        if (mNumberInputBuffer.length() > 0) {
+            mNumberInputBuffer.setLength(0);
+            mHandler.removeCallbacks(mCommitNumberTuneRunnable);
+            mNumberTuneOverlay.setVisibility(View.GONE);
+            return;
+        }
+        if (isSettingsVisible()) {
+            hideSettingsDrawer();
+            return;
+        }
+        if (isChannelSelectorVisible()) {
+            hideChannelSelector();
+            return;
+        }
+        if (mChannelInfoBanner != null && mChannelInfoBanner.getVisibility() == View.VISIBLE) {
+            mChannelInfoBanner.setVisibility(View.GONE);
+            return;
+        }
+        finish();
+    }
+
+    @Override
+    public void onBackPressed() {
+        handleBackAction();
+    }
+
+    private void registerPredictiveBackHandler() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            mBackInvokedCallback = Api33BackHelper.register(this, new Runnable() {
+                @Override
+                public void run() {
+                    handleBackAction();
+                }
+            });
+        }
+    }
+
+    private void unregisterPredictiveBackHandler() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && mBackInvokedCallback != null) {
+            Api33BackHelper.unregister(this, mBackInvokedCallback);
+            mBackInvokedCallback = null;
+        }
+    }
+
+    private static final class Api33BackHelper {
+        @android.annotation.TargetApi(Build.VERSION_CODES.TIRAMISU)
+        static Object register(Activity activity, final Runnable onBack) {
+            android.window.OnBackInvokedCallback cb = new android.window.OnBackInvokedCallback() {
+                @Override
+                public void onBackInvoked() {
+                    onBack.run();
+                }
+            };
+            activity.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb);
+            return cb;
+        }
+
+        @android.annotation.TargetApi(Build.VERSION_CODES.TIRAMISU)
+        static void unregister(Activity activity, Object callback) {
+            if (callback instanceof android.window.OnBackInvokedCallback) {
+                activity.getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(
+                        (android.window.OnBackInvokedCallback) callback);
+            }
+        }
+    }
+
     @Override
     protected void onDestroy() {
+        unregisterPredictiveBackHandler();
         releasePlayer();
         super.onDestroy();
     }

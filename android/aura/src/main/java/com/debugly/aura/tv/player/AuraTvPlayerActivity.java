@@ -156,6 +156,7 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
     private boolean mIsSeeking = false;
     private boolean mIsRecording = false;
     private boolean mIsPrepared = false;
+    private Object mBackInvokedCallback;
 
     private final MobileUserStore.StoreListener mUserStoreListener = new MobileUserStore.StoreListener() {
         @Override
@@ -259,6 +260,7 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         FSPlayer.native_setLogLevel(mLogLevel);
 
         setupUI();
+        registerPredictiveBackHandler();
         initPlaylistFromIntentOrMemory();
     }
 
@@ -2789,16 +2791,8 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
             return true;
         }
 
-        if (keyCode == KeyEvent.KEYCODE_BACK) {
-            if (sidebarVisible) {
-                closeSidebar();
-                return true;
-            }
-            if (osdVisible) {
-                setOsdVisible(false);
-                return true;
-            }
-            finish();
+        if (keyCode == KeyEvent.KEYCODE_BACK && mBackInvokedCallback == null) {
+            handleBackAction();
             return true;
         }
 
@@ -2945,8 +2939,67 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         }
     }
 
+    private void handleBackAction() {
+        if (mSidebarContainer != null && mSidebarContainer.getVisibility() == View.VISIBLE) {
+            closeSidebar();
+            return;
+        }
+        if (mBottomBar != null && mBottomBar.getVisibility() == View.VISIBLE) {
+            setOsdVisible(false);
+            return;
+        }
+        finish();
+    }
+
+    @Override
+    public void onBackPressed() {
+        handleBackAction();
+    }
+
+    private void registerPredictiveBackHandler() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            mBackInvokedCallback = Api33BackHelper.register(this, new Runnable() {
+                @Override
+                public void run() {
+                    handleBackAction();
+                }
+            });
+        }
+    }
+
+    private void unregisterPredictiveBackHandler() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && mBackInvokedCallback != null) {
+            Api33BackHelper.unregister(this, mBackInvokedCallback);
+            mBackInvokedCallback = null;
+        }
+    }
+
+    private static final class Api33BackHelper {
+        @android.annotation.TargetApi(Build.VERSION_CODES.TIRAMISU)
+        static Object register(Activity activity, final Runnable onBack) {
+            android.window.OnBackInvokedCallback cb = new android.window.OnBackInvokedCallback() {
+                @Override
+                public void onBackInvoked() {
+                    onBack.run();
+                }
+            };
+            activity.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb);
+            return cb;
+        }
+
+        @android.annotation.TargetApi(Build.VERSION_CODES.TIRAMISU)
+        static void unregister(Activity activity, Object callback) {
+            if (callback instanceof android.window.OnBackInvokedCallback) {
+                activity.getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(
+                        (android.window.OnBackInvokedCallback) callback);
+            }
+        }
+    }
+
     @Override
     protected void onDestroy() {
+        unregisterPredictiveBackHandler();
         releasePlayer();
         super.onDestroy();
     }
