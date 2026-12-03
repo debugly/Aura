@@ -9,8 +9,10 @@ import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -20,6 +22,7 @@ import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.Rational;
 import android.util.TypedValue;
+import android.view.DisplayCutout;
 import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -28,8 +31,10 @@ import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -113,11 +118,17 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
     private MobileUiKit.PlayerIconView mFullscreenToggleBtn;
 
     // Portrait Companion Panel (hidden in landscape)
+    private FrameLayout mOuterFrame;
+    private ImageView mBackdropImg;
+    private View mBackdropScrim;
     private LinearLayout mCompanionPanel;
     private TextView mCompanionTitleTv;
     private TextView mCompanionMetaTv;
     private RecyclerView mCompanionEpisodeGrid;
     private CompanionEpisodeAdapter mCompanionAdapter;
+    private String mLoadedBackdropUrl = "";
+    private int mInsetTop = 0;
+    private int mInsetBottom = 0;
 
     // Playlist
     private final List<PlaylistItemMeta> mPlaylist = new ArrayList<>();
@@ -211,6 +222,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         }
 
         setupGestureDetector();
+        mInsetTop = MobileUiKit.getStatusBarHeight(this);
         setupUI();
         applyOrientationLayout();
         playItemAt(mCurrentIndex);
@@ -266,6 +278,8 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
             mGestureBadge.setVisibility(View.GONE);
             mLongPressBadge.setVisibility(View.GONE);
             mCompanionPanel.setVisibility(View.GONE);
+            if (mBackdropImg != null) mBackdropImg.setVisibility(View.GONE);
+            if (mBackdropScrim != null) mBackdropScrim.setVisibility(View.GONE);
             LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) mVideoContainer.getLayoutParams();
             lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
             lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
@@ -293,9 +307,41 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
     // ==================== UI Construction ====================
 
     private void setupUI() {
+        mOuterFrame = new FrameLayout(this);
+        mOuterFrame.setBackgroundColor(MobileUiKit.COLOR_BG_CANVAS);
+
+        // Full-screen Gaussian-blurred poster backdrop (matches MobileVodDetailActivity)
+        mBackdropImg = new ImageView(this) {
+            @Override
+            public void setImageBitmap(Bitmap bm) {
+                if (bm == null) {
+                    super.setImageBitmap(null);
+                    return;
+                }
+                Bitmap blurred = MobileUiKit.createBlurredBitmap(bm, 108, 9);
+                super.setImageBitmap(blurred != null ? blurred : bm);
+            }
+        };
+        mBackdropImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        mOuterFrame.addView(mBackdropImg, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        mBackdropScrim = new View(this);
+        GradientDrawable scrimBg = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{
+                        Color.parseColor("#780B0D12"),
+                        Color.parseColor("#9C0B0D12"),
+                        Color.parseColor("#CC0B0D12")
+                }
+        );
+        mBackdropScrim.setBackground(scrimBg);
+        mOuterFrame.addView(mBackdropScrim, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(MobileUiKit.COLOR_BG_CANVAS);
+        root.setBackgroundColor(Color.TRANSPARENT);
 
         // 1. Video Viewport Container
         mVideoContainer = new FrameLayout(this);
@@ -531,12 +577,12 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         root.addView(mVideoContainer, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, MobileUiKit.dp(this, 220)));
 
-        // 2. Portrait Companion Panel (Title + Quick Chips + Episode Grid)
+        // 2. Portrait Companion Panel (Title + Quick Chips + Episode Grid over blurred backdrop)
         mCompanionPanel = new LinearLayout(this);
         mCompanionPanel.setOrientation(LinearLayout.VERTICAL);
-        mCompanionPanel.setBackgroundColor(MobileUiKit.COLOR_BG_CANVAS);
+        mCompanionPanel.setBackgroundColor(Color.TRANSPARENT);
         int cPad = MobileUiKit.dp(this, 14);
-        mCompanionPanel.setPadding(cPad, MobileUiKit.dp(this, 14), cPad, MobileUiKit.dp(this, 14));
+        mCompanionPanel.setPadding(cPad, MobileUiKit.dp(this, 14), cPad, 0);
 
         mCompanionTitleTv = new TextView(this);
         mCompanionTitleTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
@@ -561,7 +607,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         qcrLp.topMargin = MobileUiKit.dp(this, 12);
 
-        TextView qSpeed = MobileUiKit.makePillButton(this, "倍速", false);
+        TextView qSpeed = makeGlassPillButton("倍速");
         qSpeed.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -570,7 +616,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         });
         quickChipsRow.addView(qSpeed, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView qTrack = MobileUiKit.makePillButton(this, "音轨/字幕", false);
+        TextView qTrack = makeGlassPillButton("音轨/字幕");
         qTrack.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -581,7 +627,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         qtLp.leftMargin = MobileUiKit.dp(this, 8);
         quickChipsRow.addView(qTrack, qtLp);
 
-        TextView qSet = MobileUiKit.makePillButton(this, "画面/解码", false);
+        TextView qSet = makeGlassPillButton("画面/解码");
         qSet.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -596,7 +642,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
 
         // Divider
         View compDiv = new View(this);
-        compDiv.setBackgroundColor(MobileUiKit.COLOR_DIVIDER);
+        compDiv.setBackgroundColor(Color.parseColor("#24FFFFFF"));
         LinearLayout.LayoutParams cdLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, MobileUiKit.dp(this, 1));
         cdLp.topMargin = MobileUiKit.dp(this, 14);
@@ -611,6 +657,8 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         mCompanionPanel.addView(epSectionTitle);
 
         mCompanionEpisodeGrid = new RecyclerView(this);
+        mCompanionEpisodeGrid.setClipToPadding(false);
+        mCompanionEpisodeGrid.setPadding(0, 0, 0, mInsetBottom + MobileUiKit.dp(this, 16));
         mCompanionEpisodeGrid.setLayoutManager(new GridLayoutManager(this, 3));
         mCompanionAdapter = new CompanionEpisodeAdapter();
         mCompanionEpisodeGrid.setAdapter(mCompanionAdapter);
@@ -622,7 +670,56 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         root.addView(mCompanionPanel, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        setContentView(root);
+        mOuterFrame.addView(root, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            mOuterFrame.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                @Override
+                public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                    int top = insets.getSystemWindowInsetTop();
+                    int bottom = insets.getSystemWindowInsetBottom();
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        DisplayCutout cutout = insets.getDisplayCutout();
+                        if (cutout != null) {
+                            top = Math.max(top, cutout.getSafeInsetTop());
+                            bottom = Math.max(bottom, cutout.getSafeInsetBottom());
+                        }
+                    }
+                    if (top != mInsetTop || bottom != mInsetBottom) {
+                        mInsetTop = top;
+                        mInsetBottom = bottom;
+                        if (mCompanionEpisodeGrid != null) {
+                            mCompanionEpisodeGrid.setPadding(0, 0, 0,
+                                    mInsetBottom + MobileUiKit.dp(MobilePlayerActivity.this, 16));
+                        }
+                        if (!mIsInPip && !MobileUiKit.isLandscape(MobilePlayerActivity.this)) {
+                            LinearLayout.LayoutParams vcLp =
+                                    (LinearLayout.LayoutParams) mVideoContainer.getLayoutParams();
+                            vcLp.topMargin = mInsetTop;
+                            mVideoContainer.setLayoutParams(vcLp);
+                        }
+                    }
+                    return insets;
+                }
+            });
+        }
+
+        setContentView(mOuterFrame);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT_WATCH) {
+            mOuterFrame.requestApplyInsets();
+        }
+    }
+
+    private TextView makeGlassPillButton(String text) {
+        TextView tv = MobileUiKit.makePillButton(this, text, false);
+        tv.setBackground(MobileUiKit.rippleRounded(
+                Color.parseColor("#661B2130"),
+                MobileUiKit.dp(this, 20),
+                Color.parseColor("#2EFFFFFF"),
+                MobileUiKit.dp(this, 1)
+        ));
+        return tv;
     }
 
     private TextView makeOverlayBtn(String text, float sp) {
@@ -659,7 +756,11 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
     private void applyOrientationLayout() {
         if (mIsInPip) return;
         boolean land = MobileUiKit.isLandscape(this);
-        MobileUiKit.setupEdgeToEdgeBars(this, land);
+        if (land) {
+            MobileUiKit.setupEdgeToEdgeBars(this, true);
+        } else {
+            MobileUiKit.setupTranslucentBackdropBars(this);
+        }
 
         LinearLayout.LayoutParams vcLp = (LinearLayout.LayoutParams) mVideoContainer.getLayoutParams();
         if (land) {
@@ -668,6 +769,8 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
             vcLp.weight = 1f;
             vcLp.topMargin = 0;
             mCompanionPanel.setVisibility(View.GONE);
+            if (mBackdropImg != null) mBackdropImg.setVisibility(View.GONE);
+            if (mBackdropScrim != null) mBackdropScrim.setVisibility(View.GONE);
             mLockBtn.setVisibility(View.VISIBLE);
             mOverlayEpisodesBtn.setVisibility(mPlaylist.size() > 1 ? View.VISIBLE : View.GONE);
             mFullscreenToggleBtn.setIconType(MobileUiKit.PlayerIconView.ICON_FULLSCREEN_EXIT);
@@ -677,8 +780,10 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
             vcLp.width = ViewGroup.LayoutParams.MATCH_PARENT;
             vcLp.height = (int) (w * 9f / 16f);
             vcLp.weight = 0f;
-            vcLp.topMargin = MobileUiKit.getStatusBarHeight(this);
+            vcLp.topMargin = mInsetTop;
             mCompanionPanel.setVisibility(View.VISIBLE);
+            if (mBackdropImg != null) mBackdropImg.setVisibility(View.VISIBLE);
+            if (mBackdropScrim != null) mBackdropScrim.setVisibility(View.VISIBLE);
             mLockBtn.setVisibility(View.GONE);
             if (mIsLocked) {
                 setScreenLocked(false, false);
@@ -692,6 +797,9 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
             mFullscreenToggleBtn.setContentDescription("全屏播放");
         }
         mVideoContainer.setLayoutParams(vcLp);
+        if (mOuterFrame != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT_WATCH) {
+            mOuterFrame.requestApplyInsets();
+        }
     }
 
     private void updateLockButtonVisual() {
@@ -883,6 +991,10 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
 
         String title = !TextUtils.isEmpty(item.title) ? item.title : ("第 " + (targetIdx + 1) + " 集");
         mCompanionTitleTv.setText(title);
+        if (mBackdropImg != null && !TextUtils.isEmpty(item.logo) && !item.logo.equals(mLoadedBackdropUrl)) {
+            mLoadedBackdropUrl = item.logo;
+            TVBoxSourceManager.getInstance(this).loadImage(item.logo, mBackdropImg);
+        }
         String lineInfo = !TextUtils.isEmpty(item.group) ? ("线路：" + item.group) : "点播";
         mCompanionMetaTv.setText(lineInfo + " · 渲染：" + rendererDisplayName(mRendererBackend)
                 + " · " + (mUseMediaCodec ? "硬解" : "软解"));
@@ -1564,9 +1676,9 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
             holder.tv.setTextColor(active ? Color.WHITE : MobileUiKit.COLOR_TEXT_PRIMARY);
             holder.tv.setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
             holder.tv.setBackground(MobileUiKit.rippleRounded(
-                    active ? MobileUiKit.COLOR_ACCENT : MobileUiKit.COLOR_BG_ELEVATED,
+                    active ? MobileUiKit.COLOR_ACCENT : Color.parseColor("#731B2130"),
                     MobileUiKit.dp(MobilePlayerActivity.this, 9),
-                    active ? MobileUiKit.COLOR_ACCENT_BRIGHT : MobileUiKit.COLOR_BORDER_SUBTLE,
+                    active ? MobileUiKit.COLOR_ACCENT_BRIGHT : Color.parseColor("#2EFFFFFF"),
                     MobileUiKit.dp(MobilePlayerActivity.this, 1)
             ));
             holder.tv.setOnClickListener(new View.OnClickListener() {
