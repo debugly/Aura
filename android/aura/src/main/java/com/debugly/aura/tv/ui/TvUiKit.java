@@ -76,13 +76,19 @@ public final class TvUiKit {
 
         view.setFocusable(true);
         view.setClickable(true);
-        boolean focused = view.hasFocus();
+        boolean focusedNow = view.hasFocus();
         view.setBackground(roundedRect(
-                focused ? focusedBg : normalBg,
+                focusedNow ? focusedBg : normalBg,
                 radiusPx,
-                focused ? focusedStroke : normalStroke,
-                focused ? strokeFocusPx : strokeNormalPx
+                focusedNow ? focusedStroke : normalStroke,
+                focusedNow ? strokeFocusPx : strokeNormalPx
         ));
+        float initScale = focusedNow ? focusScale : 1.0f;
+        view.setScaleX(initScale);
+        view.setScaleY(initScale);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            view.setTranslationZ(focusedNow ? dp(ctx, 6) : 0f);
+        }
 
         view.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             @Override

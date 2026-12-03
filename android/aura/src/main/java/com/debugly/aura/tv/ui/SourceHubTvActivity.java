@@ -834,6 +834,15 @@ public class SourceHubTvActivity extends Activity {
                                 showEmptyState("未找到相关内容", "可以尝试切换顶部站点或更换关键词", false);
                             } else {
                                 mEmptyStateView.setVisibility(View.GONE);
+                                mPosterGrid.post(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        View first = mPosterGrid.getChildAt(0);
+                                        if (first != null) {
+                                            first.requestFocus();
+                                        }
+                                    }
+                                });
                             }
                         }
                     }
@@ -929,13 +938,16 @@ public class SourceHubTvActivity extends Activity {
     }
 
     private void updateCategoryHighlight() {
+        boolean isSearching = !TextUtils.isEmpty(mActiveSearchKeyword);
         for (int i = 0; i < mCategoryButtons.size(); i++) {
             TextView btn = mCategoryButtons.get(i);
             boolean isSelected = false;
-            if (i == 0 && TextUtils.isEmpty(mSelectedCategoryId) && TextUtils.isEmpty(mActiveSearchKeyword)) {
-                isSelected = true;
-            } else if (i > 0 && (i - 1) < mCategories.size()) {
-                isSelected = mCategories.get(i - 1).typeId.equals(mSelectedCategoryId);
+            if (!isSearching) {
+                if (i == 0 && TextUtils.isEmpty(mSelectedCategoryId)) {
+                    isSelected = true;
+                } else if (i > 0 && (i - 1) < mCategories.size()) {
+                    isSelected = mCategories.get(i - 1).typeId.equals(mSelectedCategoryId);
+                }
             }
             btn.setTextColor(isSelected ? Color.WHITE : TvUiKit.COLOR_TEXT_SECONDARY);
             btn.setTypeface(isSelected ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
@@ -953,8 +965,21 @@ public class SourceHubTvActivity extends Activity {
 
     // ==================== Actions & Dialogs ====================
 
+    private void hideSoftKeyboard(View view) {
+        if (view == null) return;
+        try {
+            android.view.inputmethod.InputMethodManager imm =
+                    (android.view.inputmethod.InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.hideSoftInputFromWindow(view.getWindowToken(), 0);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
     private void submitSearch() {
         if (mLoadingConfig || mLoadingHome) return;
+        hideSoftKeyboard(mSearchEdit);
         String kw = mSearchEdit.getText() != null ? mSearchEdit.getText().toString().trim() : "";
         mActiveSearchKeyword = !kw.isEmpty() ? kw : null;
         mCurrentPage = 1;
