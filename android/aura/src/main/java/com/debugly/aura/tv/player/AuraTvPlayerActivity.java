@@ -2879,28 +2879,42 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
     }
 
     private void releasePlayer() {
+        final FSPlayer old = mPlayer;
+        final boolean wasRecording = mIsRecording;
+        final int recordMethod = mRecordMethod;
+        mPlayer = null;
         mIsPrepared = false;
-        if (mPlayer != null) {
+        mIsRecording = false;
+        if (old != null) {
             try {
-                mPlayer.setShouldShowHudView(false);
-                mPlayer.attachHudView(null);
-                mPlayer.setDisplay(null);
+                old.setOnPreparedListener(null);
+                old.setOnVideoSizeChangedListener(null);
+                old.setOnInfoListener(null);
+                old.setOnCompletionListener(null);
+                old.setOnErrorListener(null);
+                old.setOnTimedTextListener(null);
+                old.setShouldShowHudView(false);
+                old.attachHudView(null);
+                old.setDisplay(null);
             } catch (Exception ignored) {
             }
-            try {
-                if (mIsRecording) {
-                    if (mRecordMethod == 0) mPlayer.stopFastRecord();
-                    else mPlayer.stopExactRecord();
-                    mIsRecording = false;
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (wasRecording) {
+                            if (recordMethod == 0) old.stopFastRecord();
+                            else old.stopExactRecord();
+                        }
+                        old.stop();
+                    } catch (Exception ignored) {
+                    }
+                    try {
+                        old.release();
+                    } catch (Exception ignored) {
+                    }
                 }
-                mPlayer.stop();
-            } catch (Exception ignored) {
-            }
-            try {
-                mPlayer.release();
-            } catch (Exception ignored) {
-            }
-            mPlayer = null;
+            }, "aura-tv-vod-release").start();
         }
     }
 
