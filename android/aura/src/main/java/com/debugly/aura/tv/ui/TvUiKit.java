@@ -134,9 +134,9 @@ public final class TvUiKit {
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
         tv.setTextColor(tintColor);
         tv.setGravity(Gravity.CENTER);
-        tv.setSingleLine(true);
-        int padH = dp(ctx, 7);
-        int padV = dp(ctx, 2);
+        tv.setMaxLines(1);
+        int padH = dp(ctx, 9);
+        int padV = dp(ctx, 2.5f);
         tv.setPadding(padH, padV, padH, padV);
         int bg = Color.argb(38, Color.red(tintColor), Color.green(tintColor), Color.blue(tintColor));
         int border = Color.argb(95, Color.red(tintColor), Color.green(tintColor), Color.blue(tintColor));

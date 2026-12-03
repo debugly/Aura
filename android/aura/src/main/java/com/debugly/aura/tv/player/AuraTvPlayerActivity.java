@@ -546,6 +546,8 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         // 7. Full-Width Bottom Transport Bar (spans across the entire bottom, including sidebar!)
         mBottomBar = new LinearLayout(this);
         mBottomBar.setOrientation(LinearLayout.VERTICAL);
+        mBottomBar.setClipChildren(false);
+        mBottomBar.setClipToPadding(false);
         mBottomBar.setBackground(TvUiKit.verticalGradient(
                 Color.parseColor("#000D1017"),
                 Color.parseColor("#F20D1017"),
@@ -618,11 +620,14 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         LinearLayout ctrlRow = new LinearLayout(this);
         ctrlRow.setOrientation(LinearLayout.HORIZONTAL);
         ctrlRow.setGravity(Gravity.CENTER_VERTICAL);
+        ctrlRow.setClipChildren(false);
+        ctrlRow.setClipToPadding(false);
         LinearLayout.LayoutParams ctrlRowLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         ctrlRowLp.topMargin = TvUiKit.dp(this, 6);
 
-        TextView prevBtn = TvUiKit.makeActionButton(this, "|◀ 上一集", false);
+        int ctrlGap = TvUiKit.dp(this, 6);
+        TextView prevBtn = makeTransportButton("|◀ 上一集", false);
         prevBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -631,10 +636,10 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         });
         ctrlRow.addView(prevBtn);
 
-        TextView rwBtn = TvUiKit.makeActionButton(this, "⏪ -10s", false);
+        TextView rwBtn = makeTransportButton("⏪ -10s", false);
         LinearLayout.LayoutParams gapLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        gapLp.leftMargin = TvUiKit.dp(this, 8);
+        gapLp.leftMargin = ctrlGap;
         rwBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -643,10 +648,10 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         });
         ctrlRow.addView(rwBtn, gapLp);
 
-        mPlayPauseBtn = TvUiKit.makeActionButton(this, "⏸ 暂停", true);
+        mPlayPauseBtn = makeTransportButton("⏸ 暂停", true);
         LinearLayout.LayoutParams ppLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ppLp.leftMargin = TvUiKit.dp(this, 8);
+        ppLp.leftMargin = ctrlGap;
         mPlayPauseBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -655,10 +660,10 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         });
         ctrlRow.addView(mPlayPauseBtn, ppLp);
 
-        TextView ffBtn = TvUiKit.makeActionButton(this, "+10s ⏩", false);
+        TextView ffBtn = makeTransportButton("+10s ⏩", false);
         LinearLayout.LayoutParams ffLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ffLp.leftMargin = TvUiKit.dp(this, 8);
+        ffLp.leftMargin = ctrlGap;
         ffBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -667,10 +672,10 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         });
         ctrlRow.addView(ffBtn, ffLp);
 
-        TextView nextBtn = TvUiKit.makeActionButton(this, "下一集 ▶|", false);
+        TextView nextBtn = makeTransportButton("下一集 ▶|", false);
         LinearLayout.LayoutParams nextLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        nextLp.leftMargin = TvUiKit.dp(this, 8);
+        nextLp.leftMargin = ctrlGap;
         nextBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -679,10 +684,10 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         });
         ctrlRow.addView(nextBtn, nextLp);
 
-        TextView retryBtn = TvUiKit.makeActionButton(this, "↻ 重播", false);
+        TextView retryBtn = makeTransportButton("↻ 重播", false);
         LinearLayout.LayoutParams retryLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        retryLp.leftMargin = TvUiKit.dp(this, 8);
+        retryLp.leftMargin = ctrlGap;
         retryBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -691,10 +696,10 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         });
         ctrlRow.addView(retryBtn, retryLp);
 
-        TextView stopBtn = TvUiKit.makeActionButton(this, "⏹ 停止", false);
+        TextView stopBtn = makeTransportButton("⏹ 停止", false);
         LinearLayout.LayoutParams stopLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        stopLp.leftMargin = TvUiKit.dp(this, 8);
+        stopLp.leftMargin = ctrlGap;
         stopBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -705,19 +710,22 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
 
         ctrlRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
 
-        mSpeedQuickBtn = TvUiKit.makeActionButton(this, "倍速 1.0x", false);
+        mSpeedQuickBtn = makeTransportButton("倍速 1.0x", false);
+        LinearLayout.LayoutParams speedLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        speedLp.leftMargin = ctrlGap;
         mSpeedQuickBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 cyclePlaybackSpeed();
             }
         });
-        ctrlRow.addView(mSpeedQuickBtn);
+        ctrlRow.addView(mSpeedQuickBtn, speedLp);
 
-        mScaleQuickBtn = TvUiKit.makeActionButton(this, getScalingModeLabel(mScalingMode), false);
+        mScaleQuickBtn = makeTransportButton(getScalingModeLabel(mScalingMode), false);
         LinearLayout.LayoutParams scaleLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        scaleLp.leftMargin = TvUiKit.dp(this, 8);
+        scaleLp.leftMargin = ctrlGap;
         mScaleQuickBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -726,10 +734,10 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         });
         ctrlRow.addView(mScaleQuickBtn, scaleLp);
 
-        mPlaylistToggleBtn = TvUiKit.makeActionButton(this, "选集 / 列表", false);
+        mPlaylistToggleBtn = makeTransportButton("选集 / 列表", false);
         LinearLayout.LayoutParams plLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        plLp.leftMargin = TvUiKit.dp(this, 8);
+        plLp.leftMargin = ctrlGap;
         mPlaylistToggleBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -738,10 +746,10 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         });
         ctrlRow.addView(mPlaylistToggleBtn, plLp);
 
-        mSettingsToggleBtn = TvUiKit.makeActionButton(this, "设置", false);
+        mSettingsToggleBtn = makeTransportButton("设置", false);
         LinearLayout.LayoutParams setLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        setLp.leftMargin = TvUiKit.dp(this, 8);
+        setLp.leftMargin = ctrlGap;
         mSettingsToggleBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -767,6 +775,15 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         });
 
         setContentView(root);
+    }
+
+    private TextView makeTransportButton(String text, boolean isPrimary) {
+        TextView btn = TvUiKit.makeActionButton(this, text, isPrimary);
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        int padH = TvUiKit.dp(this, 10);
+        int padV = TvUiKit.dp(this, 6);
+        btn.setPadding(padH, padV, padH, padV);
+        return btn;
     }
 
     // ==================== Docked Playlist Sidebar (1:1 port of MRPlaylistViewController) ====================
