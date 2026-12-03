@@ -102,9 +102,6 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
     // Overlay Controls
     private FrameLayout mControlsOverlay;
     private LinearLayout mTopControlBar;
-    private TextView mOverlayTitleTv;
-    private TextView mOverlaySpeedBtn;
-    private TextView mOverlaySettingsBtn;
     private TextView mOverlayPipBtn;
     private MobileUiKit.PlayerIconView mLockBtn;
     private LinearLayout mBottomControlBar;
@@ -391,15 +388,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         mTopControlBar.addView(backBtn, new LinearLayout.LayoutParams(
                 MobileUiKit.dp(this, 36), MobileUiKit.dp(this, 36)));
 
-        mOverlayTitleTv = new TextView(this);
-        mOverlayTitleTv.setTextColor(Color.WHITE);
-        mOverlayTitleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-        mOverlayTitleTv.setTypeface(Typeface.DEFAULT_BOLD);
-        mOverlayTitleTv.setSingleLine(true);
-        mOverlayTitleTv.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams otLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        otLp.leftMargin = MobileUiKit.dp(this, 4);
-        mTopControlBar.addView(mOverlayTitleTv, otLp);
+        mTopControlBar.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
 
         mOverlayEpisodesBtn = makeOverlayChip("选集");
         mOverlayEpisodesBtn.setVisibility(View.GONE);
@@ -423,30 +412,6 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
             }
         });
         mTopControlBar.addView(mOverlayPipBtn);
-
-        mOverlaySpeedBtn = makeOverlayChip("1.0×");
-        mOverlaySpeedBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showSpeedSheet();
-            }
-        });
-        LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        spLp.leftMargin = MobileUiKit.dp(this, 6);
-        mTopControlBar.addView(mOverlaySpeedBtn, spLp);
-
-        mOverlaySettingsBtn = makeOverlayChip("设置");
-        mOverlaySettingsBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showSettingsSheet();
-            }
-        });
-        LinearLayout.LayoutParams setLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        setLp.leftMargin = MobileUiKit.dp(this, 6);
-        mTopControlBar.addView(mOverlaySettingsBtn, setLp);
 
         mControlsOverlay.addView(mTopControlBar, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
@@ -917,7 +882,6 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         final PlaylistItemMeta item = mPlaylist.get(targetIdx);
 
         String title = !TextUtils.isEmpty(item.title) ? item.title : ("第 " + (targetIdx + 1) + " 集");
-        mOverlayTitleTv.setText(title);
         mCompanionTitleTv.setText(title);
         String lineInfo = !TextUtils.isEmpty(item.group) ? ("线路：" + item.group) : "点播";
         mCompanionMetaTv.setText(lineInfo + " · 渲染：" + rendererDisplayName(mRendererBackend)
@@ -1183,7 +1147,6 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                 @Override
                 public void onClick(View v) {
                     mPlaybackSpeed = spd;
-                    mOverlaySpeedBtn.setText(spd + "×");
                     if (mPlayer != null) mPlayer.setSpeed(spd);
                     if (dlgRef[0] != null) dlgRef[0].dismiss();
                 }
