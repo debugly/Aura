@@ -587,6 +587,9 @@ public final class MobileUiKit {
         public static final int ICON_FULLSCREEN_EXIT = 4;
         public static final int ICON_LOCKED = 5;
         public static final int ICON_UNLOCKED = 6;
+        public static final int ICON_SEARCH = 7;
+        public static final int ICON_LIVE = 8;
+        public static final int ICON_SOURCES = 9;
 
         private int mIconType;
         private final float mIconSizePx;
@@ -720,6 +723,46 @@ public final class MobileUiKit {
 
                     mPath.moveTo(ox + 12.0f * scale, oy + 14.2f * scale);
                     mPath.lineTo(ox + 12.0f * scale, oy + 16.0f * scale);
+                    break;
+
+                case ICON_SEARCH:
+                    mPath.addCircle(ox + 10.8f * scale, oy + 10.8f * scale, 6.2f * scale, Path.Direction.CW);
+                    mPath.moveTo(ox + 15.4f * scale, oy + 15.4f * scale);
+                    mPath.lineTo(ox + 19.6f * scale, oy + 19.6f * scale);
+                    break;
+
+                case ICON_LIVE: {
+                    float cx = ox + 12.0f * scale;
+                    float cy = oy + 12.0f * scale;
+                    mPath.addCircle(cx, cy, 1.0f * scale, Path.Direction.CW);
+
+                    float r1 = 4.4f * scale;
+                    mTmpRect.set(cx - r1, cy - r1, cx + r1, cy + r1);
+                    mPath.addArc(mTmpRect, 140f, 80f);
+                    mPath.addArc(mTmpRect, -40f, 80f);
+
+                    float r2 = 7.9f * scale;
+                    mTmpRect.set(cx - r2, cy - r2, cx + r2, cy + r2);
+                    mPath.addArc(mTmpRect, 134f, 92f);
+                    mPath.addArc(mTmpRect, -46f, 92f);
+                    break;
+                }
+
+                case ICON_SOURCES:
+                    // Three stacked source layers
+                    mPath.moveTo(ox + 12.0f * scale, oy + 4.0f * scale);
+                    mPath.lineTo(ox + 19.6f * scale, oy + 8.2f * scale);
+                    mPath.lineTo(ox + 12.0f * scale, oy + 12.4f * scale);
+                    mPath.lineTo(ox + 4.4f * scale, oy + 8.2f * scale);
+                    mPath.close();
+
+                    mPath.moveTo(ox + 4.4f * scale, oy + 12.1f * scale);
+                    mPath.lineTo(ox + 12.0f * scale, oy + 16.3f * scale);
+                    mPath.lineTo(ox + 19.6f * scale, oy + 12.1f * scale);
+
+                    mPath.moveTo(ox + 4.4f * scale, oy + 16.0f * scale);
+                    mPath.lineTo(ox + 12.0f * scale, oy + 20.2f * scale);
+                    mPath.lineTo(ox + 19.6f * scale, oy + 16.0f * scale);
                     break;
 
                 default:

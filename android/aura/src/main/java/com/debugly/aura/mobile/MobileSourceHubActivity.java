@@ -61,9 +61,9 @@ public class MobileSourceHubActivity extends Activity {
     private LinearLayout mTopBarRow;
     private TextView mRepoChip;
     private TextView mSiteChip;
-    private TextView mSearchToggleBtn;
-    private TextView mLiveBtn;
-    private TextView mConfigBtn;
+    private MobileUiKit.PlayerIconView mSearchToggleBtn;
+    private MobileUiKit.PlayerIconView mLiveBtn;
+    private MobileUiKit.PlayerIconView mConfigBtn;
 
     private LinearLayout mSearchBarRow;
     private EditText mSearchInput;
@@ -239,33 +239,41 @@ public class MobileSourceHubActivity extends Activity {
         siteLp.rightMargin = MobileUiKit.dp(this, 8);
         mTopBarRow.addView(mSiteChip, siteLp);
 
+        int actionBtnSize = MobileUiKit.dp(this, 36);
+        int actionBtnRadius = MobileUiKit.dp(this, 18);
+
         // Search toggle icon button
-        mSearchToggleBtn = MobileUiKit.makeIconChip(
-                this,
-                "搜索",
-                MobileUiKit.COLOR_TEXT_PRIMARY,
+        mSearchToggleBtn = new MobileUiKit.PlayerIconView(
+                this, MobileUiKit.PlayerIconView.ICON_SEARCH, 19f);
+        mSearchToggleBtn.setIconColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+        mSearchToggleBtn.setContentDescription("搜索");
+        mSearchToggleBtn.setBackground(MobileUiKit.rippleRounded(
                 MobileUiKit.COLOR_BG_ELEVATED,
-                MobileUiKit.COLOR_BORDER_SUBTLE
-        );
+                actionBtnRadius,
+                MobileUiKit.COLOR_BORDER_SUBTLE,
+                MobileUiKit.dp(this, 1)
+        ));
         mSearchToggleBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 openSearchBar();
             }
         });
-        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(actionBtnSize, actionBtnSize);
         stLp.rightMargin = MobileUiKit.dp(this, 8);
         mTopBarRow.addView(mSearchToggleBtn, stLp);
 
-        // Live button
-        mLiveBtn = MobileUiKit.makeIconChip(
-                this,
-                "● 直播",
-                MobileUiKit.COLOR_LIVE_CYAN,
+        // Live icon button
+        mLiveBtn = new MobileUiKit.PlayerIconView(
+                this, MobileUiKit.PlayerIconView.ICON_LIVE, 19f);
+        mLiveBtn.setIconColor(MobileUiKit.COLOR_LIVE_CYAN);
+        mLiveBtn.setContentDescription("直播");
+        mLiveBtn.setBackground(MobileUiKit.rippleRounded(
                 Color.parseColor("#1822D3EE"),
-                Color.parseColor("#5522D3EE")
-        );
+                actionBtnRadius,
+                Color.parseColor("#5522D3EE"),
+                MobileUiKit.dp(this, 1)
+        ));
         mLiveBtn.setVisibility(View.GONE);
         mLiveBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -273,26 +281,28 @@ public class MobileSourceHubActivity extends Activity {
                 onLiveClicked();
             }
         });
-        LinearLayout.LayoutParams liveLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        LinearLayout.LayoutParams liveLp = new LinearLayout.LayoutParams(actionBtnSize, actionBtnSize);
         liveLp.rightMargin = MobileUiKit.dp(this, 8);
         mTopBarRow.addView(mLiveBtn, liveLp);
 
-        // Config button
-        mConfigBtn = MobileUiKit.makeIconChip(
-                this,
-                "源管理",
-                Color.WHITE,
-                MobileUiKit.COLOR_ACCENT,
-                MobileUiKit.COLOR_ACCENT_BRIGHT
-        );
+        // Source management icon button
+        mConfigBtn = new MobileUiKit.PlayerIconView(
+                this, MobileUiKit.PlayerIconView.ICON_SOURCES, 19f);
+        mConfigBtn.setIconColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+        mConfigBtn.setContentDescription("源管理");
+        mConfigBtn.setBackground(MobileUiKit.rippleRounded(
+                MobileUiKit.COLOR_BG_ELEVATED,
+                actionBtnRadius,
+                MobileUiKit.COLOR_BORDER_SUBTLE,
+                MobileUiKit.dp(this, 1)
+        ));
         mConfigBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 openConfigScreen();
             }
         });
-        mTopBarRow.addView(mConfigBtn);
+        mTopBarRow.addView(mConfigBtn, new LinearLayout.LayoutParams(actionBtnSize, actionBtnSize));
         mHeaderContainer.addView(mTopBarRow);
 
         // 1b. Expandable Inline Search Bar Row
