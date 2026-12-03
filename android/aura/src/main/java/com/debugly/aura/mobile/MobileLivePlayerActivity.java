@@ -89,19 +89,21 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
     private boolean mControlsVisible = true;
     private boolean mIsLocked = false;
     private boolean mIsInPip = false;
+    private boolean mIsActivityStarted = false;
+    private boolean mAutoPausedOnStop = false;
 
     // Overlay Controls
     private FrameLayout mControlsOverlay;
     private LinearLayout mTopBar;
     private TextView mOverlayChannelTitle;
     private TextView mOverlayResBadge;
-    private TextView mLockBtn;
+    private MobileUiKit.PlayerIconView mLockBtn;
     private LinearLayout mBottomBar;
     private TextView mPrevChBtn;
     private TextView mNextChBtn;
     private TextView mReloadBtn;
     private TextView mOverlayChannelsBtn;
-    private TextView mFullscreenToggleBtn;
+    private MobileUiKit.PlayerIconView mFullscreenToggleBtn;
 
     // Portrait Channel Browser Panel
     private LinearLayout mBrowserPanel;
@@ -147,6 +149,15 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
         }
     };
 
+    private final Runnable mUnlockOrientationRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!isFinishing() && !mIsLocked) {
+                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+            }
+        }
+    };
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -180,18 +191,22 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
     }
 
     @Override
-    protected void onPause() {
-        super.onPause();
-        if (!mIsInPip && mPlayer != null && mPlayer.isPlaying()) {
-            mPlayer.pause();
+    protected void onStart() {
+        super.onStart();
+        mIsActivityStarted = true;
+        if (mAutoPausedOnStop && mPlayer != null && mIsPrepared) {
+            mAutoPausedOnStop = false;
+            mPlayer.start();
         }
     }
 
     @Override
-    protected void onResume() {
-        super.onResume();
-        if (mPlayer != null && mIsPrepared && !mPlayer.isPlaying()) {
-            mPlayer.start();
+    protected void onStop() {
+        super.onStop();
+        mIsActivityStarted = false;
+        if (mPlayer != null && mIsPrepared) {
+            mAutoPausedOnStop = true;
+            mPlayer.pause();
         }
     }
 
@@ -213,13 +228,20 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
         mIsInPip = isInPictureInPictureMode;
         if (isInPictureInPictureMode) {
-            mControlsOverlay.setVisibility(View.GONE);
+            setControlsVisible(false);
+            mCenterToastTv.setVisibility(View.GONE);
             mBrowserPanel.setVisibility(View.GONE);
-            ViewGroup.LayoutParams lp = mVideoContainer.getLayoutParams();
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) mVideoContainer.getLayoutParams();
+            lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
             lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+            lp.weight = 1f;
+            lp.topMargin = 0;
             mVideoContainer.setLayoutParams(lp);
         } else {
             applyOrientationLayout();
+            if (mIsActivityStarted && !isFinishing()) {
+                setControlsVisible(true);
+            }
         }
     }
 
@@ -339,14 +361,17 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
         mTopBar.setPadding(MobileUiKit.dp(this, 8), MobileUiKit.dp(this, 8),
                 MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 14));
 
-        TextView backBtn = makeOverlayBtn("←", 19f);
+        MobileUiKit.PlayerIconView backBtn = new MobileUiKit.PlayerIconView(
+                this, MobileUiKit.PlayerIconView.ICON_BACK, 19f);
+        backBtn.setContentDescription("返回");
         backBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 onBackPressed();
             }
         });
-        mTopBar.addView(backBtn);
+        mTopBar.addView(backBtn, new LinearLayout.LayoutParams(
+                MobileUiKit.dp(this, 36), MobileUiKit.dp(this, 36)));
 
         TextView liveDot = MobileUiKit.makeTag(this, "● LIVE", MobileUiKit.COLOR_LIVE_CYAN);
         mTopBar.addView(liveDot);
@@ -395,22 +420,13 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
 
         // Lock Button (landscape)
-        mLockBtn = new TextView(this);
-        mLockBtn.setText("🔓");
-        mLockBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
-        mLockBtn.setGravity(Gravity.CENTER);
-        mLockBtn.setBackground(MobileUiKit.rippleRounded(
-                Color.parseColor("#88000000"), MobileUiKit.dp(this, 20),
-                Color.parseColor("#44FFFFFF"), MobileUiKit.dp(this, 1)));
+        mLockBtn = new MobileUiKit.PlayerIconView(this, MobileUiKit.PlayerIconView.ICON_UNLOCKED, 19f);
+        mLockBtn.setContentDescription("锁定屏幕");
+        updateLockButtonVisual();
         mLockBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                mIsLocked = !mIsLocked;
-                mLockBtn.setText(mIsLocked ? "🔒" : "🔓");
-                mTopBar.setVisibility(mIsLocked ? View.GONE : View.VISIBLE);
-                mBottomBar.setVisibility(mIsLocked ? View.GONE : View.VISIBLE);
-                showCenterToast(mIsLocked ? "已锁定屏幕" : "已解锁屏幕");
-                scheduleControlsAutoHide();
+                setScreenLocked(!mIsLocked, true);
             }
         });
         FrameLayout.LayoutParams lockLp = new FrameLayout.LayoutParams(
@@ -471,7 +487,9 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
         });
         mBottomBar.addView(mOverlayChannelsBtn);
 
-        mFullscreenToggleBtn = makeOverlayBtn("⛶", 18f);
+        mFullscreenToggleBtn = new MobileUiKit.PlayerIconView(
+                this, MobileUiKit.PlayerIconView.ICON_FULLSCREEN_ENTER, 18f);
+        mFullscreenToggleBtn.setContentDescription("切换全屏");
         mFullscreenToggleBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -479,7 +497,7 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
             }
         });
         LinearLayout.LayoutParams fsLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                MobileUiKit.dp(this, 36), MobileUiKit.dp(this, 36));
         fsLp.leftMargin = MobileUiKit.dp(this, 6);
         mBottomBar.addView(mFullscreenToggleBtn, fsLp);
 
@@ -614,7 +632,8 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
             mBrowserPanel.setVisibility(View.GONE);
             mLockBtn.setVisibility(View.VISIBLE);
             mOverlayChannelsBtn.setVisibility(View.VISIBLE);
-            mFullscreenToggleBtn.setText("↙");
+            mFullscreenToggleBtn.setIconType(MobileUiKit.PlayerIconView.ICON_FULLSCREEN_EXIT);
+            mFullscreenToggleBtn.setContentDescription("退出全屏");
         } else {
             int w = MobileUiKit.screenWidthPx(this);
             vcLp.width = ViewGroup.LayoutParams.MATCH_PARENT;
@@ -623,30 +642,63 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
             vcLp.topMargin = MobileUiKit.getStatusBarHeight(this);
             mBrowserPanel.setVisibility(View.VISIBLE);
             mLockBtn.setVisibility(View.GONE);
-            mIsLocked = false;
-            mLockBtn.setText("🔓");
-            mTopBar.setVisibility(View.VISIBLE);
-            mBottomBar.setVisibility(View.VISIBLE);
+            if (mIsLocked) {
+                setScreenLocked(false, false);
+            } else {
+                updateLockButtonVisual();
+                mTopBar.setVisibility(View.VISIBLE);
+                mBottomBar.setVisibility(View.VISIBLE);
+            }
             mOverlayChannelsBtn.setVisibility(View.GONE);
-            mFullscreenToggleBtn.setText("⛶");
+            mFullscreenToggleBtn.setIconType(MobileUiKit.PlayerIconView.ICON_FULLSCREEN_ENTER);
+            mFullscreenToggleBtn.setContentDescription("全屏播放");
         }
         mVideoContainer.setLayoutParams(vcLp);
     }
 
+    private void updateLockButtonVisual() {
+        if (mLockBtn == null) return;
+        mLockBtn.setIconType(mIsLocked
+                ? MobileUiKit.PlayerIconView.ICON_LOCKED
+                : MobileUiKit.PlayerIconView.ICON_UNLOCKED);
+        mLockBtn.setIconColor(mIsLocked ? MobileUiKit.COLOR_ACCENT_BRIGHT : Color.WHITE);
+        mLockBtn.setContentDescription(mIsLocked ? "解锁屏幕" : "锁定屏幕");
+        mLockBtn.setBackground(MobileUiKit.rippleRounded(
+                Color.parseColor("#88000000"), MobileUiKit.dp(this, 20),
+                mIsLocked ? Color.parseColor("#AA5AC8FA") : Color.parseColor("#44FFFFFF"),
+                MobileUiKit.dp(this, 1)));
+    }
+
+    private void setScreenLocked(boolean locked, boolean showToast) {
+        mIsLocked = locked;
+        mHandler.removeCallbacks(mUnlockOrientationRunnable);
+        if (locked) {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LOCKED);
+        } else {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        }
+        updateLockButtonVisual();
+        mTopBar.setVisibility(locked ? View.GONE : View.VISIBLE);
+        mBottomBar.setVisibility(locked ? View.GONE : View.VISIBLE);
+        if (showToast) {
+            showCenterToast(locked ? "已锁定屏幕，点击锁图标解锁" : "已解锁屏幕");
+        }
+        scheduleControlsAutoHide();
+    }
+
     private void toggleOrientation() {
+        if (mIsLocked) {
+            setControlsVisible(true);
+            showCenterToast("屏幕已锁定，点击锁图标解锁");
+            return;
+        }
+        mHandler.removeCallbacks(mUnlockOrientationRunnable);
         if (MobileUiKit.isLandscape(this)) {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         } else {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         }
-        mHandler.postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                if (!isFinishing()) {
-                    setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
-                }
-            }
-        }, 1200);
+        mHandler.postDelayed(mUnlockOrientationRunnable, 1200);
     }
 
     // ==================== Gestures ====================
@@ -847,8 +899,13 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
                 mPlayer.setScalingMode(mScalingMode);
                 mPlayer.setRotateDegrees(0f, 0f, mRotateZIndex * 90f);
                 mPlayer.setDeinterlace(mDeinterlace ? 1 : 0);
-                mp.start();
-                scheduleControlsAutoHide();
+                if (mIsActivityStarted) {
+                    mAutoPausedOnStop = false;
+                    mp.start();
+                    scheduleControlsAutoHide();
+                } else {
+                    mAutoPausedOnStop = true;
+                }
             }
         });
 
@@ -928,7 +985,16 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
             try {
                 PictureInPictureParams.Builder b = new PictureInPictureParams.Builder();
                 if (mPlayer != null && mPlayer.getVideoWidth() > 0 && mPlayer.getVideoHeight() > 0) {
-                    b.setAspectRatio(new Rational(mPlayer.getVideoWidth(), mPlayer.getVideoHeight()));
+                    int vw = mPlayer.getVideoWidth();
+                    int vh = mPlayer.getVideoHeight();
+                    float ratio = (float) vw / (float) vh;
+                    if (ratio < 0.42f) {
+                        b.setAspectRatio(new Rational(42, 100));
+                    } else if (ratio > 2.38f) {
+                        b.setAspectRatio(new Rational(238, 100));
+                    } else {
+                        b.setAspectRatio(new Rational(vw, vh));
+                    }
                 }
                 enterPictureInPictureMode(b.build());
             } catch (Exception ignored) {
@@ -1201,6 +1267,11 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
 
     @Override
     public void onBackPressed() {
+        if (mIsLocked) {
+            setControlsVisible(true);
+            showCenterToast("屏幕已锁定，点击锁图标解锁");
+            return;
+        }
         if (MobileUiKit.isLandscape(this)) {
             toggleOrientation();
             return;

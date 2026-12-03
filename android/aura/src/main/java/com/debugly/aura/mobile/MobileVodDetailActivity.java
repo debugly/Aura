@@ -4,8 +4,11 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.util.TypedValue;
@@ -13,6 +16,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowInsets;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
@@ -65,7 +69,6 @@ public class MobileVodDetailActivity extends Activity {
     private ImageView mBackdropImg;
     private ImageView mPosterImg;
     private TextView mTopTitleTv;
-    private TextView mTitleTv;
     private TextView mMetaTv;
     private TextView mDirectorTv;
     private TextView mCastTv;
@@ -85,7 +88,7 @@ public class MobileVodDetailActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
-        MobileUiKit.setupEdgeToEdgeBars(this, false);
+        MobileUiKit.setupTranslucentBackdropBars(this);
 
         mVodItem = sPendingVodItem;
         mSite = sPendingSite;
@@ -106,7 +109,7 @@ public class MobileVodDetailActivity extends Activity {
     @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        MobileUiKit.setupEdgeToEdgeBars(this, false);
+        MobileUiKit.setupTranslucentBackdropBars(this);
         buildUI();
         populateUI();
     }
@@ -118,31 +121,69 @@ public class MobileVodDetailActivity extends Activity {
 
         FrameLayout outerFrame = new FrameLayout(this);
         outerFrame.setBackgroundColor(MobileUiKit.COLOR_BG_CANVAS);
-        outerFrame.setFitsSystemWindows(true);
+
+        // Full-screen Gaussian-blurred poster backdrop
+        mBackdropImg = new ImageView(this) {
+            @Override
+            public void setImageBitmap(Bitmap bm) {
+                if (bm == null) {
+                    super.setImageBitmap(null);
+                    return;
+                }
+                Bitmap blurred = MobileUiKit.createBlurredBitmap(bm, 108, 9);
+                super.setImageBitmap(blurred != null ? blurred : bm);
+            }
+        };
+        mBackdropImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        outerFrame.addView(mBackdropImg, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Full-screen atmospheric dark scrim for crisp readability over the blurred poster
+        View fullScrim = new View(this);
+        GradientDrawable scrimBg = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{
+                        Color.parseColor("#780B0D12"),
+                        Color.parseColor("#9C0B0D12"),
+                        Color.parseColor("#CC0B0D12")
+                }
+        );
+        fullScrim.setBackground(scrimBg);
+        outerFrame.addView(fullScrim, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                @Override
+                public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                    v.setPadding(
+                            insets.getSystemWindowInsetLeft(),
+                            insets.getSystemWindowInsetTop(),
+                            insets.getSystemWindowInsetRight(),
+                            insets.getSystemWindowInsetBottom()
+                    );
+                    return insets;
+                }
+            });
+        } else {
+            root.setFitsSystemWindows(true);
+        }
 
-        // 1. Top Navigation Bar
+        // 1. Top Navigation Bar (transparent over the full-screen blurred backdrop)
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setBackgroundColor(MobileUiKit.COLOR_BG_SURFACE);
+        topBar.setBackgroundColor(Color.TRANSPARENT);
         topBar.setPadding(
-                MobileUiKit.dp(this, 8),
-                MobileUiKit.dp(this, land ? 6 : 10),
+                MobileUiKit.dp(this, 6),
+                MobileUiKit.dp(this, land ? 4 : 8),
                 MobileUiKit.dp(this, 14),
-                MobileUiKit.dp(this, land ? 6 : 10)
+                MobileUiKit.dp(this, land ? 4 : 8)
         );
 
-        TextView backBtn = new TextView(this);
-        backBtn.setText("←");
-        backBtn.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        backBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f);
-        backBtn.setGravity(Gravity.CENTER);
-        backBtn.setPadding(MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 4),
-                MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 4));
-        backBtn.setBackground(MobileUiKit.rippleRounded(Color.TRANSPARENT, MobileUiKit.dp(this, 18), 0, 0));
+        View backBtn = MobileUiKit.makeIosBackButton(this);
         backBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -158,15 +199,10 @@ public class MobileVodDetailActivity extends Activity {
         mTopTitleTv.setSingleLine(true);
         mTopTitleTv.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams ttLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        ttLp.leftMargin = MobileUiKit.dp(this, 6);
+        ttLp.leftMargin = MobileUiKit.dp(this, 4);
         topBar.addView(mTopTitleTv, ttLp);
 
         root.addView(topBar);
-
-        View topDiv = new View(this);
-        topDiv.setBackgroundColor(MobileUiKit.COLOR_DIVIDER);
-        root.addView(topDiv, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, MobileUiKit.dp(this, 1)));
 
         // 2. Adaptive Body
         View infoPane = buildInfoPane(land);
@@ -183,7 +219,7 @@ public class MobileVodDetailActivity extends Activity {
                     0, ViewGroup.LayoutParams.MATCH_PARENT, 0.44f));
 
             View vDiv = new View(this);
-            vDiv.setBackgroundColor(MobileUiKit.COLOR_DIVIDER);
+            vDiv.setBackgroundColor(Color.parseColor("#24FFFFFF"));
             split.addView(vDiv, new LinearLayout.LayoutParams(
                     MobileUiKit.dp(this, 1), ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -203,7 +239,7 @@ public class MobileVodDetailActivity extends Activity {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
             View hDiv = new View(this);
-            hDiv.setBackgroundColor(MobileUiKit.COLOR_DIVIDER);
+            hDiv.setBackgroundColor(Color.parseColor("#24FFFFFF"));
             portraitBody.addView(hDiv, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, MobileUiKit.dp(this, 1)));
 
@@ -244,30 +280,12 @@ public class MobileVodDetailActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
         setContentView(outerFrame);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT_WATCH) {
+            outerFrame.requestApplyInsets();
+        }
     }
 
     private View buildInfoPane(boolean land) {
-        LinearLayout container = new LinearLayout(this);
-        container.setOrientation(LinearLayout.VERTICAL);
-
-        // Hero Banner Frame (subtle poster backdrop + dark scrim)
-        FrameLayout heroFrame = new FrameLayout(this);
-
-        mBackdropImg = new ImageView(this);
-        mBackdropImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        mBackdropImg.setAlpha(0.22f);
-        heroFrame.addView(mBackdropImg, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        View scrim = new View(this);
-        scrim.setBackground(MobileUiKit.verticalGradient(
-                Color.parseColor("#550B0D12"),
-                MobileUiKit.COLOR_BG_CANVAS,
-                0f
-        ));
-        heroFrame.addView(scrim, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
         LinearLayout heroInner = new LinearLayout(this);
         heroInner.setOrientation(LinearLayout.VERTICAL);
         int pad = MobileUiKit.dp(this, 14);
@@ -300,21 +318,12 @@ public class MobileVodDetailActivity extends Activity {
         LinearLayout.LayoutParams mColLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         mColLp.leftMargin = MobileUiKit.dp(this, 14);
 
-        mTitleTv = new TextView(this);
-        mTitleTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        mTitleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18.5f);
-        mTitleTv.setTypeface(Typeface.DEFAULT_BOLD);
-        mTitleTv.setMaxLines(2);
-        mTitleTv.setEllipsize(TextUtils.TruncateAt.END);
-        metaCol.addView(mTitleTv);
-
         mMetaTv = new TextView(this);
         mMetaTv.setTextColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
         mMetaTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         mMetaTv.setTypeface(Typeface.DEFAULT_BOLD);
         LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        metaLp.topMargin = MobileUiKit.dp(this, 6);
         metaCol.addView(mMetaTv, metaLp);
 
         mDirectorTv = new TextView(this);
@@ -382,12 +391,7 @@ public class MobileVodDetailActivity extends Activity {
         });
         heroInner.addView(mSynopsisToggleTv);
 
-        heroFrame.addView(heroInner, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        container.addView(heroFrame, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        return container;
+        return heroInner;
     }
 
     private View buildEpisodesPane(boolean land) {
@@ -421,9 +425,9 @@ public class MobileVodDetailActivity extends Activity {
         mSortToggleBtn = MobileUiKit.makeIconChip(
                 this,
                 mReverseEpisodes ? "倒序 ⇅" : "正序 ⇅",
-                MobileUiKit.COLOR_TEXT_SECONDARY,
-                MobileUiKit.COLOR_BG_ELEVATED,
-                MobileUiKit.COLOR_BORDER_SUBTLE
+                MobileUiKit.COLOR_TEXT_PRIMARY,
+                Color.parseColor("#661B2130"),
+                Color.parseColor("#2EFFFFFF")
         );
         mSortToggleBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         mSortToggleBtn.setPadding(MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 5),
@@ -509,7 +513,6 @@ public class MobileVodDetailActivity extends Activity {
     private void populateUI() {
         String name = !TextUtils.isEmpty(mVodItem.vodName) ? mVodItem.vodName : "未知影片";
         mTopTitleTv.setText(name);
-        mTitleTv.setText(name);
 
         List<String> metaParts = new ArrayList<>();
         if (!TextUtils.isEmpty(mVodItem.typeName)) metaParts.add(mVodItem.typeName);
@@ -556,9 +559,9 @@ public class MobileVodDetailActivity extends Activity {
             tab.setPadding(MobileUiKit.dp(this, 13), MobileUiKit.dp(this, 6),
                     MobileUiKit.dp(this, 13), MobileUiKit.dp(this, 6));
             tab.setBackground(MobileUiKit.rippleRounded(
-                    selected ? MobileUiKit.COLOR_ACCENT : MobileUiKit.COLOR_BG_CHIP,
+                    selected ? MobileUiKit.COLOR_ACCENT : Color.parseColor("#661C2233"),
                     MobileUiKit.dp(this, 16),
-                    selected ? MobileUiKit.COLOR_ACCENT_BRIGHT : MobileUiKit.COLOR_BORDER_SUBTLE,
+                    selected ? MobileUiKit.COLOR_ACCENT_BRIGHT : Color.parseColor("#2EFFFFFF"),
                     MobileUiKit.dp(this, 1)
             ));
             tab.setOnClickListener(new View.OnClickListener() {
@@ -679,9 +682,9 @@ public class MobileVodDetailActivity extends Activity {
             btn.setPadding(MobileUiKit.dp(ctx, 8), MobileUiKit.dp(ctx, 11),
                     MobileUiKit.dp(ctx, 8), MobileUiKit.dp(ctx, 11));
             btn.setBackground(MobileUiKit.rippleRounded(
-                    MobileUiKit.COLOR_BG_ELEVATED,
+                    Color.parseColor("#731B2130"),
                     MobileUiKit.dp(ctx, 9),
-                    MobileUiKit.COLOR_BORDER_SUBTLE,
+                    Color.parseColor("#2EFFFFFF"),
                     MobileUiKit.dp(ctx, 1)
             ));
             RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(

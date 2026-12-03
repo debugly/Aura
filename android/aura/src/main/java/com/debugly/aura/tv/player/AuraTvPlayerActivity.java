@@ -2095,19 +2095,25 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
 
     private void togglePlayPause() {
         if (mPlayer == null) return;
+        boolean targetPlaying;
         if (mPlayer.isPlaying()) {
             mPlayer.pause();
+            targetPlaying = false;
             showCenterBadge("⏸ 已暂停");
         } else {
             mPlayer.start();
+            targetPlaying = true;
             showCenterBadge("▶ 继续播放");
         }
-        updatePlayPauseButtonState();
+        updatePlayPauseButtonState(targetPlaying);
         scheduleOsdAutoHide();
     }
 
     private void updatePlayPauseButtonState() {
-        boolean playing = mPlayer != null && mPlayer.isPlaying();
+        updatePlayPauseButtonState(mPlayer != null && mPlayer.isPlaying());
+    }
+
+    private void updatePlayPauseButtonState(boolean playing) {
         mPlayPauseBtn.setText(playing ? "⏸ 暂停" : "▶ 播放");
     }
 

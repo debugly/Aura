@@ -7,12 +7,22 @@ import android.content.Context;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Outline;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.Typeface;
+import android.graphics.drawable.ClipDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.os.Build;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
@@ -24,6 +34,7 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.SeekBar;
 import android.widget.TextView;
 
 /**
@@ -147,6 +158,121 @@ public final class MobileUiKit {
             decor.setSystemUiVisibility(flags);
         } else {
             decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+        }
+    }
+
+    /**
+     * Keeps system bars visible but transparent so a full-screen blurred backdrop can bleed edge-to-edge.
+     */
+    public static void setupTranslucentBackdropBars(Activity activity) {
+        Window window = activity.getWindow();
+        if (window == null) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+            window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
+            window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
+            window.setStatusBarColor(Color.TRANSPARENT);
+            window.setNavigationBarColor(Color.TRANSPARENT);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            WindowManager.LayoutParams lp = window.getAttributes();
+            lp.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            window.setAttributes(lp);
+        }
+        View decor = window.getDecorView();
+        decor.setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        );
+    }
+
+    /**
+     * Creates a smooth Gaussian-like blurred copy of a bitmap via downscaling and a 3-pass separable box blur.
+     * Works identically on API 21–36 with zero native/RenderScript dependencies and does not mutate the source.
+     */
+    public static Bitmap createBlurredBitmap(Bitmap source, int maxDim, int radius) {
+        if (source == null || source.isRecycled() || source.getWidth() <= 0 || source.getHeight() <= 0) {
+            return null;
+        }
+        int srcW = source.getWidth();
+        int srcH = source.getHeight();
+        float scale = Math.min(1f, (float) maxDim / (float) Math.max(srcW, srcH));
+        int w = Math.max(4, Math.round(srcW * scale));
+        int h = Math.max(4, Math.round(srcH * scale));
+
+        Bitmap small = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(small);
+        Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
+        canvas.drawBitmap(source, null, new Rect(0, 0, w, h), paint);
+
+        int r = Math.max(1, Math.min(radius, Math.min(w, h) - 1));
+        int[] src = new int[w * h];
+        int[] dst = new int[w * h];
+        small.getPixels(src, 0, w, 0, 0, w, h);
+
+        for (int pass = 0; pass < 3; pass++) {
+            boxBlurHorizontal(src, dst, w, h, r);
+            boxBlurVertical(dst, src, w, h, r);
+        }
+
+        small.setPixels(src, 0, w, 0, 0, w, h);
+        return small;
+    }
+
+    private static void boxBlurHorizontal(int[] src, int[] dst, int w, int h, int r) {
+        int div = r * 2 + 1;
+        for (int y = 0; y < h; y++) {
+            int rowOffset = y * w;
+            int rSum = 0, gSum = 0, bSum = 0;
+            for (int i = -r; i <= r; i++) {
+                int x = Math.max(0, Math.min(w - 1, i));
+                int px = src[rowOffset + x];
+                rSum += (px >> 16) & 0xFF;
+                gSum += (px >> 8) & 0xFF;
+                bSum += px & 0xFF;
+            }
+            for (int x = 0; x < w; x++) {
+                dst[rowOffset + x] = 0xFF000000
+                        | ((rSum / div) << 16)
+                        | ((gSum / div) << 8)
+                        | (bSum / div);
+                int removeIdx = Math.max(0, x - r);
+                int addIdx = Math.min(w - 1, x + r + 1);
+                int pxOut = src[rowOffset + removeIdx];
+                int pxIn = src[rowOffset + addIdx];
+                rSum += ((pxIn >> 16) & 0xFF) - ((pxOut >> 16) & 0xFF);
+                gSum += ((pxIn >> 8) & 0xFF) - ((pxOut >> 8) & 0xFF);
+                bSum += (pxIn & 0xFF) - (pxOut & 0xFF);
+            }
+        }
+    }
+
+    private static void boxBlurVertical(int[] src, int[] dst, int w, int h, int r) {
+        int div = r * 2 + 1;
+        for (int x = 0; x < w; x++) {
+            int rSum = 0, gSum = 0, bSum = 0;
+            for (int i = -r; i <= r; i++) {
+                int y = Math.max(0, Math.min(h - 1, i));
+                int px = src[y * w + x];
+                rSum += (px >> 16) & 0xFF;
+                gSum += (px >> 8) & 0xFF;
+                bSum += px & 0xFF;
+            }
+            for (int y = 0; y < h; y++) {
+                dst[y * w + x] = 0xFF000000
+                        | ((rSum / div) << 16)
+                        | ((gSum / div) << 8)
+                        | (bSum / div);
+                int removeIdx = Math.max(0, y - r);
+                int addIdx = Math.min(h - 1, y + r + 1);
+                int pxOut = src[removeIdx * w + x];
+                int pxIn = src[addIdx * w + x];
+                rSum += ((pxIn >> 16) & 0xFF) - ((pxOut >> 16) & 0xFF);
+                gSum += ((pxIn >> 8) & 0xFF) - ((pxOut >> 8) & 0xFF);
+                bSum += (pxIn & 0xFF) - (pxOut & 0xFF);
+            }
         }
     }
 
@@ -324,5 +450,282 @@ public final class MobileUiKit {
         dialog.setContentView(backdrop);
         dialog.setCanceledOnTouchOutside(true);
         return dialog;
+    }
+
+    /**
+     * Styles a mobile video player SeekBar with a slim 3dp rounded track and a crisp circular thumb
+     * (replacing the chunky legacy Theme.Black SeekBar appearance while keeping a generous touch target).
+     */
+    public static void stylePlayerSeekBar(Context ctx, SeekBar seekBar) {
+        final int trackH = Math.max(2, dp(ctx, 3));
+        final float radius = trackH / 2f;
+
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.RECTANGLE);
+        bg.setColor(Color.parseColor("#3DFFFFFF"));
+        bg.setCornerRadius(radius);
+
+        GradientDrawable secondary = new GradientDrawable();
+        secondary.setShape(GradientDrawable.RECTANGLE);
+        secondary.setColor(Color.parseColor("#66FFFFFF"));
+        secondary.setCornerRadius(radius);
+        ClipDrawable secondaryClip = new ClipDrawable(secondary, Gravity.START, ClipDrawable.HORIZONTAL);
+
+        GradientDrawable progress = new GradientDrawable();
+        progress.setShape(GradientDrawable.RECTANGLE);
+        progress.setColor(COLOR_ACCENT);
+        progress.setCornerRadius(radius);
+        ClipDrawable progressClip = new ClipDrawable(progress, Gravity.START, ClipDrawable.HORIZONTAL);
+
+        LayerDrawable track = new LayerDrawable(new Drawable[]{bg, secondaryClip, progressClip}) {
+            @Override
+            protected void onBoundsChange(Rect bounds) {
+                int cy = bounds.centerY();
+                int top = cy - trackH / 2;
+                super.onBoundsChange(new Rect(bounds.left, top, bounds.right, top + trackH));
+            }
+
+            @Override
+            public int getIntrinsicHeight() {
+                return trackH;
+            }
+        };
+        track.setId(0, android.R.id.background);
+        track.setId(1, android.R.id.secondaryProgress);
+        track.setId(2, android.R.id.progress);
+
+        final int thumbBox = dp(ctx, 16);
+        final int normalInset = dp(ctx, 2);
+
+        GradientDrawable normalDot = new GradientDrawable();
+        normalDot.setShape(GradientDrawable.OVAL);
+        normalDot.setColor(Color.WHITE);
+        normalDot.setStroke(dp(ctx, 1), Color.parseColor("#33000000"));
+        normalDot.setSize(thumbBox - normalInset * 2, thumbBox - normalInset * 2);
+        InsetDrawable normalThumb = new InsetDrawable(normalDot, normalInset) {
+            @Override
+            public int getIntrinsicWidth() {
+                return thumbBox;
+            }
+
+            @Override
+            public int getIntrinsicHeight() {
+                return thumbBox;
+            }
+        };
+
+        GradientDrawable pressedThumb = new GradientDrawable();
+        pressedThumb.setShape(GradientDrawable.OVAL);
+        pressedThumb.setColor(Color.WHITE);
+        pressedThumb.setStroke(dp(ctx, 2), Color.parseColor("#800A84FF"));
+        pressedThumb.setSize(thumbBox, thumbBox);
+
+        StateListDrawable thumb = new StateListDrawable();
+        thumb.addState(new int[]{android.R.attr.state_pressed}, pressedThumb);
+        thumb.addState(new int[0], normalThumb);
+
+        seekBar.setProgressDrawable(track);
+        seekBar.setThumb(thumb);
+        seekBar.setThumbOffset(thumbBox / 2);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            seekBar.setSplitTrack(false);
+        }
+        seekBar.setBackground(null);
+        int padH = thumbBox / 2;
+        seekBar.setPadding(padH, 0, padH, 0);
+    }
+
+    /**
+     * Creates a crisp vector iOS-style left chevron back button with rounded stroke caps/joins.
+     */
+    public static View makeIosBackButton(final Context ctx) {
+        final float strokePx = TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, 2.2f, ctx.getResources().getDisplayMetrics());
+        final float dx = TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, 4.2f, ctx.getResources().getDisplayMetrics());
+        final float dy = TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, 8.2f, ctx.getResources().getDisplayMetrics());
+
+        final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setColor(COLOR_TEXT_PRIMARY);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(strokePx);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeJoin(Paint.Join.ROUND);
+
+        final Path path = new Path();
+        View btn = new View(ctx) {
+            @Override
+            protected void onDraw(Canvas canvas) {
+                super.onDraw(canvas);
+                float cx = getWidth() * 0.5f;
+                float cy = getHeight() * 0.5f;
+                path.reset();
+                path.moveTo(cx + dx, cy - dy);
+                path.lineTo(cx - dx, cy);
+                path.lineTo(cx + dx, cy + dy);
+                canvas.drawPath(path, paint);
+            }
+        };
+        btn.setClickable(true);
+        btn.setFocusable(true);
+        btn.setContentDescription("返回");
+        btn.setBackground(rippleRounded(Color.TRANSPARENT, dp(ctx, 18), 0, 0));
+        btn.setLayoutParams(new LinearLayout.LayoutParams(dp(ctx, 36), dp(ctx, 36)));
+        return btn;
+    }
+
+    /**
+     * Unified thin-line vector icon view for mobile video players.
+     * All icons share the exact same 1.75dp rounded stroke language on a normalized 24x24 grid.
+     */
+    public static final class PlayerIconView extends View {
+        public static final int ICON_BACK = 0;
+        public static final int ICON_PLAY = 1;
+        public static final int ICON_PAUSE = 2;
+        public static final int ICON_FULLSCREEN_ENTER = 3;
+        public static final int ICON_FULLSCREEN_EXIT = 4;
+        public static final int ICON_LOCKED = 5;
+        public static final int ICON_UNLOCKED = 6;
+
+        private int mIconType;
+        private final float mIconSizePx;
+        private final Paint mPaint;
+        private final Path mPath = new Path();
+        private final RectF mTmpRect = new RectF();
+
+        public PlayerIconView(Context ctx, int iconType) {
+            this(ctx, iconType, 19f);
+        }
+
+        public PlayerIconView(Context ctx, int iconType, float iconSizeDp) {
+            super(ctx);
+            mIconType = iconType;
+            DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
+            mIconSizePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, iconSizeDp, dm);
+            mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            mPaint.setColor(Color.WHITE);
+            mPaint.setStyle(Paint.Style.STROKE);
+            mPaint.setStrokeWidth(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 1.75f, dm));
+            mPaint.setStrokeCap(Paint.Cap.ROUND);
+            mPaint.setStrokeJoin(Paint.Join.ROUND);
+            setClickable(true);
+            setFocusable(true);
+            setBackground(rippleRounded(Color.TRANSPARENT, dp(ctx, 18), 0, 0));
+        }
+
+        public void setIconType(int iconType) {
+            if (mIconType != iconType) {
+                mIconType = iconType;
+                invalidate();
+            }
+        }
+
+        public void setIconColor(int color) {
+            if (mPaint.getColor() != color) {
+                mPaint.setColor(color);
+                invalidate();
+            }
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float scale = mIconSizePx / 24f;
+            float ox = (getWidth() - mIconSizePx) * 0.5f;
+            float oy = (getHeight() - mIconSizePx) * 0.5f;
+
+            mPath.reset();
+            switch (mIconType) {
+                case ICON_BACK:
+                    mPath.moveTo(ox + 15.2f * scale, oy + 5.2f * scale);
+                    mPath.lineTo(ox + 8.4f * scale, oy + 12.0f * scale);
+                    mPath.lineTo(ox + 15.2f * scale, oy + 18.8f * scale);
+                    break;
+
+                case ICON_PLAY:
+                    mPath.moveTo(ox + 8.0f * scale, oy + 5.4f * scale);
+                    mPath.lineTo(ox + 18.4f * scale, oy + 12.0f * scale);
+                    mPath.lineTo(ox + 8.0f * scale, oy + 18.6f * scale);
+                    mPath.close();
+                    break;
+
+                case ICON_PAUSE:
+                    mPath.moveTo(ox + 8.5f * scale, oy + 5.5f * scale);
+                    mPath.lineTo(ox + 8.5f * scale, oy + 18.5f * scale);
+                    mPath.moveTo(ox + 15.5f * scale, oy + 5.5f * scale);
+                    mPath.lineTo(ox + 15.5f * scale, oy + 18.5f * scale);
+                    break;
+
+                case ICON_FULLSCREEN_ENTER:
+                    // Four outward-pointing corners
+                    mPath.moveTo(ox + 4.5f * scale, oy + 9.2f * scale);
+                    mPath.lineTo(ox + 4.5f * scale, oy + 4.5f * scale);
+                    mPath.lineTo(ox + 9.2f * scale, oy + 4.5f * scale);
+
+                    mPath.moveTo(ox + 14.8f * scale, oy + 4.5f * scale);
+                    mPath.lineTo(ox + 19.5f * scale, oy + 4.5f * scale);
+                    mPath.lineTo(ox + 19.5f * scale, oy + 9.2f * scale);
+
+                    mPath.moveTo(ox + 19.5f * scale, oy + 14.8f * scale);
+                    mPath.lineTo(ox + 19.5f * scale, oy + 19.5f * scale);
+                    mPath.lineTo(ox + 14.8f * scale, oy + 19.5f * scale);
+
+                    mPath.moveTo(ox + 9.2f * scale, oy + 19.5f * scale);
+                    mPath.lineTo(ox + 4.5f * scale, oy + 19.5f * scale);
+                    mPath.lineTo(ox + 4.5f * scale, oy + 14.8f * scale);
+                    break;
+
+                case ICON_FULLSCREEN_EXIT:
+                    // Four inward-pointing corners
+                    mPath.moveTo(ox + 4.5f * scale, oy + 9.5f * scale);
+                    mPath.lineTo(ox + 9.5f * scale, oy + 9.5f * scale);
+                    mPath.lineTo(ox + 9.5f * scale, oy + 4.5f * scale);
+
+                    mPath.moveTo(ox + 14.5f * scale, oy + 4.5f * scale);
+                    mPath.lineTo(ox + 14.5f * scale, oy + 9.5f * scale);
+                    mPath.lineTo(ox + 19.5f * scale, oy + 9.5f * scale);
+
+                    mPath.moveTo(ox + 19.5f * scale, oy + 14.5f * scale);
+                    mPath.lineTo(ox + 14.5f * scale, oy + 14.5f * scale);
+                    mPath.lineTo(ox + 14.5f * scale, oy + 19.5f * scale);
+
+                    mPath.moveTo(ox + 9.5f * scale, oy + 19.5f * scale);
+                    mPath.lineTo(ox + 9.5f * scale, oy + 14.5f * scale);
+                    mPath.lineTo(ox + 4.5f * scale, oy + 14.5f * scale);
+                    break;
+
+                case ICON_LOCKED:
+                    mPath.moveTo(ox + 8.2f * scale, oy + 10.5f * scale);
+                    mPath.lineTo(ox + 8.2f * scale, oy + 8.2f * scale);
+                    mTmpRect.set(ox + 8.2f * scale, oy + 4.4f * scale, ox + 15.8f * scale, oy + 12.0f * scale);
+                    mPath.arcTo(mTmpRect, 180f, 180f, false);
+                    mPath.lineTo(ox + 15.8f * scale, oy + 10.5f * scale);
+
+                    mTmpRect.set(ox + 5.6f * scale, oy + 10.5f * scale, ox + 18.4f * scale, oy + 19.5f * scale);
+                    mPath.addRoundRect(mTmpRect, 2.2f * scale, 2.2f * scale, Path.Direction.CW);
+
+                    mPath.moveTo(ox + 12.0f * scale, oy + 14.2f * scale);
+                    mPath.lineTo(ox + 12.0f * scale, oy + 16.0f * scale);
+                    break;
+
+                case ICON_UNLOCKED:
+                    mPath.moveTo(ox + 8.2f * scale, oy + 10.5f * scale);
+                    mPath.lineTo(ox + 8.2f * scale, oy + 7.6f * scale);
+                    mTmpRect.set(ox + 8.2f * scale, oy + 3.8f * scale, ox + 15.8f * scale, oy + 11.4f * scale);
+                    mPath.arcTo(mTmpRect, 180f, 145f, false);
+
+                    mTmpRect.set(ox + 5.6f * scale, oy + 10.5f * scale, ox + 18.4f * scale, oy + 19.5f * scale);
+                    mPath.addRoundRect(mTmpRect, 2.2f * scale, 2.2f * scale, Path.Direction.CW);
+
+                    mPath.moveTo(ox + 12.0f * scale, oy + 14.2f * scale);
+                    mPath.lineTo(ox + 12.0f * scale, oy + 16.0f * scale);
+                    break;
+
+                default:
+                    break;
+            }
+            canvas.drawPath(mPath, mPaint);
+        }
     }
 }
