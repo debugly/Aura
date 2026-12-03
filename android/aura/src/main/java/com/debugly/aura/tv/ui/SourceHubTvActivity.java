@@ -1023,11 +1023,13 @@ public class SourceHubTvActivity extends Activity {
         wrap.setOrientation(LinearLayout.VERTICAL);
         wrap.setGravity(Gravity.CENTER);
         wrap.setBackgroundColor(Color.parseColor("#B0000000"));
-        int padH = TvUiKit.dp(this, 260);
+        int padH = TvUiKit.dp(this, 200);
         wrap.setPadding(padH, TvUiKit.dp(this, 80), padH, TvUiKit.dp(this, 80));
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
+        card.setClipChildren(false);
+        card.setClipToPadding(false);
         card.setBackground(TvUiKit.roundedRect(
                 TvUiKit.COLOR_BG_CARD,
                 TvUiKit.dp(this, 12),
@@ -1045,11 +1047,22 @@ public class SourceHubTvActivity extends Activity {
         card.addView(title);
 
         ScrollView scroll = new ScrollView(this);
+        scroll.setFocusable(false);
+        scroll.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        scroll.setClipChildren(false);
+        scroll.setClipToPadding(false);
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
+        list.setClipChildren(false);
+        list.setClipToPadding(false);
+        int listPadH = TvUiKit.dp(this, 10);
+        int listPadV = TvUiKit.dp(this, 4);
+        list.setPadding(listPadH, listPadV, listPadH, listPadV);
+        TextView firstBtn = null;
         for (final LiveSource live : cfg.lives) {
             TextView btn = TvUiKit.makeActionButton(this, "●  " + live.name + "  (" + live.url + ")", false);
             btn.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            btn.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.topMargin = TvUiKit.dp(this, 8);
@@ -1061,6 +1074,9 @@ public class SourceHubTvActivity extends Activity {
                 }
             });
             list.addView(btn, lp);
+            if (firstBtn == null) {
+                firstBtn = btn;
+            }
         }
         scroll.addView(list);
         LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
@@ -1072,6 +1088,9 @@ public class SourceHubTvActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         dlg.setContentView(wrap);
         dlg.show();
+        if (firstBtn != null) {
+            firstBtn.requestFocus();
+        }
     }
 
     /**
@@ -1118,6 +1137,8 @@ public class SourceHubTvActivity extends Activity {
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
+        card.setClipChildren(false);
+        card.setClipToPadding(false);
         card.setBackground(TvUiKit.roundedRect(
                 TvUiKit.COLOR_BG_CARD,
                 TvUiKit.dp(this, 12),
@@ -1135,15 +1156,26 @@ public class SourceHubTvActivity extends Activity {
         card.addView(title);
 
         ScrollView scroll = new ScrollView(this);
+        scroll.setFocusable(false);
+        scroll.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        scroll.setClipChildren(false);
+        scroll.setClipToPadding(false);
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
+        list.setClipChildren(false);
+        list.setClipToPadding(false);
+        int listPadH = TvUiKit.dp(this, 10);
+        int listPadV = TvUiKit.dp(this, 4);
+        list.setPadding(listPadH, listPadV, listPadH, listPadV);
         Site currentSite = TVBoxSourceManager.getInstance(this).getCurrentSite();
+        TextView focusTarget = null;
 
         for (final Site s : cfg.sites) {
             boolean isCurrent = (s == currentSite);
             String label = (isCurrent ? "✓  " : "") + s.name + (s.isJsonSupported() ? "" : " (非JSON)");
             TextView btn = TvUiKit.makeActionButton(this, label, isCurrent);
             btn.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            btn.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.topMargin = TvUiKit.dp(this, 7);
@@ -1157,6 +1189,9 @@ public class SourceHubTvActivity extends Activity {
                 }
             });
             list.addView(btn, lp);
+            if (isCurrent || focusTarget == null) {
+                focusTarget = btn;
+            }
         }
         scroll.addView(list);
         LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
@@ -1168,6 +1203,9 @@ public class SourceHubTvActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         dlg.setContentView(wrap);
         dlg.show();
+        if (focusTarget != null) {
+            focusTarget.requestFocus();
+        }
     }
 
     private void showRepoSelectorDialog() {
@@ -1182,6 +1220,8 @@ public class SourceHubTvActivity extends Activity {
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
+        card.setClipChildren(false);
+        card.setClipToPadding(false);
         card.setBackground(TvUiKit.roundedRect(
                 TvUiKit.COLOR_BG_CARD,
                 TvUiKit.dp(this, 12),
@@ -1199,14 +1239,25 @@ public class SourceHubTvActivity extends Activity {
         card.addView(title);
 
         ScrollView scroll = new ScrollView(this);
+        scroll.setFocusable(false);
+        scroll.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        scroll.setClipChildren(false);
+        scroll.setClipToPadding(false);
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
+        list.setClipChildren(false);
+        list.setClipToPadding(false);
+        int listPadH = TvUiKit.dp(this, 10);
+        int listPadV = TvUiKit.dp(this, 4);
+        list.setPadding(listPadH, listPadV, listPadH, listPadV);
+        TextView focusTarget = null;
         for (int i = 0; i < mCurrentMultiRepos.size(); i++) {
             final int idx = i;
             final RepoItem repo = mCurrentMultiRepos.get(i);
             boolean isCurrent = (i == mCurrentRepoIndex);
             TextView btn = TvUiKit.makeActionButton(this, (isCurrent ? "✓  " : "") + repo.name, isCurrent);
             btn.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            btn.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.topMargin = TvUiKit.dp(this, 7);
@@ -1220,6 +1271,9 @@ public class SourceHubTvActivity extends Activity {
                 }
             });
             list.addView(btn, lp);
+            if (isCurrent || focusTarget == null) {
+                focusTarget = btn;
+            }
         }
         scroll.addView(list);
         LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
@@ -1231,6 +1285,9 @@ public class SourceHubTvActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         dlg.setContentView(wrap);
         dlg.show();
+        if (focusTarget != null) {
+            focusTarget.requestFocus();
+        }
     }
 
     private void openDetailForVodItem(VodItem vod) {
