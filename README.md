@@ -1,9 +1,12 @@
 # Aura
 
-基于 [FSPlayer](https://github.com/debugly/fsplayer) 的跨平台媒体播放器，包含 **Android**（Android TV / Google TV 及手机/平板）和 **macOS** 两个客户端。
+基于 [FSPlayer](https://github.com/debugly/fsplayer) 的跨平台媒体播放器，包含 **Android**（Android TV /手机/平板）和 **macOS** 两个客户端。
 
 <p align="center">
+  <p>mac端</p>
   <img width="720" alt="Aura 影视库" src="https://github.com/user-attachments/assets/55c50c16-e499-4972-9cfe-383bcc5590ff" />
+  <p>手机端</p>
+  <img width="938" height="1454" alt="20261203131653" src="https://github.com/user-attachments/assets/18796ba3-ffca-4c48-b2c8-12e920745a62" />
 </p>
 
 ## 功能特性
@@ -17,7 +20,7 @@
 
 | 平台          | 最低版本                | 包名 / Bundle ID          | 说明                                                |
 | ----------- | ------------------- | ----------------------- | ------------------------------------------------- |
-| **Android** | Android 5.0（API 21） | `com.debugly.aura`      | 需支持 OpenGL ES 3.0；支持 Android TV / Google TV 及手机平板 |
+| **Android** | Android 5.0（API 21） | `com.debugly.aura`      | 支持 Android TV 和手机平板 |
 | **macOS**   | macOS 12.0          | `cn.debugly.AuraPlayer` | 支持 Apple Silicon（arm64）与 Intel（x86\_64）           |
 
 
@@ -44,7 +47,7 @@ brew install --cask aura
 
 或在 GitHub 仓库的 **Releases** 页面下载 `Aura-macos-<版本>.zip`，解压后将 `AuraPlayer.app` 拖入「应用程序」文件夹。
 
-> [!NOTE]
+> \[!NOTE\]
 > 由于当前版本未进行 Apple 开发者签名，首次打开时可能会被 macOS Gatekeeper 拦截，提示「无法打开“AuraPlayer”，因为它来自身份不明的开发者」。请在终端执行以下命令解除拦截：
 >
 > ```sh
