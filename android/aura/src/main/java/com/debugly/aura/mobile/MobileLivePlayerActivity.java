@@ -894,15 +894,32 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
     }
 
     private void releasePlayer() {
-        if (mPlayer != null) {
+        final FSPlayer old = mPlayer;
+        mPlayer = null;
+        mIsPrepared = false;
+        if (old != null) {
             try {
-                mPlayer.stop();
-                mPlayer.release();
+                old.setOnPreparedListener(null);
+                old.setOnVideoSizeChangedListener(null);
+                old.setOnInfoListener(null);
+                old.setOnErrorListener(null);
+                old.setDisplay(null);
             } catch (Exception ignored) {
             }
-            mPlayer = null;
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        old.stop();
+                    } catch (Exception ignored) {
+                    }
+                    try {
+                        old.release();
+                    } catch (Exception ignored) {
+                    }
+                }
+            }, "aura-live-release").start();
         }
-        mIsPrepared = false;
     }
 
     private void enterPipIfSupported() {

@@ -986,15 +986,32 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
     }
 
     private void releasePlayer() {
-        if (mPlayer != null) {
+        final FSPlayer old = mPlayer;
+        mPlayer = null;
+        mIsPrepared = false;
+        if (old != null) {
             try {
-                mPlayer.stop();
-                mPlayer.release();
+                old.setOnPreparedListener(null);
+                old.setOnInfoListener(null);
+                old.setOnCompletionListener(null);
+                old.setOnErrorListener(null);
+                old.setDisplay(null);
             } catch (Exception ignored) {
             }
-            mPlayer = null;
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        old.stop();
+                    } catch (Exception ignored) {
+                    }
+                    try {
+                        old.release();
+                    } catch (Exception ignored) {
+                    }
+                }
+            }, "aura-vod-release").start();
         }
-        mIsPrepared = false;
     }
 
     private void togglePlayPause() {
