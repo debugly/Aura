@@ -1758,14 +1758,19 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                         stTv.setText("已离线缓存 · " + MobileDownloadManager.formatFileSize(task.downloadedBytes) + " · 点击本地播放");
                         stTv.setTextColor(MobileUiKit.COLOR_SUCCESS);
                     } else if (isActive) {
-                        String detail = task.status == MobileDownloadManager.STATUS_QUEUED
-                                ? "排队等待下载…"
-                                : ("正在下载 " + task.progress + "%"
-                                + (task.totalSegments > 0
-                                ? (" (" + task.completedSegments + "/" + task.totalSegments + " 分片)")
-                                : (" · " + MobileDownloadManager.formatFileSize(task.downloadedBytes))));
-                        stTv.setText(detail + " · 点击暂停");
-                        stTv.setTextColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
+                        if (task.retryAttempt > 0 && !TextUtils.isEmpty(task.errorMessage)) {
+                            stTv.setText(task.errorMessage + " · 点击暂停");
+                            stTv.setTextColor(MobileUiKit.COLOR_WARNING);
+                        } else {
+                            String detail = task.status == MobileDownloadManager.STATUS_QUEUED
+                                    ? "排队等待下载…"
+                                    : ("正在下载 " + task.progress + "%"
+                                    + (task.totalSegments > 0
+                                    ? (" (" + task.completedSegments + "/" + task.totalSegments + " 分片)")
+                                    : (" · " + MobileDownloadManager.formatFileSize(task.downloadedBytes))));
+                            stTv.setText(detail + " · 点击暂停");
+                            stTv.setTextColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
+                        }
                     } else if (isPaused) {
                         stTv.setText("已暂停 (" + task.progress + "%) · 点击继续下载");
                         stTv.setTextColor(MobileUiKit.COLOR_WARNING);

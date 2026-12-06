@@ -192,13 +192,6 @@ public final class MobileProfilePanel extends LinearLayout {
         titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
         titleTv.setTypeface(Typeface.DEFAULT_BOLD);
         titleRow.addView(titleTv);
-
-        TextView syncBadge = MobileUiKit.makeTag(ctx, "JSON 本地档案", MobileUiKit.COLOR_ACCENT_BRIGHT);
-        syncBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
-        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        badgeLp.leftMargin = MobileUiKit.dp(ctx, 8);
-        titleRow.addView(syncBadge, badgeLp);
         titleCol.addView(titleRow);
 
         mHeaderContainer.addView(titleCol, new LinearLayout.LayoutParams(
@@ -528,7 +521,7 @@ public final class MobileProfilePanel extends LinearLayout {
                 mEmptyIconView.setIconType(MobileUiKit.PlayerIconView.ICON_HISTORY);
                 mEmptyIconView.setIconColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
                 mEmptyTitleTv.setText("还没有播放记录");
-                mEmptySubTv.setText("在首页观看任意剧集时会自动保存进度到本地 JSON，随时从这里继续播放");
+                mEmptySubTv.setText("在首页观看任意剧集时会自动保存进度，随时从这里继续播放");
                 mEmptyStateView.setVisibility(VISIBLE);
             } else {
                 mRecyclerView.setVisibility(VISIBLE);
@@ -1235,10 +1228,10 @@ public final class MobileProfilePanel extends LinearLayout {
             LinearLayout card = new LinearLayout(ctx);
             card.setOrientation(HORIZONTAL);
             card.setGravity(Gravity.CENTER_VERTICAL);
-            card.setClickable(true);
+            card.setClickable(false);
             int pad = MobileUiKit.dp(ctx, 10);
             card.setPadding(pad, pad, pad, pad);
-            card.setBackground(MobileUiKit.rippleRounded(
+            card.setBackground(MobileUiKit.roundedRect(
                     MobileUiKit.COLOR_BG_SURFACE,
                     MobileUiKit.dp(ctx, 14),
                     MobileUiKit.COLOR_BORDER_SUBTLE,
@@ -1310,12 +1303,6 @@ public final class MobileProfilePanel extends LinearLayout {
             topRow.addView(titleTv, new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-            MobileUiKit.PlayerIconView primaryIconBtn = new MobileUiKit.PlayerIconView(
-                    ctx, MobileUiKit.PlayerIconView.ICON_PAUSE, 15.5f);
-            primaryIconBtn.setIconColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
-            topRow.addView(primaryIconBtn, new LinearLayout.LayoutParams(
-                    MobileUiKit.dp(ctx, 30), MobileUiKit.dp(ctx, 30)));
-
             MobileUiKit.PlayerIconView deleteBtn = new MobileUiKit.PlayerIconView(
                     ctx, MobileUiKit.PlayerIconView.ICON_TRASH, 15f);
             deleteBtn.setIconColor(MobileUiKit.COLOR_TEXT_MUTED);
@@ -1348,13 +1335,13 @@ public final class MobileProfilePanel extends LinearLayout {
             ptLp.topMargin = MobileUiKit.dp(ctx, 8);
             infoCol.addView(progressTrack, ptLp);
 
-            // Bottom status + action pill
+            // Bottom status + interactive status icon button (no text label)
             LinearLayout bottomRow = new LinearLayout(ctx);
             bottomRow.setOrientation(HORIZONTAL);
             bottomRow.setGravity(Gravity.CENTER_VERTICAL);
             LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            brLp.topMargin = MobileUiKit.dp(ctx, 8);
+            brLp.topMargin = MobileUiKit.dp(ctx, 6);
 
             TextView detailTv = new TextView(ctx);
             detailTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
@@ -1363,19 +1350,18 @@ public final class MobileProfilePanel extends LinearLayout {
             bottomRow.addView(detailTv, new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-            TextView actionPill = MobileUiKit.makeTag(ctx, "离线播放", MobileUiKit.COLOR_SUCCESS);
-            actionPill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-            actionPill.setTypeface(Typeface.DEFAULT_BOLD);
-            LinearLayout.LayoutParams apLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            apLp.leftMargin = MobileUiKit.dp(ctx, 8);
-            bottomRow.addView(actionPill, apLp);
+            MobileUiKit.PlayerIconView statusIconBtn = new MobileUiKit.PlayerIconView(
+                    ctx, MobileUiKit.PlayerIconView.ICON_PLAY, 15.5f);
+            LinearLayout.LayoutParams siLp = new LinearLayout.LayoutParams(
+                    MobileUiKit.dp(ctx, 32), MobileUiKit.dp(ctx, 32));
+            siLp.leftMargin = MobileUiKit.dp(ctx, 8);
+            bottomRow.addView(statusIconBtn, siLp);
 
             infoCol.addView(bottomRow, brLp);
             card.addView(infoCol, infoLp);
 
             return new DownloadVH(card, posterImg, monogram, statusCorner, titleTv, epTv,
-                    progressTrack, progressFill, detailTv, actionPill, primaryIconBtn, deleteBtn);
+                    progressTrack, progressFill, detailTv, statusIconBtn, deleteBtn);
         }
 
         @Override
@@ -1402,12 +1388,12 @@ public final class MobileProfilePanel extends LinearLayout {
                 holder.progressTrack.setVisibility(GONE);
                 holder.detailTv.setText("本地已缓存 · " + MobileDownloadManager.formatFileSize(task.downloadedBytes));
                 holder.detailTv.setTextColor(MobileUiKit.COLOR_SUCCESS);
-                holder.actionPill.setText("本地播放");
-                holder.actionPill.setTextColor(MobileUiKit.COLOR_SUCCESS);
-                holder.actionPill.setBackground(MobileUiKit.roundedRect(
-                        Color.parseColor("#2430D158"), MobileUiKit.dp(mActivity, 6),
+                holder.statusIconBtn.setIconType(MobileUiKit.PlayerIconView.ICON_PLAY);
+                holder.statusIconBtn.setIconColor(MobileUiKit.COLOR_SUCCESS);
+                holder.statusIconBtn.setContentDescription("本地播放");
+                holder.statusIconBtn.setBackground(MobileUiKit.rippleRounded(
+                        Color.parseColor("#2430D158"), MobileUiKit.dp(mActivity, 16),
                         Color.parseColor("#6630D158"), MobileUiKit.dp(mActivity, 1)));
-                holder.primaryIconBtn.setVisibility(GONE);
             } else {
                 holder.progressTrack.setVisibility(VISIBLE);
                 final float fraction = Math.max(0.02f, task.progress / 100f);
@@ -1435,13 +1421,14 @@ public final class MobileProfilePanel extends LinearLayout {
                     });
                 }
 
-                holder.primaryIconBtn.setVisibility(VISIBLE);
                 if (isDownloading || isQueued) {
                     holder.statusCorner.setText(isQueued ? "排队" : (task.progress + "%"));
                     holder.statusCorner.setBackground(MobileUiKit.roundedRect(
                             Color.parseColor("#CC0A84FF"), MobileUiKit.dp(mActivity, 5), 0, 0));
                     String progressDesc;
-                    if (isQueued) {
+                    if (task.retryAttempt > 0 && !TextUtils.isEmpty(task.errorMessage)) {
+                        progressDesc = task.errorMessage;
+                    } else if (isQueued) {
                         progressDesc = "排队等待下载…";
                     } else if (task.totalSegments > 0) {
                         progressDesc = task.completedSegments + "/" + task.totalSegments + " 分片 · "
@@ -1453,14 +1440,15 @@ public final class MobileProfilePanel extends LinearLayout {
                         progressDesc = "已下载 " + MobileDownloadManager.formatFileSize(task.downloadedBytes);
                     }
                     holder.detailTv.setText(progressDesc);
-                    holder.detailTv.setTextColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
-                    holder.actionPill.setText("暂停");
-                    holder.actionPill.setTextColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
-                    holder.actionPill.setBackground(MobileUiKit.roundedRect(
-                            Color.parseColor("#240A84FF"), MobileUiKit.dp(mActivity, 6),
+                    holder.detailTv.setTextColor(task.retryAttempt > 0
+                            ? MobileUiKit.COLOR_WARNING
+                            : MobileUiKit.COLOR_ACCENT_BRIGHT);
+                    holder.statusIconBtn.setIconType(MobileUiKit.PlayerIconView.ICON_PAUSE);
+                    holder.statusIconBtn.setIconColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
+                    holder.statusIconBtn.setContentDescription("暂停下载");
+                    holder.statusIconBtn.setBackground(MobileUiKit.rippleRounded(
+                            Color.parseColor("#240A84FF"), MobileUiKit.dp(mActivity, 16),
                             Color.parseColor("#665AC8FA"), MobileUiKit.dp(mActivity, 1)));
-                    holder.primaryIconBtn.setIconType(MobileUiKit.PlayerIconView.ICON_PAUSE);
-                    holder.primaryIconBtn.setIconColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
                 } else if (isPaused) {
                     holder.statusCorner.setText("暂停");
                     holder.statusCorner.setBackground(MobileUiKit.roundedRect(
@@ -1468,32 +1456,31 @@ public final class MobileProfilePanel extends LinearLayout {
                     holder.detailTv.setText("已暂停 · " + task.progress + "% · "
                             + MobileDownloadManager.formatFileSize(task.downloadedBytes));
                     holder.detailTv.setTextColor(MobileUiKit.COLOR_WARNING);
-                    holder.actionPill.setText("继续下载");
-                    holder.actionPill.setTextColor(MobileUiKit.COLOR_WARNING);
-                    holder.actionPill.setBackground(MobileUiKit.roundedRect(
-                            Color.parseColor("#24FF9F0A"), MobileUiKit.dp(mActivity, 6),
+                    holder.statusIconBtn.setIconType(MobileUiKit.PlayerIconView.ICON_PLAY);
+                    holder.statusIconBtn.setIconColor(MobileUiKit.COLOR_WARNING);
+                    holder.statusIconBtn.setContentDescription("继续下载");
+                    holder.statusIconBtn.setBackground(MobileUiKit.rippleRounded(
+                            Color.parseColor("#24FF9F0A"), MobileUiKit.dp(mActivity, 16),
                             Color.parseColor("#66FF9F0A"), MobileUiKit.dp(mActivity, 1)));
-                    holder.primaryIconBtn.setIconType(MobileUiKit.PlayerIconView.ICON_PLAY);
-                    holder.primaryIconBtn.setIconColor(MobileUiKit.COLOR_WARNING);
                 } else {
                     holder.statusCorner.setText("失败");
                     holder.statusCorner.setBackground(MobileUiKit.roundedRect(
                             Color.parseColor("#CCFF453A"), MobileUiKit.dp(mActivity, 5), 0, 0));
                     holder.detailTv.setText(!TextUtils.isEmpty(task.errorMessage) ? task.errorMessage : "下载失败");
                     holder.detailTv.setTextColor(MobileUiKit.COLOR_DANGER);
-                    holder.actionPill.setText("重试");
-                    holder.actionPill.setTextColor(MobileUiKit.COLOR_DANGER);
-                    holder.actionPill.setBackground(MobileUiKit.roundedRect(
-                            Color.parseColor("#24FF453A"), MobileUiKit.dp(mActivity, 6),
+                    holder.statusIconBtn.setIconType(MobileUiKit.PlayerIconView.ICON_REFRESH);
+                    holder.statusIconBtn.setIconColor(MobileUiKit.COLOR_DANGER);
+                    holder.statusIconBtn.setContentDescription("重试下载");
+                    holder.statusIconBtn.setBackground(MobileUiKit.rippleRounded(
+                            Color.parseColor("#24FF453A"), MobileUiKit.dp(mActivity, 16),
                             Color.parseColor("#66FF453A"), MobileUiKit.dp(mActivity, 1)));
-                    holder.primaryIconBtn.setIconType(MobileUiKit.PlayerIconView.ICON_REFRESH);
-                    holder.primaryIconBtn.setIconColor(MobileUiKit.COLOR_DANGER);
                 }
             }
 
             loadPosterIfChanged(task.getBestPosterPathOrUrl(), holder.posterImg);
 
-            OnClickListener primaryClick = new OnClickListener() {
+            holder.itemView.setOnClickListener(null);
+            holder.statusIconBtn.setOnClickListener(new OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     if (isDone) {
@@ -1506,9 +1493,7 @@ public final class MobileProfilePanel extends LinearLayout {
                         dm.resumeTask(task.taskId);
                     }
                 }
-            };
-            holder.itemView.setOnClickListener(primaryClick);
-            holder.primaryIconBtn.setOnClickListener(primaryClick);
+            });
 
             holder.deleteBtn.setOnClickListener(new OnClickListener() {
                 @Override
@@ -1533,8 +1518,7 @@ public final class MobileProfilePanel extends LinearLayout {
             final FrameLayout progressTrack;
             final View progressFill;
             final TextView detailTv;
-            final TextView actionPill;
-            final MobileUiKit.PlayerIconView primaryIconBtn;
+            final MobileUiKit.PlayerIconView statusIconBtn;
             final MobileUiKit.PlayerIconView deleteBtn;
 
             DownloadVH(View itemView,
@@ -1546,8 +1530,7 @@ public final class MobileProfilePanel extends LinearLayout {
                        FrameLayout progressTrack,
                        View progressFill,
                        TextView detailTv,
-                       TextView actionPill,
-                       MobileUiKit.PlayerIconView primaryIconBtn,
+                       MobileUiKit.PlayerIconView statusIconBtn,
                        MobileUiKit.PlayerIconView deleteBtn) {
                 super(itemView);
                 this.posterImg = posterImg;
@@ -1558,8 +1541,7 @@ public final class MobileProfilePanel extends LinearLayout {
                 this.progressTrack = progressTrack;
                 this.progressFill = progressFill;
                 this.detailTv = detailTv;
-                this.actionPill = actionPill;
-                this.primaryIconBtn = primaryIconBtn;
+                this.statusIconBtn = statusIconBtn;
                 this.deleteBtn = deleteBtn;
             }
         }

@@ -65,7 +65,11 @@ public final class MobileDownloadManager {
     private static final String DIR_POSTERS = "posters";
     private static final int MAX_CONCURRENT_TASKS = 2;
     private static final int HLS_SEGMENT_THREADS = 3;
-    private static final int SEGMENT_MAX_RETRIES = 3;
+    private static final int SEGMENT_MAX_RETRIES = 4;
+    private static final int PLAYLIST_MAX_RETRIES = 3;
+    private static final int DIRECT_MAX_RETRIES = 4;
+    private static final int TASK_MAX_AUTO_RETRIES = 3;
+    private static final long[] TASK_RETRY_BACKOFF_MS = new long[]{2000L, 5000L, 10000L};
 
     public interface DownloadListener {
         void onDownloadsChanged();
@@ -91,6 +95,7 @@ public final class MobileDownloadManager {
         public int totalSegments = 0;
         public long downloadedBytes = 0L;
         public long totalBytes = 0L;
+        public int retryAttempt = 0;
         public String errorMessage = "";
         public long createdAt = 0L;
         public long updatedAt = 0L;
@@ -522,6 +527,7 @@ public final class MobileDownloadManager {
                 return;
             }
             t.status = STATUS_DOWNLOADING;
+            t.retryAttempt = 0;
             t.errorMessage = "";
             t.updatedAt = System.currentTimeMillis();
             mUpdatedAt = t.updatedAt;
@@ -539,69 +545,109 @@ public final class MobileDownloadManager {
         // Cache poster locally for offline display
         cachePosterIfAvailable(taskId, snapshot.vodItem != null ? snapshot.vodItem.vodPic : null);
 
-        try {
+        Exception lastTaskError = null;
+        for (int taskAttempt = 0; taskAttempt <= TASK_MAX_AUTO_RETRIES; taskAttempt++) {
             if (cancelFlag.get()) {
                 markPausedIfNotDeleted(taskId);
                 return;
             }
-
-            // Step 1: Resolve web share pages if needed
-            String resolved = !TextUtils.isEmpty(snapshot.resolvedUrl)
-                    ? snapshot.resolvedUrl
-                    : TVBoxSourceManager.getInstance(mAppContext).resolvePlayableUrlSync(snapshot.rawUrl);
-            if (TextUtils.isEmpty(resolved)) {
-                throw new Exception("无法解析下载地址");
-            }
-            synchronized (mLock) {
-                DownloadTask t = findTaskLockedById(taskId);
-                if (t == null) return;
-                t.resolvedUrl = resolved;
+            if (taskAttempt > 0) {
+                long delayMs = TASK_RETRY_BACKOFF_MS[Math.min(taskAttempt - 1, TASK_RETRY_BACKOFF_MS.length - 1)];
+                updateTaskRetryState(taskId, taskAttempt,
+                        "网络波动，第 " + taskAttempt + "/" + TASK_MAX_AUTO_RETRIES + " 次自动重试中…");
+                if (!sleepCancelable(delayMs, cancelFlag)) {
+                    markPausedIfNotDeleted(taskId);
+                    return;
+                }
             }
 
-            if (cancelFlag.get()) {
-                markPausedIfNotDeleted(taskId);
-                return;
-            }
+            try {
+                // Step 1: Resolve web share pages if needed (retryable on transient error)
+                String resolved;
+                synchronized (mLock) {
+                    DownloadTask cur = findTaskLockedById(taskId);
+                    if (cur == null) return;
+                    resolved = cur.resolvedUrl;
+                }
+                if (TextUtils.isEmpty(resolved)) {
+                    resolved = TVBoxSourceManager.getInstance(mAppContext).resolvePlayableUrlSync(snapshot.rawUrl);
+                }
+                if (TextUtils.isEmpty(resolved)) {
+                    throw new Exception("无法解析下载地址");
+                }
+                synchronized (mLock) {
+                    DownloadTask t = findTaskLockedById(taskId);
+                    if (t == null) return;
+                    t.resolvedUrl = resolved;
+                    t.retryAttempt = 0;
+                    t.errorMessage = "";
+                }
+                if (taskAttempt > 0) {
+                    notifyListeners();
+                }
 
-            // Step 2: Detect HLS (.m3u8) vs direct stream
-            boolean looksHls = isLikelyHlsUrl(resolved);
-            String preloadedPlaylist = null;
-            String effectiveUrl = resolved;
+                if (cancelFlag.get()) {
+                    markPausedIfNotDeleted(taskId);
+                    return;
+                }
 
-            if (!looksHls) {
-                ProbeResult probe = probeStreamType(resolved);
-                if (probe != null && probe.isHls) {
-                    looksHls = true;
-                    preloadedPlaylist = probe.playlistText;
-                    if (!TextUtils.isEmpty(probe.finalUrl)) {
-                        effectiveUrl = probe.finalUrl;
+                // Step 2: Detect HLS (.m3u8) vs direct stream
+                boolean looksHls = isLikelyHlsUrl(resolved);
+                String preloadedPlaylist = null;
+                String effectiveUrl = resolved;
+
+                if (!looksHls) {
+                    ProbeResult probe = probeStreamTypeWithRetry(resolved, cancelFlag);
+                    if (cancelFlag.get()) {
+                        markPausedIfNotDeleted(taskId);
+                        return;
+                    }
+                    if (probe != null && probe.isHls) {
+                        looksHls = true;
+                        preloadedPlaylist = probe.playlistText;
+                        if (!TextUtils.isEmpty(probe.finalUrl)) {
+                            effectiveUrl = probe.finalUrl;
+                        }
                     }
                 }
-            }
 
-            if (looksHls) {
-                downloadHlsStream(taskId, effectiveUrl, preloadedPlaylist, taskDir, cancelFlag);
-            } else {
-                downloadDirectStream(taskId, effectiveUrl, taskDir, cancelFlag);
-            }
-        } catch (Exception e) {
-            if (cancelFlag.get()) {
-                markPausedIfNotDeleted(taskId);
-                return;
-            }
-            String msg = !TextUtils.isEmpty(e.getMessage()) ? e.getMessage() : "下载失败";
-            synchronized (mLock) {
-                DownloadTask t = findTaskLockedById(taskId);
-                if (t != null && t.status != STATUS_PAUSED) {
-                    t.status = STATUS_FAILED;
-                    t.errorMessage = msg;
-                    t.updatedAt = System.currentTimeMillis();
-                    mUpdatedAt = t.updatedAt;
-                    schedulePersistLocked();
+                if (looksHls) {
+                    downloadHlsStream(taskId, effectiveUrl, preloadedPlaylist, taskDir, cancelFlag);
+                } else {
+                    downloadDirectStream(taskId, effectiveUrl, taskDir, cancelFlag);
                 }
+                return; // Completed or cleanly paused
+            } catch (NonRetryableHttpException nonRetryable) {
+                lastTaskError = nonRetryable;
+                break;
+            } catch (Exception e) {
+                if (cancelFlag.get()) {
+                    markPausedIfNotDeleted(taskId);
+                    return;
+                }
+                lastTaskError = e;
             }
-            notifyListeners();
         }
+
+        if (cancelFlag.get()) {
+            markPausedIfNotDeleted(taskId);
+            return;
+        }
+        String msg = lastTaskError != null && !TextUtils.isEmpty(lastTaskError.getMessage())
+                ? lastTaskError.getMessage()
+                : "下载失败";
+        synchronized (mLock) {
+            DownloadTask t = findTaskLockedById(taskId);
+            if (t != null && t.status != STATUS_PAUSED && t.status != STATUS_COMPLETED) {
+                t.status = STATUS_FAILED;
+                t.retryAttempt = 0;
+                t.errorMessage = msg;
+                t.updatedAt = System.currentTimeMillis();
+                mUpdatedAt = t.updatedAt;
+                schedulePersistLocked();
+            }
+        }
+        notifyListeners();
     }
 
     private void cachePosterIfAvailable(String taskId, String posterUrl) {
@@ -683,7 +729,11 @@ public final class MobileDownloadManager {
                 return;
             }
             if (TextUtils.isEmpty(text)) {
-                FetchedText fetched = fetchTextWithFinalUrl(currentUrl);
+                FetchedText fetched = fetchTextWithFinalUrlRetry(currentUrl, cancelFlag);
+                if (fetched == null) {
+                    markPausedIfNotDeleted(taskId);
+                    return;
+                }
                 text = fetched.text;
                 if (!TextUtils.isEmpty(fetched.finalUrl)) {
                     currentUrl = fetched.finalUrl;
@@ -943,73 +993,119 @@ public final class MobileDownloadManager {
         File finalFile = new File(taskDir, "media" + ext);
         File partFile = new File(taskDir, "media" + ext + ".part");
 
-        long existingBytes = partFile.exists() ? partFile.length() : 0L;
-        HttpURLConnection conn = TVBoxSourceManager.openHttpConnection(new URL(mediaUrl), 15000, 30000);
-        if (existingBytes > 0L) {
-            conn.setRequestProperty("Range", "bytes=" + existingBytes + "-");
-        }
-
-        try {
-            int code = conn.getResponseCode();
-            if (code == 416 && existingBytes > 0L) {
-                // Range not satisfiable -> restart cleanly from 0
-                conn.disconnect();
-                //noinspection ResultOfMethodCallIgnored
-                partFile.delete();
-                existingBytes = 0L;
-                conn = TVBoxSourceManager.openHttpConnection(new URL(mediaUrl), 15000, 30000);
-                code = conn.getResponseCode();
+        Exception lastErr = null;
+        for (int attempt = 0; attempt < DIRECT_MAX_RETRIES; attempt++) {
+            if (cancelFlag.get()) {
+                markPausedIfNotDeleted(taskId);
+                return;
             }
-            if (code >= 400) {
-                throw new Exception("HTTP 错误 " + code);
-            }
-
-            boolean append = (code == 206 && existingBytes > 0L);
-            long contentLen = getContentLengthCompat(conn);
-            long totalBytes = contentLen > 0L ? (append ? existingBytes + contentLen : contentLen) : 0L;
-            long downloaded = append ? existingBytes : 0L;
-
-            updateTaskProgress(taskId, 0, 0, downloaded, totalBytes, true);
-
-            long lastUiMs = SystemClock.elapsedRealtime();
-            byte[] buf = new byte[32 * 1024];
-            try (InputStream in = conn.getInputStream();
-                 FileOutputStream fos = new FileOutputStream(partFile, append)) {
-                int n;
-                while ((n = in.read(buf)) != -1) {
-                    if (cancelFlag.get()) {
-                        fos.flush();
-                        updateTaskProgress(taskId, 0, 0, downloaded, totalBytes, true);
-                        markPausedIfNotDeleted(taskId);
-                        return;
-                    }
-                    fos.write(buf, 0, n);
-                    downloaded += n;
-                    long nowMs = SystemClock.elapsedRealtime();
-                    if (nowMs - lastUiMs >= 260L) {
-                        lastUiMs = nowMs;
-                        updateTaskProgress(taskId, 0, 0, downloaded, totalBytes, false);
-                    }
+            if (attempt > 0) {
+                long backoffMs = 1000L * (1L << Math.min(attempt - 1, 3));
+                if (!sleepCancelable(backoffMs, cancelFlag)) {
+                    markPausedIfNotDeleted(taskId);
+                    return;
                 }
-                fos.flush();
             }
 
-            if (downloaded <= 0L) {
-                throw new Exception("下载内容为空");
-            }
+            long existingBytes = partFile.exists() ? partFile.length() : 0L;
+            HttpURLConnection conn = null;
+            try {
+                conn = TVBoxSourceManager.openHttpConnection(new URL(mediaUrl), 15000, 30000);
+                if (existingBytes > 0L) {
+                    conn.setRequestProperty("Range", "bytes=" + existingBytes + "-");
+                }
+                int code = conn.getResponseCode();
+                if (code == 416 && existingBytes > 0L) {
+                    // Range not satisfiable -> restart cleanly from 0
+                    conn.disconnect();
+                    //noinspection ResultOfMethodCallIgnored
+                    partFile.delete();
+                    existingBytes = 0L;
+                    conn = TVBoxSourceManager.openHttpConnection(new URL(mediaUrl), 15000, 30000);
+                    code = conn.getResponseCode();
+                }
+                if (code == 404 || code == 410) {
+                    throw new NonRetryableHttpException("资源不存在 (HTTP " + code + ")");
+                }
+                if (code >= 400) {
+                    throw new Exception("HTTP 错误 " + code);
+                }
 
-            if (finalFile.exists()) {
-                //noinspection ResultOfMethodCallIgnored
-                finalFile.delete();
-            }
-            if (!partFile.renameTo(finalFile)) {
-                throw new Exception("保存本地文件失败");
-            }
+                boolean append = (code == 206 && existingBytes > 0L);
+                long contentLen = getContentLengthCompat(conn);
+                long totalBytes = contentLen > 0L ? (append ? existingBytes + contentLen : contentLen) : 0L;
+                long downloaded = append ? existingBytes : 0L;
 
-            markCompleted(taskId, finalFile.getAbsolutePath(), 0, finalFile.length());
-        } finally {
-            conn.disconnect();
+                updateTaskProgress(taskId, 0, 0, downloaded, totalBytes, true);
+
+                long lastUiMs = SystemClock.elapsedRealtime();
+                byte[] buf = new byte[32 * 1024];
+                try (InputStream in = conn.getInputStream();
+                     FileOutputStream fos = new FileOutputStream(partFile, append)) {
+                    int n;
+                    while ((n = in.read(buf)) != -1) {
+                        if (cancelFlag.get()) {
+                            fos.flush();
+                            updateTaskProgress(taskId, 0, 0, downloaded, totalBytes, true);
+                            markPausedIfNotDeleted(taskId);
+                            return;
+                        }
+                        fos.write(buf, 0, n);
+                        downloaded += n;
+                        long nowMs = SystemClock.elapsedRealtime();
+                        if (nowMs - lastUiMs >= 260L) {
+                            lastUiMs = nowMs;
+                            updateTaskProgress(taskId, 0, 0, downloaded, totalBytes, false);
+                        }
+                    }
+                    fos.flush();
+                }
+
+                if (downloaded <= 0L) {
+                    throw new Exception("下载内容为空");
+                }
+                if (totalBytes > 0L && downloaded < totalBytes) {
+                    throw new Exception("连接提前中断 (" + downloaded + "/" + totalBytes + ")");
+                }
+
+                if (finalFile.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    finalFile.delete();
+                }
+                if (!partFile.renameTo(finalFile)) {
+                    throw new Exception("保存本地文件失败");
+                }
+
+                markCompleted(taskId, finalFile.getAbsolutePath(), 0, finalFile.length());
+                return;
+            } catch (NonRetryableHttpException nre) {
+                throw nre;
+            } catch (Exception e) {
+                lastErr = e;
+                if (cancelFlag.get()) {
+                    markPausedIfNotDeleted(taskId);
+                    return;
+                }
+            } finally {
+                if (conn != null) {
+                    conn.disconnect();
+                }
+            }
         }
+        if (lastErr != null) {
+            throw lastErr;
+        }
+    }
+
+    private void updateTaskRetryState(String taskId, int retryAttempt, String statusMsg) {
+        synchronized (mLock) {
+            DownloadTask t = findTaskLockedById(taskId);
+            if (t == null) return;
+            t.retryAttempt = retryAttempt;
+            t.errorMessage = statusMsg != null ? statusMsg : "";
+            t.updatedAt = System.currentTimeMillis();
+        }
+        notifyListeners();
     }
 
     // ==================== State Updates ====================
@@ -1064,6 +1160,7 @@ public final class MobileDownloadManager {
             }
             t.downloadedBytes = finalBytes;
             t.totalBytes = finalBytes;
+            t.retryAttempt = 0;
             t.errorMessage = "";
             t.completedAt = now;
             t.updatedAt = now;
@@ -1094,65 +1191,125 @@ public final class MobileDownloadManager {
         return pathOnly.endsWith(".m3u8") || lower.contains(".m3u8?");
     }
 
-    private static ProbeResult probeStreamType(String urlStr) {
-        HttpURLConnection conn = null;
-        try {
-            conn = TVBoxSourceManager.openHttpConnection(new URL(urlStr), 10000, 12000);
-            int code = conn.getResponseCode();
-            if (code >= 400) return null;
-            String ct = conn.getContentType();
-            String finalUrl = conn.getURL() != null ? conn.getURL().toString() : urlStr;
-            String ctLower = ct != null ? ct.toLowerCase(Locale.US) : "";
-            boolean ctHls = ctLower.contains("mpegurl") || isLikelyHlsUrl(finalUrl);
-            if (ctHls || ctLower.startsWith("text/")) {
-                byte[] bytes;
-                try (InputStream in = conn.getInputStream()) {
-                    bytes = readStreamBytes(in, 2 * 1024 * 1024);
-                }
-                String txt = new String(bytes, StandardCharsets.UTF_8);
-                if (txt.trim().startsWith("#EXTM3U") || txt.contains("#EXTINF")) {
-                    ProbeResult pr = new ProbeResult();
-                    pr.isHls = true;
-                    pr.playlistText = txt;
-                    pr.finalUrl = finalUrl;
-                    return pr;
-                }
+    private static final class NonRetryableHttpException extends Exception {
+        NonRetryableHttpException(String message) {
+            super(message);
+        }
+    }
+
+    private static boolean sleepCancelable(long durationMs, AtomicBoolean cancelFlag) {
+        long deadline = SystemClock.elapsedRealtime() + durationMs;
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (cancelFlag != null && cancelFlag.get()) {
+                return false;
             }
-        } catch (Exception ignored) {
-        } finally {
-            if (conn != null) conn.disconnect();
+            long remain = deadline - SystemClock.elapsedRealtime();
+            if (remain <= 0L) break;
+            try {
+                Thread.sleep(Math.min(150L, remain));
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return cancelFlag == null || !cancelFlag.get();
+    }
+
+    private static ProbeResult probeStreamTypeWithRetry(String urlStr, AtomicBoolean cancelFlag) {
+        for (int attempt = 0; attempt < PLAYLIST_MAX_RETRIES; attempt++) {
+            if (cancelFlag.get()) return null;
+            if (attempt > 0 && !sleepCancelable(600L * (1L << (attempt - 1)), cancelFlag)) {
+                return null;
+            }
+            HttpURLConnection conn = null;
+            try {
+                conn = TVBoxSourceManager.openHttpConnection(new URL(urlStr), 10000, 12000);
+                int code = conn.getResponseCode();
+                if (code >= 400) {
+                    if (code == 404 || code == 410) return null;
+                    continue;
+                }
+                String ct = conn.getContentType();
+                String finalUrl = conn.getURL() != null ? conn.getURL().toString() : urlStr;
+                String ctLower = ct != null ? ct.toLowerCase(Locale.US) : "";
+                boolean ctHls = ctLower.contains("mpegurl") || isLikelyHlsUrl(finalUrl);
+                if (ctHls || ctLower.startsWith("text/")) {
+                    byte[] bytes;
+                    try (InputStream in = conn.getInputStream()) {
+                        bytes = readStreamBytes(in, 2 * 1024 * 1024);
+                    }
+                    String txt = new String(bytes, StandardCharsets.UTF_8);
+                    if (txt.trim().startsWith("#EXTM3U") || txt.contains("#EXTINF")) {
+                        ProbeResult pr = new ProbeResult();
+                        pr.isHls = true;
+                        pr.playlistText = txt;
+                        pr.finalUrl = finalUrl;
+                        return pr;
+                    }
+                }
+                return null;
+            } catch (Exception ignored) {
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
         }
         return null;
     }
 
-    private static FetchedText fetchTextWithFinalUrl(String urlStr) throws Exception {
-        HttpURLConnection conn = TVBoxSourceManager.openHttpConnection(new URL(urlStr), 12000, 20000);
-        try {
-            int code = conn.getResponseCode();
-            if (code >= 400) {
-                throw new Exception("HTTP 错误 " + code);
+    private static FetchedText fetchTextWithFinalUrlRetry(String urlStr, AtomicBoolean cancelFlag) throws Exception {
+        Exception lastErr = null;
+        for (int attempt = 0; attempt < PLAYLIST_MAX_RETRIES; attempt++) {
+            if (cancelFlag.get()) return null;
+            if (attempt > 0 && !sleepCancelable(700L * (1L << (attempt - 1)), cancelFlag)) {
+                return null;
             }
-            byte[] bytes;
-            try (InputStream in = conn.getInputStream()) {
-                bytes = readStreamBytes(in, 4 * 1024 * 1024);
+            HttpURLConnection conn = null;
+            try {
+                conn = TVBoxSourceManager.openHttpConnection(new URL(urlStr), 12000, 20000);
+                int code = conn.getResponseCode();
+                if (code == 404 || code == 410) {
+                    throw new NonRetryableHttpException("资源不存在 (HTTP " + code + ")");
+                }
+                if (code >= 400) {
+                    throw new Exception("HTTP 错误 " + code);
+                }
+                byte[] bytes;
+                try (InputStream in = conn.getInputStream()) {
+                    bytes = readStreamBytes(in, 4 * 1024 * 1024);
+                }
+                FetchedText res = new FetchedText();
+                res.text = new String(bytes, StandardCharsets.UTF_8);
+                res.finalUrl = conn.getURL() != null ? conn.getURL().toString() : urlStr;
+                return res;
+            } catch (NonRetryableHttpException nre) {
+                throw nre;
+            } catch (Exception e) {
+                lastErr = e;
+            } finally {
+                if (conn != null) conn.disconnect();
             }
-            FetchedText res = new FetchedText();
-            res.text = new String(bytes, StandardCharsets.UTF_8);
-            res.finalUrl = conn.getURL() != null ? conn.getURL().toString() : urlStr;
-            return res;
-        } finally {
-            conn.disconnect();
         }
+        if (lastErr != null) throw lastErr;
+        return null;
     }
 
     private static byte[] fetchBytesWithRetry(String urlStr, AtomicBoolean cancelFlag) throws Exception {
         Exception lastErr = null;
         for (int attempt = 0; attempt < SEGMENT_MAX_RETRIES; attempt++) {
             if (cancelFlag.get()) return null;
+            if (attempt > 0) {
+                long backoffMs = 600L * (1L << Math.min(attempt - 1, 3));
+                if (!sleepCancelable(backoffMs, cancelFlag)) {
+                    return null;
+                }
+            }
             HttpURLConnection conn = null;
             try {
                 conn = TVBoxSourceManager.openHttpConnection(new URL(urlStr), 12000, 25000);
                 int code = conn.getResponseCode();
+                if (code == 404 || code == 410) {
+                    throw new NonRetryableHttpException("分片不存在 (HTTP " + code + ")");
+                }
                 if (code >= 400) {
                     throw new Exception("HTTP " + code);
                 }
@@ -1166,16 +1323,10 @@ public final class MobileDownloadManager {
                     }
                     return bos.toByteArray();
                 }
+            } catch (NonRetryableHttpException nre) {
+                throw nre;
             } catch (Exception e) {
                 lastErr = e;
-                if (attempt + 1 < SEGMENT_MAX_RETRIES && !cancelFlag.get()) {
-                    try {
-                        Thread.sleep(400L * (attempt + 1));
-                    } catch (InterruptedException ie) {
-                        Thread.currentThread().interrupt();
-                        return null;
-                    }
-                }
             } finally {
                 if (conn != null) conn.disconnect();
             }
@@ -1561,6 +1712,7 @@ public final class MobileDownloadManager {
         t.totalSegments = src.totalSegments;
         t.downloadedBytes = src.downloadedBytes;
         t.totalBytes = src.totalBytes;
+        t.retryAttempt = src.retryAttempt;
         t.errorMessage = src.errorMessage;
         t.createdAt = src.createdAt;
         t.updatedAt = src.updatedAt;
