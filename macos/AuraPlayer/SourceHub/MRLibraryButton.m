@@ -1,11 +1,26 @@
 #import "MRLibraryButton.h"
 
+@interface MRLibraryButtonCell : NSButtonCell
+@end
+
+@implementation MRLibraryButtonCell
+- (void)drawImage:(NSImage *)image withFrame:(NSRect)frame inView:(NSView *)controlView
+{
+    if (self.imagePosition == NSImageLeading && self.title.length) {
+        frame.origin.x -= 4;
+    }
+    [super drawImage:image withFrame:frame inView:controlView];
+}
+@end
+
 @interface MRLibraryButton ()
 @property (nonatomic, strong) NSTrackingArea *hoverArea;
 @property (nonatomic) BOOL hovered;
 @end
 
 @implementation MRLibraryButton
++ (Class)cellClass { return MRLibraryButtonCell.class; }
+
 + (instancetype)buttonWithTitle:(NSString *)title symbol:(NSString *)symbol target:(id)target action:(SEL)action
 {
     MRLibraryButton *button = [self buttonWithTitle:title target:target action:action];
