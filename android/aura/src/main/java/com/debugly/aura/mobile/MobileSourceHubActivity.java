@@ -72,11 +72,22 @@ public class MobileSourceHubActivity extends Activity {
     private final FrameLayout[] mTabIconPills = new FrameLayout[2];
     private final MobileUiKit.PlayerIconView[] mTabIcons = new MobileUiKit.PlayerIconView[2];
     private final TextView[] mTabLabels = new TextView[2];
+    private View mProfileTabBadgeDot;
     private int mActiveTab = TAB_HOME;
 
     private final MobileUserStore.StoreListener mUserStoreListener = new MobileUserStore.StoreListener() {
         @Override
         public void onUserStoreChanged() {
+            if (mProfilePanel != null) {
+                mProfilePanel.refreshData();
+            }
+        }
+    };
+
+    private final MobileDownloadManager.DownloadListener mDownloadListener = new MobileDownloadManager.DownloadListener() {
+        @Override
+        public void onDownloadsChanged() {
+            updateProfileTabDownloadBadge();
             if (mProfilePanel != null) {
                 mProfilePanel.refreshData();
             }
@@ -151,6 +162,8 @@ public class MobileSourceHubActivity extends Activity {
         computeGridMetrics();
         setupUI();
         MobileUserStore.getInstance(this).addListener(mUserStoreListener);
+        MobileDownloadManager.getInstance(this).addListener(mDownloadListener);
+        updateProfileTabDownloadBadge();
         startConfigServer();
         autoLoadLastSubscription();
     }
@@ -158,6 +171,7 @@ public class MobileSourceHubActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        updateProfileTabDownloadBadge();
         if (mProfilePanel != null) {
             mProfilePanel.refreshData();
         }
@@ -166,6 +180,7 @@ public class MobileSourceHubActivity extends Activity {
     @Override
     protected void onDestroy() {
         MobileUserStore.getInstance(this).removeListener(mUserStoreListener);
+        MobileDownloadManager.getInstance(this).removeListener(mDownloadListener);
         AuraConfigHttpServer.getInstance(this).setListener(null);
         super.onDestroy();
     }
@@ -767,6 +782,11 @@ public class MobileSourceHubActivity extends Activity {
             }
 
             @Override
+            public void onOpenDownload(MobileDownloadManager.DownloadTask task) {
+                MobilePlayerActivity.launchFromDownload(MobileSourceHubActivity.this, task);
+            }
+
+            @Override
             public void onOpenConfigScreen() {
                 openConfigScreen();
             }
@@ -832,6 +852,18 @@ public class MobileSourceHubActivity extends Activity {
             iconView.setBackground(null);
             iconPill.addView(iconView, new FrameLayout.LayoutParams(
                     MobileUiKit.dp(this, 24), MobileUiKit.dp(this, 24), Gravity.CENTER));
+            if (i == TAB_PROFILE) {
+                mProfileTabBadgeDot = new View(this);
+                mProfileTabBadgeDot.setBackground(MobileUiKit.roundedRect(
+                        MobileUiKit.COLOR_SUCCESS, MobileUiKit.dp(this, 4),
+                        MobileUiKit.COLOR_BG_SURFACE, MobileUiKit.dp(this, 1)));
+                mProfileTabBadgeDot.setVisibility(View.GONE);
+                FrameLayout.LayoutParams dotLp = new FrameLayout.LayoutParams(
+                        MobileUiKit.dp(this, 8), MobileUiKit.dp(this, 8), Gravity.TOP | Gravity.END);
+                dotLp.topMargin = MobileUiKit.dp(this, 2);
+                dotLp.rightMargin = MobileUiKit.dp(this, 10);
+                iconPill.addView(mProfileTabBadgeDot, dotLp);
+            }
             tabItem.addView(iconPill, new LinearLayout.LayoutParams(
                     MobileUiKit.dp(this, 50), MobileUiKit.dp(this, 28)));
 
@@ -862,6 +894,12 @@ public class MobileSourceHubActivity extends Activity {
         }
 
         return bar;
+    }
+
+    private void updateProfileTabDownloadBadge() {
+        if (mProfileTabBadgeDot == null) return;
+        int active = MobileDownloadManager.getInstance(this).getActiveDownloadCount();
+        mProfileTabBadgeDot.setVisibility(active > 0 ? View.VISIBLE : View.GONE);
     }
 
     private void selectTab(int tabIndex) {

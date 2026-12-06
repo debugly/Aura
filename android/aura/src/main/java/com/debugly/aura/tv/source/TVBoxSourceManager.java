@@ -1370,8 +1370,64 @@ public class TVBoxSourceManager {
             Pattern.compile("[\"']((?:https?://|/)[^\"'\\s]+\\.m3u8[^\"'\\s]*)[\"']", Pattern.CASE_INSENSITIVE)
     };
 
+    public String resolvePlayableUrlSync(String rawUrl) {
+        if (TextUtils.isEmpty(rawUrl) || isDirectMediaStreamUrl(rawUrl)
+                || rawUrl.startsWith("/") || rawUrl.startsWith("file://")) {
+            return rawUrl;
+        }
+        String extracted = null;
+        HttpURLConnection conn = null;
+        try {
+            URL pageUrl = new URL(rawUrl);
+            conn = openHttpConnection(pageUrl, 6000, 8000);
+            String contentType = conn.getContentType();
+            if (!isHtmlOrTextContentType(contentType)) {
+                conn.disconnect();
+                conn = null;
+            } else {
+                try (InputStream in = conn.getInputStream()) {
+                    ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                    byte[] buf = new byte[4096];
+                    int n;
+                    while ((n = in.read(buf)) != -1) {
+                        bos.write(buf, 0, n);
+                        if (bos.size() >= MAX_SHARE_PAGE_BYTES) {
+                            break;
+                        }
+                    }
+                    String html = new String(bos.toByteArray(), StandardCharsets.UTF_8)
+                            .replace("\\/", "/");
+                    for (Pattern pat : M3U8_PATTERNS) {
+                        Matcher m = pat.matcher(html);
+                        if (m.find() && m.groupCount() >= 1) {
+                            String candidate = m.group(1);
+                            if (candidate.startsWith("http://") || candidate.startsWith("https://")) {
+                                extracted = candidate;
+                            } else if (candidate.startsWith("/")) {
+                                extracted = new URI(rawUrl).resolve(candidate).toString();
+                            }
+                            if (!TextUtils.isEmpty(extracted)) {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (conn != null) {
+                try {
+                    conn.disconnect();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        return !TextUtils.isEmpty(extracted) ? extracted : rawUrl;
+    }
+
     public void resolvePlayableUrl(final String rawUrl, final ResolveUrlCallback callback) {
-        if (TextUtils.isEmpty(rawUrl) || isDirectMediaStreamUrl(rawUrl)) {
+        if (TextUtils.isEmpty(rawUrl) || isDirectMediaStreamUrl(rawUrl)
+                || rawUrl.startsWith("/") || rawUrl.startsWith("file://")) {
             if (callback != null) {
                 callback.onResolved(rawUrl);
             }
@@ -1381,56 +1437,7 @@ public class TVBoxSourceManager {
         mNetExecutor.execute(new Runnable() {
             @Override
             public void run() {
-                String extracted = null;
-                HttpURLConnection conn = null;
-                try {
-                    URL pageUrl = new URL(rawUrl);
-                    conn = openHttpConnection(pageUrl, 6000, 8000);
-                    String contentType = conn.getContentType();
-                    if (!isHtmlOrTextContentType(contentType)) {
-                        // Immediate cancel for video/*, audio/*, application/octet-stream, etc.
-                        conn.disconnect();
-                        conn = null;
-                    } else {
-                        try (InputStream in = conn.getInputStream()) {
-                            ByteArrayOutputStream bos = new ByteArrayOutputStream();
-                            byte[] buf = new byte[4096];
-                            int n;
-                            while ((n = in.read(buf)) != -1) {
-                                bos.write(buf, 0, n);
-                                if (bos.size() >= MAX_SHARE_PAGE_BYTES) {
-                                    break;
-                                }
-                            }
-                            String html = new String(bos.toByteArray(), StandardCharsets.UTF_8)
-                                    .replace("\\/", "/");
-                            for (Pattern pat : M3U8_PATTERNS) {
-                                Matcher m = pat.matcher(html);
-                                if (m.find() && m.groupCount() >= 1) {
-                                    String candidate = m.group(1);
-                                    if (candidate.startsWith("http://") || candidate.startsWith("https://")) {
-                                        extracted = candidate;
-                                    } else if (candidate.startsWith("/")) {
-                                        extracted = new URI(rawUrl).resolve(candidate).toString();
-                                    }
-                                    if (!TextUtils.isEmpty(extracted)) {
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } catch (Exception ignored) {
-                } finally {
-                    if (conn != null) {
-                        try {
-                            conn.disconnect();
-                        } catch (Exception ignored) {
-                        }
-                    }
-                }
-
-                final String finalUrl = !TextUtils.isEmpty(extracted) ? extracted : rawUrl;
+                final String finalUrl = resolvePlayableUrlSync(rawUrl);
                 mMainHandler.post(new Runnable() {
                     @Override
                     public void run() {
@@ -1465,39 +1472,49 @@ public class TVBoxSourceManager {
             @Override
             public void run() {
                 Bitmap bmp = null;
-                File diskFile = getDiskCacheFile(urlString);
-                if (diskFile != null && diskFile.exists() && diskFile.length() > 0) {
-                    bmp = BitmapFactory.decodeFile(diskFile.getAbsolutePath());
-                }
+                if (urlString.startsWith("/") || urlString.startsWith("file://")) {
+                    String path = urlString.startsWith("file://") ? Uri.parse(urlString).getPath() : urlString;
+                    if (!TextUtils.isEmpty(path)) {
+                        File localImg = new File(path);
+                        if (localImg.exists() && localImg.length() > 0) {
+                            bmp = BitmapFactory.decodeFile(localImg.getAbsolutePath());
+                        }
+                    }
+                } else {
+                    File diskFile = getDiskCacheFile(urlString);
+                    if (diskFile != null && diskFile.exists() && diskFile.length() > 0) {
+                        bmp = BitmapFactory.decodeFile(diskFile.getAbsolutePath());
+                    }
 
-                if (bmp == null) {
-                    HttpURLConnection conn = null;
-                    try {
-                        conn = openHttpConnection(new URL(urlString), 10000, 15000);
-                        if (conn.getResponseCode() < 400) {
-                            byte[] bytes;
-                            try (InputStream in = conn.getInputStream()) {
-                                bytes = readAllBytes(in);
-                            }
-                            if (bytes.length > 0) {
-                                BitmapFactory.Options opts = new BitmapFactory.Options();
-                                opts.inJustDecodeBounds = true;
-                                BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
-                                opts.inSampleSize = calculateInSampleSize(opts, 360, 520);
-                                opts.inJustDecodeBounds = false;
-                                bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
-                                if (bmp != null && diskFile != null) {
-                                    try (FileOutputStream fos = new FileOutputStream(diskFile)) {
-                                        fos.write(bytes);
-                                    } catch (Exception ignored) {
+                    if (bmp == null) {
+                        HttpURLConnection conn = null;
+                        try {
+                            conn = openHttpConnection(new URL(urlString), 10000, 15000);
+                            if (conn.getResponseCode() < 400) {
+                                byte[] bytes;
+                                try (InputStream in = conn.getInputStream()) {
+                                    bytes = readAllBytes(in);
+                                }
+                                if (bytes.length > 0) {
+                                    BitmapFactory.Options opts = new BitmapFactory.Options();
+                                    opts.inJustDecodeBounds = true;
+                                    BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+                                    opts.inSampleSize = calculateInSampleSize(opts, 360, 520);
+                                    opts.inJustDecodeBounds = false;
+                                    bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+                                    if (bmp != null && diskFile != null) {
+                                        try (FileOutputStream fos = new FileOutputStream(diskFile)) {
+                                            fos.write(bytes);
+                                        } catch (Exception ignored) {
+                                        }
                                     }
                                 }
                             }
-                        }
-                    } catch (Exception ignored) {
-                    } finally {
-                        if (conn != null) {
-                            conn.disconnect();
+                        } catch (Exception ignored) {
+                        } finally {
+                            if (conn != null) {
+                                conn.disconnect();
+                            }
                         }
                     }
                 }

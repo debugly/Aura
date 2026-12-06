@@ -47,6 +47,7 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.debugly.aura.mobile.MobileDownloadManager.DownloadTask;
 import com.debugly.aura.tv.model.TVBoxModels.PlayEpisode;
 import com.debugly.aura.tv.model.TVBoxModels.PlaySource;
 import com.debugly.aura.tv.model.TVBoxModels.PlaylistItemMeta;
@@ -59,6 +60,7 @@ import com.debugly.fsplayer.player.IMediaPlayer;
 import com.debugly.fsplayer.player.misc.FSTrackInfo;
 import com.debugly.fsplayer.player.misc.ITrackInfo;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -152,6 +154,60 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         context.startActivity(intent);
     }
 
+    public static void launchFromDownload(Context context, DownloadTask task) {
+        if (task == null) return;
+        clearPendingLaunchParams();
+        MobileDownloadManager dm = MobileDownloadManager.getInstance(context);
+        List<DownloadTask> sameDramaDone = dm.getCompletedTasksForDrama(task.dramaKey);
+
+        VodItem vod = task.vodItem != null ? MobileUserStore.cloneVodItem(task.vodItem) : new VodItem();
+        if (TextUtils.isEmpty(vod.vodName)) {
+            vod.vodName = task.getDramaTitle();
+        }
+        String localPoster = task.getBestPosterPathOrUrl();
+        if (!TextUtils.isEmpty(localPoster)) {
+            vod.vodPic = localPoster;
+        }
+        if (vod.playSources == null || vod.playSources.isEmpty()) {
+            PlaySource offlineSrc = new PlaySource();
+            offlineSrc.sourceName = !TextUtils.isEmpty(task.sourceName) ? task.sourceName : "离线缓存";
+            if (!sameDramaDone.isEmpty()) {
+                for (DownloadTask done : sameDramaDone) {
+                    offlineSrc.episodes.add(new PlayEpisode(
+                            MobileProfilePanel.extractShortEpisodeLabel(done.episodeTitle, done.episodeIndex),
+                            !TextUtils.isEmpty(done.rawUrl) ? done.rawUrl : done.localPath
+                    ));
+                }
+            } else {
+                offlineSrc.episodes.add(new PlayEpisode(
+                        MobileProfilePanel.extractShortEpisodeLabel(task.episodeTitle, task.episodeIndex),
+                        !TextUtils.isEmpty(task.rawUrl) ? task.rawUrl : task.localPath
+                ));
+            }
+            vod.playSources = new ArrayList<>();
+            vod.playSources.add(offlineSrc);
+        }
+
+        sPendingVodItem = vod;
+        sPendingSite = MobileUserStore.cloneSite(task.site);
+        sPendingSourceName = task.sourceName;
+        sPendingSourceIndex = task.sourceIndex;
+        sPendingStartIndex = task.episodeIndex;
+        sPendingEpisodeTitle = task.episodeTitle;
+        sPendingEpisodeUrl = !TextUtils.isEmpty(task.rawUrl) ? task.rawUrl : task.localPath;
+
+        // Resume saved position if user previously watched this exact episode
+        MobileUserStore.WatchHistoryEntry hist = MobileUserStore.getInstance(context).findWatchHistory(task.dramaKey);
+        if (hist != null && !hist.isNearlyFinished()
+                && (hist.episodeIndex == task.episodeIndex
+                || (!TextUtils.isEmpty(task.episodeTitle) && task.episodeTitle.equals(hist.episodeTitle)))) {
+            sPendingSeekMs = Math.max(0L, hist.positionMs);
+        }
+
+        Intent intent = new Intent(context, MobilePlayerActivity.class);
+        context.startActivity(intent);
+    }
+
     // Core Player
     private FSPlayer mPlayer;
     private FrameLayout mVideoContainer;
@@ -175,6 +231,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
     private FrameLayout mControlsOverlay;
     private LinearLayout mTopControlBar;
     private MobileUiKit.PlayerIconView mOverlayFavBtn;
+    private MobileUiKit.PlayerIconView mOverlayDownloadBtn;
     private TextView mOverlayPipBtn;
     private MobileUiKit.PlayerIconView mLockBtn;
     private LinearLayout mBottomControlBar;
@@ -197,6 +254,23 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
     private LinearLayout mFavActionBtn;
     private MobileUiKit.PlayerIconView mFavActionIcon;
     private TextView mFavActionLabel;
+    private LinearLayout mDownloadActionBtn;
+    private MobileUiKit.PlayerIconView mDownloadActionIcon;
+    private TextView mDownloadActionLabel;
+    private Runnable mRefreshDownloadSheetCallback;
+    private boolean mIsPlayingLocalOffline = false;
+    private final MobileDownloadManager.DownloadListener mDownloadListener = new MobileDownloadManager.DownloadListener() {
+        @Override
+        public void onDownloadsChanged() {
+            updateDownloadButtonVisual();
+            if (mCompanionAdapter != null) {
+                mCompanionAdapter.notifyDataSetChanged();
+            }
+            if (mRefreshDownloadSheetCallback != null) {
+                mRefreshDownloadSheetCallback.run();
+            }
+        }
+    };
     private TextView mCompanionDirectorTv;
     private TextView mCompanionCastTv;
     private TextView mCompanionSynopsisTv;
@@ -342,6 +416,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         mInsetTop = MobileUiKit.getStatusBarHeight(this);
         setupUI();
         applyOrientationLayout();
+        MobileDownloadManager.getInstance(this).addListener(mDownloadListener);
 
         if (mVodItem != null) {
             populateVodInfo();
@@ -395,6 +470,8 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
     @Override
     protected void onDestroy() {
         saveCurrentWatchHistory(true);
+        mRefreshDownloadSheetCallback = null;
+        MobileDownloadManager.getInstance(this).removeListener(mDownloadListener);
         mHandler.removeCallbacksAndMessages(null);
         releasePlayer();
         mReleaseExecutor.shutdown();
@@ -588,6 +665,21 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                 MobileUiKit.dp(this, 36), MobileUiKit.dp(this, 36));
         favOvLp.rightMargin = MobileUiKit.dp(this, 6);
         mTopControlBar.addView(mOverlayFavBtn, favOvLp);
+
+        mOverlayDownloadBtn = new MobileUiKit.PlayerIconView(
+                this, MobileUiKit.PlayerIconView.ICON_DOWNLOAD, 18f);
+        mOverlayDownloadBtn.setIconColor(Color.WHITE);
+        mOverlayDownloadBtn.setContentDescription("离线下载");
+        mOverlayDownloadBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showDownloadEpisodesSheet();
+            }
+        });
+        LinearLayout.LayoutParams dlOvLp = new LinearLayout.LayoutParams(
+                MobileUiKit.dp(this, 36), MobileUiKit.dp(this, 36));
+        dlOvLp.rightMargin = MobileUiKit.dp(this, 6);
+        mTopControlBar.addView(mOverlayDownloadBtn, dlOvLp);
 
         mOverlayEpisodesBtn = makeOverlayChip("选集");
         mOverlayEpisodesBtn.setVisibility(View.GONE);
@@ -872,6 +964,42 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         });
         mDramaActionRow.addView(mFavActionBtn, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        mDownloadActionBtn = new LinearLayout(this);
+        mDownloadActionBtn.setOrientation(LinearLayout.HORIZONTAL);
+        mDownloadActionBtn.setGravity(Gravity.CENTER);
+        mDownloadActionBtn.setClickable(true);
+        mDownloadActionBtn.setPadding(MobileUiKit.dp(this, 14), MobileUiKit.dp(this, 9),
+                MobileUiKit.dp(this, 16), MobileUiKit.dp(this, 9));
+
+        mDownloadActionIcon = new MobileUiKit.PlayerIconView(
+                this, MobileUiKit.PlayerIconView.ICON_DOWNLOAD, 16.5f);
+        mDownloadActionIcon.setClickable(false);
+        mDownloadActionIcon.setFocusable(false);
+        mDownloadActionIcon.setBackground(null);
+        mDownloadActionBtn.addView(mDownloadActionIcon, new LinearLayout.LayoutParams(
+                MobileUiKit.dp(this, 20), MobileUiKit.dp(this, 20)));
+
+        mDownloadActionLabel = new TextView(this);
+        mDownloadActionLabel.setText("离线下载");
+        mDownloadActionLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        mDownloadActionLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        mDownloadActionLabel.setSingleLine(true);
+        LinearLayout.LayoutParams dlLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dlLp.leftMargin = MobileUiKit.dp(this, 6);
+        mDownloadActionBtn.addView(mDownloadActionLabel, dlLp);
+        mDownloadActionBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showDownloadEpisodesSheet();
+            }
+        });
+        LinearLayout.LayoutParams dlBtnLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        dlBtnLp.leftMargin = MobileUiKit.dp(this, 10);
+        mDramaActionRow.addView(mDownloadActionBtn, dlBtnLp);
+
         header.addView(mDramaActionRow, darLp);
 
         // Director
@@ -1364,6 +1492,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
             TVBoxSourceManager.getInstance(this).loadImage(mVodItem.vodPic, mBackdropImg);
         }
         updateFavoriteButtonVisual();
+        updateDownloadButtonVisual();
     }
 
     private String getCurrentDramaKey() {
@@ -1425,6 +1554,300 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         }
     }
 
+    private String getActiveSourceName() {
+        if (mVodItem != null && mVodItem.playSources != null
+                && mSelectedSourceIndex >= 0 && mSelectedSourceIndex < mVodItem.playSources.size()) {
+            return mVodItem.playSources.get(mSelectedSourceIndex).sourceName;
+        }
+        if (!mPlaylist.isEmpty() && mCurrentIndex >= 0 && mCurrentIndex < mPlaylist.size()) {
+            return mPlaylist.get(mCurrentIndex).group != null ? mPlaylist.get(mCurrentIndex).group : "";
+        }
+        return "";
+    }
+
+    private void updateDownloadButtonVisual() {
+        MobileDownloadManager dm = MobileDownloadManager.getInstance(this);
+        String dramaKey = getCurrentDramaKey();
+        int doneCount = dm.getCompletedCountForDrama(dramaKey);
+
+        DownloadTask curTask = null;
+        if (!mPlaylist.isEmpty() && mCurrentIndex >= 0 && mCurrentIndex < mPlaylist.size()) {
+            PlaylistItemMeta cur = mPlaylist.get(mCurrentIndex);
+            curTask = dm.findTask(dramaKey, getActiveSourceName(), mCurrentIndex, cur.title, cur.url);
+        }
+
+        boolean curDone = curTask != null && curTask.isLocalFileReady();
+        boolean curActive = curTask != null
+                && (curTask.status == MobileDownloadManager.STATUS_DOWNLOADING
+                || curTask.status == MobileDownloadManager.STATUS_QUEUED);
+
+        if (mDownloadActionBtn != null && mDownloadActionIcon != null && mDownloadActionLabel != null) {
+            if (curDone) {
+                mDownloadActionIcon.setIconType(MobileUiKit.PlayerIconView.ICON_DOWNLOAD_DONE);
+                mDownloadActionIcon.setIconColor(MobileUiKit.COLOR_SUCCESS);
+                mDownloadActionLabel.setText(doneCount > 1 ? ("已离线 (" + doneCount + ")") : "本集已离线");
+                mDownloadActionLabel.setTextColor(MobileUiKit.COLOR_SUCCESS);
+                mDownloadActionBtn.setBackground(MobileUiKit.rippleRounded(
+                        Color.parseColor("#2B30D158"),
+                        MobileUiKit.dp(this, 18),
+                        Color.parseColor("#9930D158"),
+                        MobileUiKit.dp(this, 1)
+                ));
+            } else if (curActive) {
+                mDownloadActionIcon.setIconType(MobileUiKit.PlayerIconView.ICON_DOWNLOAD);
+                mDownloadActionIcon.setIconColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
+                String pct = curTask.status == MobileDownloadManager.STATUS_DOWNLOADING
+                        ? ("下载中 " + curTask.progress + "%")
+                        : "排队下载中";
+                mDownloadActionLabel.setText(pct);
+                mDownloadActionLabel.setTextColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
+                mDownloadActionBtn.setBackground(MobileUiKit.rippleRounded(
+                        Color.parseColor("#2B0A84FF"),
+                        MobileUiKit.dp(this, 18),
+                        Color.parseColor("#995AC8FA"),
+                        MobileUiKit.dp(this, 1)
+                ));
+            } else {
+                mDownloadActionIcon.setIconType(MobileUiKit.PlayerIconView.ICON_DOWNLOAD);
+                mDownloadActionIcon.setIconColor(doneCount > 0 ? MobileUiKit.COLOR_SUCCESS : MobileUiKit.COLOR_TEXT_PRIMARY);
+                mDownloadActionLabel.setText(doneCount > 0 ? ("离线下载 (" + doneCount + ")") : "离线下载");
+                mDownloadActionLabel.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+                mDownloadActionBtn.setBackground(MobileUiKit.rippleRounded(
+                        Color.parseColor("#661B2130"),
+                        MobileUiKit.dp(this, 18),
+                        Color.parseColor("#2EFFFFFF"),
+                        MobileUiKit.dp(this, 1)
+                ));
+            }
+        }
+        if (mOverlayDownloadBtn != null) {
+            mOverlayDownloadBtn.setIconType(curDone
+                    ? MobileUiKit.PlayerIconView.ICON_DOWNLOAD_DONE
+                    : MobileUiKit.PlayerIconView.ICON_DOWNLOAD);
+            mOverlayDownloadBtn.setIconColor(curDone
+                    ? MobileUiKit.COLOR_SUCCESS
+                    : (curActive ? MobileUiKit.COLOR_ACCENT_BRIGHT : Color.WHITE));
+        }
+    }
+
+    private void showDownloadEpisodesSheet() {
+        if (mPlaylist.isEmpty()) {
+            Toast.makeText(this, "暂无可下载的剧集", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final MobileDownloadManager dm = MobileDownloadManager.getInstance(this);
+        final String dramaKey = getCurrentDramaKey();
+        final String sourceName = getActiveSourceName();
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        int pad = MobileUiKit.dp(this, 16);
+        content.setPadding(pad, MobileUiKit.dp(this, 4), pad, MobileUiKit.dp(this, 20));
+
+        LinearLayout headerRow = new LinearLayout(this);
+        headerRow.setOrientation(LinearLayout.HORIZONTAL);
+        headerRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout titleCol = new LinearLayout(this);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+
+        TextView title = new TextView(this);
+        title.setText("离线下载剧集");
+        title.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        titleCol.addView(title);
+
+        TextView sub = new TextView(this);
+        sub.setText("下载完成后播放直接走本地文件，断网可看");
+        sub.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        titleCol.addView(sub);
+
+        headerRow.addView(titleCol, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView downloadAllBtn = MobileUiKit.makeIconChip(
+                this,
+                "缓存本集",
+                Color.WHITE,
+                MobileUiKit.COLOR_ACCENT,
+                MobileUiKit.COLOR_ACCENT_BRIGHT
+        );
+        downloadAllBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        downloadAllBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (mCurrentIndex >= 0 && mCurrentIndex < mPlaylist.size()) {
+                    PlaylistItemMeta cur = mPlaylist.get(mCurrentIndex);
+                    DownloadTask existing = dm.findTask(dramaKey, sourceName, mCurrentIndex, cur.title, cur.url);
+                    if (existing != null && existing.isLocalFileReady()) {
+                        Toast.makeText(MobilePlayerActivity.this, "当前集已下载完成", Toast.LENGTH_SHORT).show();
+                    } else {
+                        dm.enqueueDownload(mVodItem, mSite, sourceName, mSelectedSourceIndex,
+                                mCurrentIndex, cur.title, cur.url);
+                        Toast.makeText(MobilePlayerActivity.this, "已加入离线下载队列", Toast.LENGTH_SHORT).show();
+                    }
+                }
+            }
+        });
+        headerRow.addView(downloadAllBtn);
+        content.addView(headerRow);
+
+        ScrollView scroll = new ScrollView(this);
+        final LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(list);
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sLp.topMargin = MobileUiKit.dp(this, 10);
+        content.addView(scroll, sLp);
+
+        final Dialog[] dlgRef = new Dialog[1];
+        final Runnable rebuildRows = new Runnable() {
+            @Override
+            public void run() {
+                list.removeAllViews();
+                for (int i = 0; i < mPlaylist.size(); i++) {
+                    final int idx = i;
+                    final PlaylistItemMeta item = mPlaylist.get(i);
+                    final DownloadTask task = dm.findTask(dramaKey, sourceName, idx, item.title, item.url);
+                    final String shortEp = MobileProfilePanel.extractShortEpisodeLabel(item.title, idx);
+
+                    LinearLayout row = new LinearLayout(MobilePlayerActivity.this);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setClickable(true);
+                    row.setPadding(MobileUiKit.dp(MobilePlayerActivity.this, 12),
+                            MobileUiKit.dp(MobilePlayerActivity.this, 10),
+                            MobileUiKit.dp(MobilePlayerActivity.this, 12),
+                            MobileUiKit.dp(MobilePlayerActivity.this, 10));
+
+                    boolean isDone = task != null && task.isLocalFileReady();
+                    boolean isActive = task != null
+                            && (task.status == MobileDownloadManager.STATUS_DOWNLOADING
+                            || task.status == MobileDownloadManager.STATUS_QUEUED);
+                    boolean isPaused = task != null && task.status == MobileDownloadManager.STATUS_PAUSED;
+                    boolean isFailed = task != null && task.status == MobileDownloadManager.STATUS_FAILED;
+
+                    int bgColor = isDone
+                            ? Color.parseColor("#1A30D158")
+                            : (isActive ? Color.parseColor("#1A0A84FF") : MobileUiKit.COLOR_BG_ELEVATED);
+                    int strokeColor = isDone
+                            ? Color.parseColor("#5530D158")
+                            : (isActive ? Color.parseColor("#555AC8FA") : MobileUiKit.COLOR_BORDER_SUBTLE);
+                    row.setBackground(MobileUiKit.rippleRounded(
+                            bgColor, MobileUiKit.dp(MobilePlayerActivity.this, 10), strokeColor,
+                            MobileUiKit.dp(MobilePlayerActivity.this, 1)));
+
+                    LinearLayout textCol = new LinearLayout(MobilePlayerActivity.this);
+                    textCol.setOrientation(LinearLayout.VERTICAL);
+
+                    TextView epTv = new TextView(MobilePlayerActivity.this);
+                    epTv.setText((idx == mCurrentIndex ? "▶  " : "") + shortEp);
+                    epTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+                    epTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+                    epTv.setTypeface(idx == mCurrentIndex ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+                    epTv.setSingleLine(true);
+                    epTv.setEllipsize(TextUtils.TruncateAt.END);
+                    textCol.addView(epTv);
+
+                    TextView stTv = new TextView(MobilePlayerActivity.this);
+                    stTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+                    if (isDone) {
+                        stTv.setText("已离线缓存 · " + MobileDownloadManager.formatFileSize(task.downloadedBytes) + " · 点击本地播放");
+                        stTv.setTextColor(MobileUiKit.COLOR_SUCCESS);
+                    } else if (isActive) {
+                        String detail = task.status == MobileDownloadManager.STATUS_QUEUED
+                                ? "排队等待下载…"
+                                : ("正在下载 " + task.progress + "%"
+                                + (task.totalSegments > 0
+                                ? (" (" + task.completedSegments + "/" + task.totalSegments + " 分片)")
+                                : (" · " + MobileDownloadManager.formatFileSize(task.downloadedBytes))));
+                        stTv.setText(detail + " · 点击暂停");
+                        stTv.setTextColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
+                    } else if (isPaused) {
+                        stTv.setText("已暂停 (" + task.progress + "%) · 点击继续下载");
+                        stTv.setTextColor(MobileUiKit.COLOR_WARNING);
+                    } else if (isFailed) {
+                        String err = !TextUtils.isEmpty(task.errorMessage) ? task.errorMessage : "下载失败";
+                        stTv.setText(err + " · 点击重试");
+                        stTv.setTextColor(MobileUiKit.COLOR_DANGER);
+                    } else {
+                        stTv.setText("点击缓存到本地");
+                        stTv.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
+                    }
+                    textCol.addView(stTv);
+
+                    row.addView(textCol, new LinearLayout.LayoutParams(
+                            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                    int iconType = isDone
+                            ? MobileUiKit.PlayerIconView.ICON_DOWNLOAD_DONE
+                            : (isActive
+                            ? MobileUiKit.PlayerIconView.ICON_PAUSE
+                            : (isFailed
+                            ? MobileUiKit.PlayerIconView.ICON_REFRESH
+                            : MobileUiKit.PlayerIconView.ICON_DOWNLOAD));
+                    int iconColor = isDone
+                            ? MobileUiKit.COLOR_SUCCESS
+                            : (isActive
+                            ? MobileUiKit.COLOR_ACCENT_BRIGHT
+                            : (isFailed ? MobileUiKit.COLOR_DANGER : MobileUiKit.COLOR_TEXT_SECONDARY));
+
+                    MobileUiKit.PlayerIconView icon = new MobileUiKit.PlayerIconView(
+                            MobilePlayerActivity.this, iconType, 17f);
+                    icon.setIconColor(iconColor);
+                    icon.setClickable(false);
+                    icon.setFocusable(false);
+                    icon.setBackground(null);
+                    row.addView(icon, new LinearLayout.LayoutParams(
+                            MobileUiKit.dp(MobilePlayerActivity.this, 28),
+                            MobileUiKit.dp(MobilePlayerActivity.this, 28)));
+
+                    row.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            if (isDone) {
+                                if (dlgRef[0] != null) dlgRef[0].dismiss();
+                                mPendingResumeSeekMs = 0L;
+                                playItemAt(idx);
+                            } else if (isActive) {
+                                dm.pauseTask(task.taskId);
+                            } else if (isPaused || isFailed) {
+                                dm.resumeTask(task.taskId);
+                            } else {
+                                dm.enqueueDownload(mVodItem, mSite, sourceName, mSelectedSourceIndex,
+                                        idx, item.title, item.url);
+                                Toast.makeText(MobilePlayerActivity.this,
+                                        "已加入下载：" + shortEp, Toast.LENGTH_SHORT).show();
+                            }
+                        }
+                    });
+
+                    LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    rLp.topMargin = MobileUiKit.dp(MobilePlayerActivity.this, 8);
+                    list.addView(row, rLp);
+                }
+            }
+        };
+
+        rebuildRows.run();
+        mRefreshDownloadSheetCallback = rebuildRows;
+
+        dlgRef[0] = MobileUiKit.createBottomSheetDialog(this, content, 0.78f);
+        dlgRef[0].setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(android.content.DialogInterface dialog) {
+                if (mRefreshDownloadSheetCallback == rebuildRows) {
+                    mRefreshDownloadSheetCallback = null;
+                }
+            }
+        });
+        dlgRef[0].show();
+    }
+
     private void loadFullVodDetail() {
         mBufferingSpinner.setVisibility(View.VISIBLE);
         mEmptyEpisodeTv.setVisibility(View.GONE);
@@ -1447,9 +1870,26 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                             refreshEpisodeHeaderAndGrid();
                             playItemAt(mCurrentIndex);
                         } else {
-                            mBufferingSpinner.setVisibility(View.GONE);
-                            refreshEpisodeHeaderAndGrid();
-                            Toast.makeText(MobilePlayerActivity.this, "暂无可播放剧集", Toast.LENGTH_SHORT).show();
+                            // Offline fallback: load locally downloaded episodes if network fetch failed
+                            List<DownloadTask> offlineTasks = MobileDownloadManager.getInstance(MobilePlayerActivity.this)
+                                    .getCompletedTasksForDrama(getCurrentDramaKey());
+                            if (!offlineTasks.isEmpty()) {
+                                PlaySource offlineSrc = new PlaySource();
+                                offlineSrc.sourceName = "离线缓存";
+                                for (DownloadTask dt : offlineTasks) {
+                                    offlineSrc.episodes.add(new PlayEpisode(
+                                            MobileProfilePanel.extractShortEpisodeLabel(dt.episodeTitle, dt.episodeIndex),
+                                            !TextUtils.isEmpty(dt.rawUrl) ? dt.rawUrl : dt.localPath
+                                    ));
+                                }
+                                mVodItem.playSources = new ArrayList<>();
+                                mVodItem.playSources.add(offlineSrc);
+                                applyInitialVodSourceAndPlay();
+                            } else {
+                                mBufferingSpinner.setVisibility(View.GONE);
+                                refreshEpisodeHeaderAndGrid();
+                                Toast.makeText(MobilePlayerActivity.this, "暂无可播放剧集", Toast.LENGTH_SHORT).show();
+                            }
                         }
                     }
                 }
@@ -1642,9 +2082,38 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
 
         saveCurrentWatchHistory(true);
         updateFavoriteButtonVisual();
+        updateDownloadButtonVisual();
 
         mBufferingSpinner.setVisibility(View.VISIBLE);
         mIsPrepared = false;
+
+        // Offline-first: if this episode is already downloaded locally, play directly from local storage
+        String localPath = MobileDownloadManager.getInstance(this).getCompletedLocalPath(
+                getCurrentDramaKey(),
+                getActiveSourceName(),
+                targetIdx,
+                item.title,
+                item.url
+        );
+        if (TextUtils.isEmpty(localPath) && item.url != null
+                && (item.url.startsWith("/") || item.url.startsWith("file://"))) {
+            File directLocal = new File(item.url.startsWith("file://")
+                    ? android.net.Uri.parse(item.url).getPath() : item.url);
+            if (directLocal.exists()) {
+                localPath = directLocal.getAbsolutePath();
+            }
+        }
+        if (!TextUtils.isEmpty(localPath)) {
+            mIsPlayingLocalOffline = true;
+            mCurrentUrl = localPath;
+            updateCompanionMetaText();
+            showGestureToast("离线播放 · 本地缓存");
+            prepareFSPlayer(localPath);
+            return;
+        }
+
+        mIsPlayingLocalOffline = false;
+        updateCompanionMetaText();
 
         TVBoxSourceManager.getInstance(this).resolvePlayableUrl(item.url, new TVBoxSourceManager.ResolveUrlCallback() {
             @Override
@@ -1666,8 +2135,12 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                 lineInfo = "线路：" + item.group;
             }
         }
-        mCompanionMetaTv.setText(lineInfo + " · 渲染：" + rendererDisplayName(mRendererBackend)
+        String prefix = mIsPlayingLocalOffline ? "本地离线 · " : "";
+        mCompanionMetaTv.setText(prefix + lineInfo + " · 渲染：" + rendererDisplayName(mRendererBackend)
                 + " · " + (mUseMediaCodec ? "硬解" : "软解"));
+        mCompanionMetaTv.setTextColor(mIsPlayingLocalOffline
+                ? MobileUiKit.COLOR_SUCCESS
+                : MobileUiKit.COLOR_TEXT_MUTED);
     }
 
     private void prepareFSPlayer(final String urlStr) {
@@ -1742,10 +2215,21 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "max-fps", 119);
         mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "loop", mLoopPlay ? 0 : 1);
         mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "seek_flag_keyframe", 1);
-        mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "http_persistent", 0);
-        mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "max_reload", 1);
         mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "extension_picky", 0);
-        mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "reconnect", 1);
+
+        boolean isLocalFile = !TextUtils.isEmpty(urlStr)
+                && (urlStr.startsWith("/") || urlStr.startsWith("file://"));
+        if (isLocalFile) {
+            if (urlStr.toLowerCase(Locale.US).endsWith(".m3u8")) {
+                mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "protocol_whitelist",
+                        "async,cache,crypto,file,http,https,ijkhttphook,ijkinject,ijklivehook,ijklongurl,ijksegment,ijktcphook,pipe,rtp,tcp,tls,udp,ijkurlhook,data");
+                mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "allowed_extensions", "ALL");
+            }
+        } else {
+            mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "http_persistent", 0);
+            mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "max_reload", 1);
+            mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "reconnect", 1);
+        }
 
         if (mUseMediaCodec) {
             mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "mediacodec-all-videos", 1);
@@ -2511,13 +2995,22 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                 shortLabel = shortLabel.substring(dash + 3);
             }
             EpisodeVH epHolder = (EpisodeVH) holder;
-            epHolder.tv.setText(shortLabel);
-            epHolder.tv.setTextColor(active ? Color.WHITE : MobileUiKit.COLOR_TEXT_PRIMARY);
-            epHolder.tv.setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            String localPath = MobileDownloadManager.getInstance(MobilePlayerActivity.this)
+                    .getCompletedLocalPath(getCurrentDramaKey(), getActiveSourceName(), idx, item.title, item.url);
+            boolean isCached = !TextUtils.isEmpty(localPath);
+            epHolder.tv.setText(isCached ? ("↓ " + shortLabel) : shortLabel);
+            epHolder.tv.setTextColor(active
+                    ? Color.WHITE
+                    : (isCached ? MobileUiKit.COLOR_SUCCESS : MobileUiKit.COLOR_TEXT_PRIMARY));
+            epHolder.tv.setTypeface((active || isCached) ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
             epHolder.tv.setBackground(MobileUiKit.rippleRounded(
-                    active ? MobileUiKit.COLOR_ACCENT : Color.parseColor("#731B2130"),
+                    active
+                            ? MobileUiKit.COLOR_ACCENT
+                            : (isCached ? Color.parseColor("#2630D158") : Color.parseColor("#731B2130")),
                     MobileUiKit.dp(MobilePlayerActivity.this, 9),
-                    active ? MobileUiKit.COLOR_ACCENT_BRIGHT : Color.parseColor("#2EFFFFFF"),
+                    active
+                            ? MobileUiKit.COLOR_ACCENT_BRIGHT
+                            : (isCached ? Color.parseColor("#7730D158") : Color.parseColor("#2EFFFFFF")),
                     MobileUiKit.dp(MobilePlayerActivity.this, 1)
             ));
             epHolder.tv.setOnClickListener(new View.OnClickListener() {
