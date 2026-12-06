@@ -6,8 +6,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/debugly/fsplayer-spm.git",
       "state" : {
-        "revision" : "9024deefdd5c028ec725ba7a2dc91012e9a8091e",
-        "version" : "1.1.4-beta-9"
+        "revision" : "0e76efeb49a0ad7695f89612280983b75352fd90",
+        "version" : "1.1.4"
       }
     }
   ],
