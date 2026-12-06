@@ -102,7 +102,6 @@ public class MobileSourceHubActivity extends Activity {
     private TextView mSiteChip;
     private MobileUiKit.PlayerIconView mSearchToggleBtn;
     private MobileUiKit.PlayerIconView mLiveBtn;
-    private MobileUiKit.PlayerIconView mConfigBtn;
 
     private LinearLayout mSearchBarRow;
     private EditText mSearchInput;
@@ -440,7 +439,6 @@ public class MobileSourceHubActivity extends Activity {
             }
         });
         LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(actionBtnSize, actionBtnSize);
-        stLp.rightMargin = MobileUiKit.dp(this, 8);
         mTopBarRow.addView(mSearchToggleBtn, stLp);
 
         // Live icon button
@@ -462,27 +460,9 @@ public class MobileSourceHubActivity extends Activity {
             }
         });
         LinearLayout.LayoutParams liveLp = new LinearLayout.LayoutParams(actionBtnSize, actionBtnSize);
-        liveLp.rightMargin = MobileUiKit.dp(this, 8);
+        liveLp.leftMargin = MobileUiKit.dp(this, 8);
         mTopBarRow.addView(mLiveBtn, liveLp);
 
-        // Source management icon button
-        mConfigBtn = new MobileUiKit.PlayerIconView(
-                this, MobileUiKit.PlayerIconView.ICON_SOURCES, 19f);
-        mConfigBtn.setIconColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        mConfigBtn.setContentDescription("源管理");
-        mConfigBtn.setBackground(MobileUiKit.rippleRounded(
-                MobileUiKit.COLOR_BG_ELEVATED,
-                actionBtnRadius,
-                MobileUiKit.COLOR_BORDER_SUBTLE,
-                MobileUiKit.dp(this, 1)
-        ));
-        mConfigBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                openConfigScreen();
-            }
-        });
-        mTopBarRow.addView(mConfigBtn, new LinearLayout.LayoutParams(actionBtnSize, actionBtnSize));
         mHeaderContainer.addView(mTopBarRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, actionBtnSize));
 
@@ -1731,6 +1711,7 @@ public class MobileSourceHubActivity extends Activity {
                 String url = data.getStringExtra(MobileSourceConfigActivity.EXTRA_RESULT_URL);
                 boolean append = data.getBooleanExtra(MobileSourceConfigActivity.EXTRA_RESULT_APPEND, true);
                 if (!TextUtils.isEmpty(url)) {
+                    selectTab(TAB_HOME);
                     loadConfigFromUrl(url, false, append);
                 }
             } else if (MobileSourceConfigActivity.ACTION_ACTIVE_CHANGED.equals(action)) {
@@ -1739,6 +1720,9 @@ public class MobileSourceHubActivity extends Activity {
                     resetToEmptySourceState();
                 } else {
                     autoLoadLastSubscription();
+                }
+                if (mProfilePanel != null) {
+                    mProfilePanel.refreshData();
                 }
             }
         }

@@ -50,6 +50,7 @@ public final class MobileProfilePanel extends LinearLayout {
     private final ActionListener mListener;
 
     private LinearLayout mHeaderContainer;
+    private TextView mSourceManageLabel;
     private LinearLayout mMetricsRow;
     private final LinearLayout[] mMetricCards = new LinearLayout[3];
     private final MobileUiKit.PlayerIconView[] mMetricIcons = new MobileUiKit.PlayerIconView[3];
@@ -153,6 +154,10 @@ public final class MobileProfilePanel extends LinearLayout {
         mMetricCounts[SECTION_HISTORY].setText(String.valueOf(mHistoryItems.size()));
         mMetricCounts[SECTION_FAVORITES].setText(String.valueOf(mFavoriteItems.size()));
         mMetricCounts[SECTION_DOWNLOADS].setText(String.valueOf(mDownloadItems.size()));
+        if (mSourceManageLabel != null) {
+            int activeSources = TVBoxSourceManager.getInstance(mActivity).getActiveSubscriptionUrls().size();
+            mSourceManageLabel.setText(activeSources > 0 ? ("源管理 (" + activeSources + ")") : "源管理");
+        }
 
         updateMetricCardStyles();
         refreshSectionView();
@@ -199,18 +204,41 @@ public final class MobileProfilePanel extends LinearLayout {
         mHeaderContainer.addView(titleCol, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        int actionBtnSize = MobileUiKit.dp(ctx, 36);
-        MobileUiKit.PlayerIconView configBtn = new MobileUiKit.PlayerIconView(
-                ctx, MobileUiKit.PlayerIconView.ICON_SOURCES, 19f);
-        configBtn.setIconColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        configBtn.setContentDescription("源管理");
-        configBtn.setBackground(MobileUiKit.rippleRounded(
+        LinearLayout sourceManageBtn = new LinearLayout(ctx);
+        sourceManageBtn.setOrientation(HORIZONTAL);
+        sourceManageBtn.setGravity(Gravity.CENTER_VERTICAL);
+        sourceManageBtn.setClickable(true);
+        sourceManageBtn.setContentDescription("源管理");
+        sourceManageBtn.setPadding(MobileUiKit.dp(ctx, 11), MobileUiKit.dp(ctx, 7),
+                MobileUiKit.dp(ctx, 12), MobileUiKit.dp(ctx, 7));
+        sourceManageBtn.setBackground(MobileUiKit.rippleRounded(
                 MobileUiKit.COLOR_BG_ELEVATED,
                 MobileUiKit.dp(ctx, 18),
                 MobileUiKit.COLOR_BORDER_SUBTLE,
                 MobileUiKit.dp(ctx, 1)
         ));
-        configBtn.setOnClickListener(new OnClickListener() {
+
+        MobileUiKit.PlayerIconView srcIcon = new MobileUiKit.PlayerIconView(
+                ctx, MobileUiKit.PlayerIconView.ICON_SOURCES, 16f);
+        srcIcon.setIconColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
+        srcIcon.setClickable(false);
+        srcIcon.setFocusable(false);
+        srcIcon.setBackground(null);
+        sourceManageBtn.addView(srcIcon, new LinearLayout.LayoutParams(
+                MobileUiKit.dp(ctx, 18), MobileUiKit.dp(ctx, 18)));
+
+        mSourceManageLabel = new TextView(ctx);
+        mSourceManageLabel.setText("源管理");
+        mSourceManageLabel.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+        mSourceManageLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        mSourceManageLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        mSourceManageLabel.setSingleLine(true);
+        LinearLayout.LayoutParams smLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        smLp.leftMargin = MobileUiKit.dp(ctx, 5);
+        sourceManageBtn.addView(mSourceManageLabel, smLp);
+
+        sourceManageBtn.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
                 if (mListener != null) {
@@ -218,7 +246,8 @@ public final class MobileProfilePanel extends LinearLayout {
                 }
             }
         });
-        mHeaderContainer.addView(configBtn, new LinearLayout.LayoutParams(actionBtnSize, actionBtnSize));
+        mHeaderContainer.addView(sourceManageBtn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, MobileUiKit.dp(ctx, 36)));
         addView(mHeaderContainer, new LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -256,7 +285,7 @@ public final class MobileProfilePanel extends LinearLayout {
 
             LinearLayout topIconCount = new LinearLayout(ctx);
             topIconCount.setOrientation(HORIZONTAL);
-            topIconCount.setGravity(Gravity.CENTER_VERTICAL);
+            topIconCount.setGravity(Gravity.CENTER);
 
             MobileUiKit.PlayerIconView iconView = new MobileUiKit.PlayerIconView(ctx, iconTypes[i], 18f);
             iconView.setIconColor(accentColors[i]);
@@ -276,7 +305,8 @@ public final class MobileProfilePanel extends LinearLayout {
             cLp.leftMargin = MobileUiKit.dp(ctx, 5);
             topIconCount.addView(countTv, cLp);
 
-            card.addView(topIconCount);
+            card.addView(topIconCount, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
             TextView labelTv = new TextView(ctx);
             labelTv.setText(labels[i]);
@@ -870,17 +900,24 @@ public final class MobileProfilePanel extends LinearLayout {
                     : 0f;
             holder.progressTrack.setVisibility(entry.durationMs > 0L ? VISIBLE : GONE);
             if (entry.durationMs > 0L) {
-                holder.progressTrack.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        int w = holder.progressTrack.getWidth();
-                        if (w > 0) {
-                            ViewGroup.LayoutParams lp = holder.progressFill.getLayoutParams();
-                            lp.width = Math.max(MobileUiKit.dp(mActivity, 4), Math.round(w * fraction));
-                            holder.progressFill.setLayoutParams(lp);
+                int trackW = holder.progressTrack.getWidth();
+                if (trackW > 0) {
+                    ViewGroup.LayoutParams lp = holder.progressFill.getLayoutParams();
+                    lp.width = Math.max(MobileUiKit.dp(mActivity, 4), Math.round(trackW * fraction));
+                    holder.progressFill.setLayoutParams(lp);
+                } else {
+                    holder.progressTrack.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            int w = holder.progressTrack.getWidth();
+                            if (w > 0) {
+                                ViewGroup.LayoutParams lp = holder.progressFill.getLayoutParams();
+                                lp.width = Math.max(MobileUiKit.dp(mActivity, 4), Math.round(w * fraction));
+                                holder.progressFill.setLayoutParams(lp);
+                            }
                         }
-                    }
-                });
+                    });
+                }
             }
 
             List<String> metaParts = new ArrayList<>();
@@ -891,7 +928,7 @@ public final class MobileProfilePanel extends LinearLayout {
             if (!TextUtils.isEmpty(siteName)) metaParts.add(siteName);
             holder.metaTv.setText(TextUtils.join(" · ", metaParts));
 
-            TVBoxSourceManager.getInstance(mActivity).loadImage(entry.getPosterUrl(), holder.posterImg);
+            loadPosterIfChanged(entry.getPosterUrl(), holder.posterImg);
 
             holder.itemView.setOnClickListener(new OnClickListener() {
                 @Override
@@ -1129,7 +1166,7 @@ public final class MobileProfilePanel extends LinearLayout {
             if (!TextUtils.isEmpty(siteName)) footerParts.add(siteName);
             holder.footerMetaTv.setText(TextUtils.join(" · ", footerParts));
 
-            TVBoxSourceManager.getInstance(mActivity).loadImage(entry.getPosterUrl(), holder.posterImg);
+            loadPosterIfChanged(entry.getPosterUrl(), holder.posterImg);
 
             holder.itemView.setOnClickListener(new OnClickListener() {
                 @Override
@@ -1379,17 +1416,24 @@ public final class MobileProfilePanel extends LinearLayout {
                         : (isPaused ? MobileUiKit.COLOR_WARNING : MobileUiKit.COLOR_ACCENT);
                 holder.progressFill.setBackground(MobileUiKit.roundedRect(
                         fillColor, MobileUiKit.dp(mActivity, 2), 0, 0));
-                holder.progressTrack.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        int w = holder.progressTrack.getWidth();
-                        if (w > 0) {
-                            ViewGroup.LayoutParams lp = holder.progressFill.getLayoutParams();
-                            lp.width = Math.max(MobileUiKit.dp(mActivity, 4), Math.round(w * fraction));
-                            holder.progressFill.setLayoutParams(lp);
+                int trackW = holder.progressTrack.getWidth();
+                if (trackW > 0) {
+                    ViewGroup.LayoutParams lp = holder.progressFill.getLayoutParams();
+                    lp.width = Math.max(MobileUiKit.dp(mActivity, 4), Math.round(trackW * fraction));
+                    holder.progressFill.setLayoutParams(lp);
+                } else {
+                    holder.progressTrack.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            int w = holder.progressTrack.getWidth();
+                            if (w > 0) {
+                                ViewGroup.LayoutParams lp = holder.progressFill.getLayoutParams();
+                                lp.width = Math.max(MobileUiKit.dp(mActivity, 4), Math.round(w * fraction));
+                                holder.progressFill.setLayoutParams(lp);
+                            }
                         }
-                    }
-                });
+                    });
+                }
 
                 holder.primaryIconBtn.setVisibility(VISIBLE);
                 if (isDownloading || isQueued) {
@@ -1447,7 +1491,7 @@ public final class MobileProfilePanel extends LinearLayout {
                 }
             }
 
-            TVBoxSourceManager.getInstance(mActivity).loadImage(task.getBestPosterPathOrUrl(), holder.posterImg);
+            loadPosterIfChanged(task.getBestPosterPathOrUrl(), holder.posterImg);
 
             OnClickListener primaryClick = new OnClickListener() {
                 @Override
@@ -1519,6 +1563,16 @@ public final class MobileProfilePanel extends LinearLayout {
                 this.deleteBtn = deleteBtn;
             }
         }
+    }
+
+    private void loadPosterIfChanged(String posterPathOrUrl, ImageView imageView) {
+        if (imageView == null) return;
+        String target = posterPathOrUrl != null ? posterPathOrUrl : "";
+        Object existingTag = imageView.getTag();
+        if (target.equals(existingTag) && imageView.getDrawable() != null) {
+            return;
+        }
+        TVBoxSourceManager.getInstance(mActivity).loadImage(target, imageView);
     }
 
     public static String extractShortEpisodeLabel(String episodeTitle, int episodeIndex) {
