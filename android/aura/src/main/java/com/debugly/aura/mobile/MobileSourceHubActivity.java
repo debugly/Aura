@@ -751,6 +751,22 @@ public class MobileSourceHubActivity extends Activity {
             }
 
             @Override
+            public void onOpenFavorite(MobileUserStore.FavoriteEntry entry) {
+                if (entry == null) return;
+                MobileUserStore.WatchHistoryEntry hist =
+                        MobileUserStore.getInstance(MobileSourceHubActivity.this).findWatchHistory(entry.dramaKey);
+                if (hist != null) {
+                    MobilePlayerActivity.launchFromWatchHistory(MobileSourceHubActivity.this, hist);
+                } else if (entry.vodItem != null) {
+                    MobilePlayerActivity.launchWithVod(
+                            MobileSourceHubActivity.this,
+                            MobileUserStore.cloneVodItem(entry.vodItem),
+                            MobileUserStore.cloneSite(entry.site)
+                    );
+                }
+            }
+
+            @Override
             public void onOpenConfigScreen() {
                 openConfigScreen();
             }

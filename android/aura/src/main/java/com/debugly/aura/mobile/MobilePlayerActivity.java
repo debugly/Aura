@@ -174,6 +174,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
     // Overlay Controls
     private FrameLayout mControlsOverlay;
     private LinearLayout mTopControlBar;
+    private MobileUiKit.PlayerIconView mOverlayFavBtn;
     private TextView mOverlayPipBtn;
     private MobileUiKit.PlayerIconView mLockBtn;
     private LinearLayout mBottomControlBar;
@@ -192,6 +193,10 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
     private LinearLayout mCompanionHeaderView;
     private TextView mCompanionTitleTv;
     private TextView mCompanionVodMetaTv;
+    private LinearLayout mDramaActionRow;
+    private LinearLayout mFavActionBtn;
+    private MobileUiKit.PlayerIconView mFavActionIcon;
+    private TextView mFavActionLabel;
     private TextView mCompanionDirectorTv;
     private TextView mCompanionCastTv;
     private TextView mCompanionSynopsisTv;
@@ -569,6 +574,21 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
 
         mTopControlBar.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
 
+        mOverlayFavBtn = new MobileUiKit.PlayerIconView(
+                this, MobileUiKit.PlayerIconView.ICON_FAVORITE, 18f);
+        mOverlayFavBtn.setIconColor(Color.WHITE);
+        mOverlayFavBtn.setContentDescription("收藏想看");
+        mOverlayFavBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                toggleCurrentDramaFavorite();
+            }
+        });
+        LinearLayout.LayoutParams favOvLp = new LinearLayout.LayoutParams(
+                MobileUiKit.dp(this, 36), MobileUiKit.dp(this, 36));
+        favOvLp.rightMargin = MobileUiKit.dp(this, 6);
+        mTopControlBar.addView(mOverlayFavBtn, favOvLp);
+
         mOverlayEpisodesBtn = makeOverlayChip("选集");
         mOverlayEpisodesBtn.setVisibility(View.GONE);
         mOverlayEpisodesBtn.setOnClickListener(new View.OnClickListener() {
@@ -811,6 +831,48 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         vmLp.topMargin = MobileUiKit.dp(this, 6);
         header.addView(mCompanionVodMetaTv, vmLp);
+
+        // Drama Interactive Actions Row (Favorite / Watchlist; Download added next)
+        mDramaActionRow = new LinearLayout(this);
+        mDramaActionRow.setOrientation(LinearLayout.HORIZONTAL);
+        mDramaActionRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams darLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        darLp.topMargin = MobileUiKit.dp(this, 10);
+
+        mFavActionBtn = new LinearLayout(this);
+        mFavActionBtn.setOrientation(LinearLayout.HORIZONTAL);
+        mFavActionBtn.setGravity(Gravity.CENTER);
+        mFavActionBtn.setClickable(true);
+        mFavActionBtn.setPadding(MobileUiKit.dp(this, 14), MobileUiKit.dp(this, 9),
+                MobileUiKit.dp(this, 16), MobileUiKit.dp(this, 9));
+
+        mFavActionIcon = new MobileUiKit.PlayerIconView(
+                this, MobileUiKit.PlayerIconView.ICON_FAVORITE, 16.5f);
+        mFavActionIcon.setClickable(false);
+        mFavActionIcon.setFocusable(false);
+        mFavActionIcon.setBackground(null);
+        mFavActionBtn.addView(mFavActionIcon, new LinearLayout.LayoutParams(
+                MobileUiKit.dp(this, 20), MobileUiKit.dp(this, 20)));
+
+        mFavActionLabel = new TextView(this);
+        mFavActionLabel.setText("收藏想看");
+        mFavActionLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        mFavActionLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        mFavActionLabel.setSingleLine(true);
+        LinearLayout.LayoutParams flLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        flLp.leftMargin = MobileUiKit.dp(this, 6);
+        mFavActionBtn.addView(mFavActionLabel, flLp);
+        mFavActionBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                toggleCurrentDramaFavorite();
+            }
+        });
+        mDramaActionRow.addView(mFavActionBtn, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        header.addView(mDramaActionRow, darLp);
 
         // Director
         mCompanionDirectorTv = new TextView(this);
@@ -1301,6 +1363,66 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
             mLoadedBackdropUrl = mVodItem.vodPic;
             TVBoxSourceManager.getInstance(this).loadImage(mVodItem.vodPic, mBackdropImg);
         }
+        updateFavoriteButtonVisual();
+    }
+
+    private String getCurrentDramaKey() {
+        String fallbackTitle = null;
+        String fallbackUrl = mCurrentUrl;
+        if (!mPlaylist.isEmpty() && mCurrentIndex >= 0 && mCurrentIndex < mPlaylist.size()) {
+            PlaylistItemMeta cur = mPlaylist.get(mCurrentIndex);
+            fallbackTitle = cur.title;
+            if (TextUtils.isEmpty(fallbackUrl)) {
+                fallbackUrl = cur.url;
+            }
+        }
+        return MobileUserStore.buildDramaKey(mVodItem, mSite, fallbackTitle, fallbackUrl);
+    }
+
+    private void toggleCurrentDramaFavorite() {
+        String fallbackTitle = null;
+        String fallbackUrl = mCurrentUrl;
+        if (!mPlaylist.isEmpty() && mCurrentIndex >= 0 && mCurrentIndex < mPlaylist.size()) {
+            PlaylistItemMeta cur = mPlaylist.get(mCurrentIndex);
+            fallbackTitle = cur.title;
+            if (TextUtils.isEmpty(fallbackUrl)) {
+                fallbackUrl = cur.url;
+            }
+        }
+        boolean added = MobileUserStore.getInstance(this)
+                .toggleFavorite(mVodItem, mSite, fallbackTitle, fallbackUrl);
+        updateFavoriteButtonVisual();
+        String msg = added ? "已加入想看收藏" : "已取消收藏";
+        if (MobileUiKit.isLandscape(this)) {
+            showGestureToast(msg);
+        } else {
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void updateFavoriteButtonVisual() {
+        boolean isFav = MobileUserStore.getInstance(this).isFavorite(getCurrentDramaKey());
+        if (mFavActionBtn != null && mFavActionIcon != null && mFavActionLabel != null) {
+            mFavActionIcon.setIconType(isFav
+                    ? MobileUiKit.PlayerIconView.ICON_FAVORITE_FILLED
+                    : MobileUiKit.PlayerIconView.ICON_FAVORITE);
+            mFavActionIcon.setIconColor(isFav ? MobileUiKit.COLOR_WARNING : MobileUiKit.COLOR_TEXT_PRIMARY);
+            mFavActionLabel.setText(isFav ? "已收藏 · 想看" : "收藏想看");
+            mFavActionLabel.setTextColor(isFav ? MobileUiKit.COLOR_WARNING : MobileUiKit.COLOR_TEXT_PRIMARY);
+            mFavActionBtn.setBackground(MobileUiKit.rippleRounded(
+                    isFav ? Color.parseColor("#2BFF9F0A") : Color.parseColor("#661B2130"),
+                    MobileUiKit.dp(this, 18),
+                    isFav ? Color.parseColor("#99FF9F0A") : Color.parseColor("#2EFFFFFF"),
+                    MobileUiKit.dp(this, 1)
+            ));
+        }
+        if (mOverlayFavBtn != null) {
+            mOverlayFavBtn.setIconType(isFav
+                    ? MobileUiKit.PlayerIconView.ICON_FAVORITE_FILLED
+                    : MobileUiKit.PlayerIconView.ICON_FAVORITE);
+            mOverlayFavBtn.setIconColor(isFav ? MobileUiKit.COLOR_WARNING : Color.WHITE);
+            mOverlayFavBtn.setContentDescription(isFav ? "取消收藏" : "收藏想看");
+        }
     }
 
     private void loadFullVodDetail() {
@@ -1316,6 +1438,8 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                         if (detail != null) {
                             mVodItem = detail;
                             populateVodInfo();
+                            MobileUserStore.getInstance(MobilePlayerActivity.this)
+                                    .refreshFavoriteMetadataIfPresent(mVodItem, mSite);
                         }
                         if (mVodItem.playSources != null && !mVodItem.playSources.isEmpty()) {
                             applyInitialVodSourceAndPlay();
@@ -1517,6 +1641,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         }
 
         saveCurrentWatchHistory(true);
+        updateFavoriteButtonVisual();
 
         mBufferingSpinner.setVisibility(View.VISIBLE);
         mIsPrepared = false;

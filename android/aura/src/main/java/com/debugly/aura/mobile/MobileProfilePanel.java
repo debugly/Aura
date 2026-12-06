@@ -20,6 +20,7 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.debugly.aura.mobile.MobileUserStore.FavoriteEntry;
 import com.debugly.aura.mobile.MobileUserStore.WatchHistoryEntry;
 import com.debugly.aura.tv.source.TVBoxSourceManager;
 
@@ -39,6 +40,7 @@ public final class MobileProfilePanel extends LinearLayout {
 
     public interface ActionListener {
         void onResumeWatchHistory(WatchHistoryEntry entry);
+        void onOpenFavorite(FavoriteEntry entry);
         void onOpenConfigScreen();
     }
 
@@ -61,6 +63,7 @@ public final class MobileProfilePanel extends LinearLayout {
     private RecyclerView mRecyclerView;
     private GridLayoutManager mGridLayoutManager;
     private HistoryAdapter mHistoryAdapter;
+    private FavoritesAdapter mFavoritesAdapter;
 
     private LinearLayout mEmptyStateView;
     private MobileUiKit.PlayerIconView mEmptyIconView;
@@ -69,6 +72,7 @@ public final class MobileProfilePanel extends LinearLayout {
 
     private int mActiveSection = SECTION_HISTORY;
     private final List<WatchHistoryEntry> mHistoryItems = new ArrayList<>();
+    private final List<FavoriteEntry> mFavoriteItems = new ArrayList<>();
 
     private int mInsetLeft = 0;
     private int mInsetTop = 0;
@@ -136,9 +140,11 @@ public final class MobileProfilePanel extends LinearLayout {
         MobileUserStore store = MobileUserStore.getInstance(mActivity);
         mHistoryItems.clear();
         mHistoryItems.addAll(store.getWatchHistory());
+        mFavoriteItems.clear();
+        mFavoriteItems.addAll(store.getFavorites());
 
         mMetricCounts[SECTION_HISTORY].setText(String.valueOf(mHistoryItems.size()));
-        mMetricCounts[SECTION_FAVORITES].setText("0");
+        mMetricCounts[SECTION_FAVORITES].setText(String.valueOf(mFavoriteItems.size()));
         mMetricCounts[SECTION_DOWNLOADS].setText("0");
 
         updateMetricCardStyles();
@@ -376,6 +382,7 @@ public final class MobileProfilePanel extends LinearLayout {
         mGridLayoutManager = new GridLayoutManager(ctx, span);
         mRecyclerView.setLayoutManager(mGridLayoutManager);
         mHistoryAdapter = new HistoryAdapter();
+        mFavoritesAdapter = new FavoritesAdapter();
         mRecyclerView.setAdapter(mHistoryAdapter);
         bodyFrame.addView(mRecyclerView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -491,14 +498,28 @@ public final class MobileProfilePanel extends LinearLayout {
             }
         } else if (mActiveSection == SECTION_FAVORITES) {
             mSectionTitleTv.setText("我的收藏");
-            mSectionSubTv.setText("想看的剧集清单");
-            mSectionActionBtn.setVisibility(GONE);
-            mRecyclerView.setVisibility(GONE);
-            mEmptyIconView.setIconType(MobileUiKit.PlayerIconView.ICON_FAVORITE);
-            mEmptyIconView.setIconColor(MobileUiKit.COLOR_WARNING);
-            mEmptyTitleTv.setText("还没有收藏剧集");
-            mEmptySubTv.setText("在播放器页面收藏想看的剧集后，将在此集中展示");
-            mEmptyStateView.setVisibility(VISIBLE);
+            mSectionSubTv.setText(mFavoriteItems.isEmpty()
+                    ? "收藏想看的剧集，方便后续随时观看"
+                    : ("共收藏 " + mFavoriteItems.size() + " 部想看剧集 · 点击即可播放"));
+            mSectionActionBtn.setVisibility(mFavoriteItems.isEmpty() ? GONE : VISIBLE);
+            mSectionActionLabel.setText("清空收藏");
+
+            if (mRecyclerView.getAdapter() != mFavoritesAdapter) {
+                mRecyclerView.setAdapter(mFavoritesAdapter);
+            }
+            mFavoritesAdapter.notifyDataSetChanged();
+
+            if (mFavoriteItems.isEmpty()) {
+                mRecyclerView.setVisibility(GONE);
+                mEmptyIconView.setIconType(MobileUiKit.PlayerIconView.ICON_FAVORITE);
+                mEmptyIconView.setIconColor(MobileUiKit.COLOR_WARNING);
+                mEmptyTitleTv.setText("还没有收藏剧集");
+                mEmptySubTv.setText("在播放器页面点击「收藏想看」，把感兴趣的剧集保存到本地清单");
+                mEmptyStateView.setVisibility(VISIBLE);
+            } else {
+                mRecyclerView.setVisibility(VISIBLE);
+                mEmptyStateView.setVisibility(GONE);
+            }
         } else {
             mSectionTitleTv.setText("下载管理");
             mSectionSubTv.setText("本地缓存剧集，断网也可离线观看");
@@ -523,6 +544,19 @@ public final class MobileProfilePanel extends LinearLayout {
                         public void run() {
                             MobileUserStore.getInstance(mActivity).clearWatchHistory();
                             Toast.makeText(mActivity, "已清空播放记录", Toast.LENGTH_SHORT).show();
+                        }
+                    }
+            );
+        } else if (mActiveSection == SECTION_FAVORITES && !mFavoriteItems.isEmpty()) {
+            showConfirmClearSheet(
+                    "清空全部想看收藏",
+                    "确定要移除收藏清单中的 " + mFavoriteItems.size() + " 部剧集吗？",
+                    "确认清空",
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            MobileUserStore.getInstance(mActivity).clearFavorites();
+                            Toast.makeText(mActivity, "已清空收藏清单", Toast.LENGTH_SHORT).show();
                         }
                     }
             );
@@ -862,6 +896,242 @@ public final class MobileProfilePanel extends LinearLayout {
                 this.metaTv = metaTv;
                 this.resumePill = resumePill;
                 this.deleteBtn = deleteBtn;
+            }
+        }
+    }
+
+    // ==================== Favorites Card Adapter ====================
+
+    private final class FavoritesAdapter extends RecyclerView.Adapter<FavoritesAdapter.FavVH> {
+
+        @NonNull
+        @Override
+        public FavVH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            Context ctx = parent.getContext();
+
+            LinearLayout card = new LinearLayout(ctx);
+            card.setOrientation(HORIZONTAL);
+            card.setGravity(Gravity.CENTER_VERTICAL);
+            card.setClickable(true);
+            int pad = MobileUiKit.dp(ctx, 10);
+            card.setPadding(pad, pad, pad, pad);
+            card.setBackground(MobileUiKit.rippleRounded(
+                    MobileUiKit.COLOR_BG_SURFACE,
+                    MobileUiKit.dp(ctx, 14),
+                    MobileUiKit.COLOR_BORDER_SUBTLE,
+                    MobileUiKit.dp(ctx, 1)
+            ));
+            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            int m = MobileUiKit.dp(ctx, 4);
+            lp.setMargins(m, m, m, MobileUiKit.dp(ctx, 6));
+            card.setLayoutParams(lp);
+
+            // Left 2:3 Poster with "想看" pill badge
+            FrameLayout posterBox = new FrameLayout(ctx);
+            posterBox.setBackground(MobileUiKit.roundedRect(
+                    MobileUiKit.COLOR_BG_ELEVATED,
+                    MobileUiKit.dp(ctx, 9),
+                    MobileUiKit.COLOR_BORDER_SUBTLE,
+                    MobileUiKit.dp(ctx, 0.8f)
+            ));
+            MobileUiKit.clipToRoundedRect(posterBox, MobileUiKit.dp(ctx, 9));
+
+            TextView monogram = new TextView(ctx);
+            monogram.setTextColor(Color.parseColor("#3E4A66"));
+            monogram.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
+            monogram.setTypeface(Typeface.DEFAULT_BOLD);
+            monogram.setGravity(Gravity.CENTER);
+            posterBox.addView(monogram, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            ImageView posterImg = new ImageView(ctx);
+            posterImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            posterBox.addView(posterImg, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            TextView wantTag = new TextView(ctx);
+            wantTag.setText("想看");
+            wantTag.setTextColor(Color.WHITE);
+            wantTag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+            wantTag.setTypeface(Typeface.DEFAULT_BOLD);
+            wantTag.setPadding(MobileUiKit.dp(ctx, 6), MobileUiKit.dp(ctx, 2),
+                    MobileUiKit.dp(ctx, 6), MobileUiKit.dp(ctx, 2));
+            wantTag.setBackground(MobileUiKit.roundedRect(
+                    Color.parseColor("#CCFF9F0A"),
+                    MobileUiKit.dp(ctx, 5), 0, 0));
+            FrameLayout.LayoutParams wtLp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP | Gravity.START);
+            wtLp.leftMargin = MobileUiKit.dp(ctx, 4);
+            wtLp.topMargin = MobileUiKit.dp(ctx, 4);
+            posterBox.addView(wantTag, wtLp);
+
+            card.addView(posterBox, new LinearLayout.LayoutParams(
+                    MobileUiKit.dp(ctx, 64), MobileUiKit.dp(ctx, 92)));
+
+            // Info Column
+            LinearLayout infoCol = new LinearLayout(ctx);
+            infoCol.setOrientation(VERTICAL);
+            LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            infoLp.leftMargin = MobileUiKit.dp(ctx, 12);
+            infoLp.rightMargin = MobileUiKit.dp(ctx, 4);
+
+            LinearLayout topRow = new LinearLayout(ctx);
+            topRow.setOrientation(HORIZONTAL);
+            topRow.setGravity(Gravity.CENTER_VERTICAL);
+
+            TextView titleTv = new TextView(ctx);
+            titleTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+            titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+            titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+            titleTv.setSingleLine(true);
+            titleTv.setEllipsize(TextUtils.TruncateAt.END);
+            topRow.addView(titleTv, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            MobileUiKit.PlayerIconView unfavBtn = new MobileUiKit.PlayerIconView(
+                    ctx, MobileUiKit.PlayerIconView.ICON_FAVORITE_FILLED, 16f);
+            unfavBtn.setIconColor(MobileUiKit.COLOR_WARNING);
+            unfavBtn.setContentDescription("取消收藏");
+            topRow.addView(unfavBtn, new LinearLayout.LayoutParams(
+                    MobileUiKit.dp(ctx, 30), MobileUiKit.dp(ctx, 30)));
+            infoCol.addView(topRow);
+
+            TextView metaSummaryTv = new TextView(ctx);
+            metaSummaryTv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+            metaSummaryTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            metaSummaryTv.setSingleLine(true);
+            metaSummaryTv.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams msLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            msLp.topMargin = MobileUiKit.dp(ctx, 3);
+            infoCol.addView(metaSummaryTv, msLp);
+
+            TextView statusTv = new TextView(ctx);
+            statusTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            statusTv.setTypeface(Typeface.DEFAULT_BOLD);
+            statusTv.setSingleLine(true);
+            statusTv.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            stLp.topMargin = MobileUiKit.dp(ctx, 5);
+            infoCol.addView(statusTv, stLp);
+
+            LinearLayout bottomRow = new LinearLayout(ctx);
+            bottomRow.setOrientation(HORIZONTAL);
+            bottomRow.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            brLp.topMargin = MobileUiKit.dp(ctx, 7);
+
+            TextView footerMetaTv = new TextView(ctx);
+            footerMetaTv.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
+            footerMetaTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+            footerMetaTv.setSingleLine(true);
+            footerMetaTv.setEllipsize(TextUtils.TruncateAt.END);
+            bottomRow.addView(footerMetaTv, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView watchPill = MobileUiKit.makeTag(ctx, "立即观看", MobileUiKit.COLOR_WARNING);
+            watchPill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+            watchPill.setTypeface(Typeface.DEFAULT_BOLD);
+            LinearLayout.LayoutParams wpLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            wpLp.leftMargin = MobileUiKit.dp(ctx, 8);
+            bottomRow.addView(watchPill, wpLp);
+
+            infoCol.addView(bottomRow, brLp);
+            card.addView(infoCol, infoLp);
+
+            return new FavVH(card, posterImg, monogram, titleTv, metaSummaryTv,
+                    statusTv, footerMetaTv, watchPill, unfavBtn);
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull FavVH holder, int position) {
+            final FavoriteEntry entry = mFavoriteItems.get(position);
+            String title = entry.getDisplayTitle();
+            holder.titleTv.setText(title);
+            holder.monogramTv.setText(title.isEmpty() ? "影" : title.substring(0, 1));
+
+            String meta = entry.getMetaSummary();
+            holder.metaSummaryTv.setText(!TextUtils.isEmpty(meta) ? meta : "影视剧集");
+
+            WatchHistoryEntry hist = MobileUserStore.getInstance(mActivity).findWatchHistory(entry.dramaKey);
+            if (hist != null) {
+                String epLabel = extractShortEpisodeLabel(hist.episodeTitle, hist.episodeIndex);
+                holder.statusTv.setText("已看到 " + epLabel
+                        + (hist.positionMs > 1000L ? (" · " + MobileUserStore.formatDuration(hist.positionMs)) : ""));
+                holder.statusTv.setTextColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
+                holder.watchPill.setText("继续观看");
+            } else {
+                holder.statusTv.setText("待观看 · 已加入想看清单");
+                holder.statusTv.setTextColor(MobileUiKit.COLOR_WARNING);
+                holder.watchPill.setText("立即观看");
+            }
+
+            List<String> footerParts = new ArrayList<>();
+            String relTime = MobileUserStore.formatRelativeTime(entry.addedAt);
+            if (!TextUtils.isEmpty(relTime)) footerParts.add("收藏于 " + relTime);
+            String siteName = entry.getSiteName();
+            if (!TextUtils.isEmpty(siteName)) footerParts.add(siteName);
+            holder.footerMetaTv.setText(TextUtils.join(" · ", footerParts));
+
+            TVBoxSourceManager.getInstance(mActivity).loadImage(entry.getPosterUrl(), holder.posterImg);
+
+            holder.itemView.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (mListener != null) {
+                        mListener.onOpenFavorite(entry);
+                    }
+                }
+            });
+
+            holder.unfavBtn.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    MobileUserStore.getInstance(mActivity).removeFavorite(entry.dramaKey);
+                    Toast.makeText(mActivity, "已取消收藏", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+
+        @Override
+        public int getItemCount() {
+            return mFavoriteItems.size();
+        }
+
+        class FavVH extends RecyclerView.ViewHolder {
+            final ImageView posterImg;
+            final TextView monogramTv;
+            final TextView titleTv;
+            final TextView metaSummaryTv;
+            final TextView statusTv;
+            final TextView footerMetaTv;
+            final TextView watchPill;
+            final MobileUiKit.PlayerIconView unfavBtn;
+
+            FavVH(View itemView,
+                  ImageView posterImg,
+                  TextView monogramTv,
+                  TextView titleTv,
+                  TextView metaSummaryTv,
+                  TextView statusTv,
+                  TextView footerMetaTv,
+                  TextView watchPill,
+                  MobileUiKit.PlayerIconView unfavBtn) {
+                super(itemView);
+                this.posterImg = posterImg;
+                this.monogramTv = monogramTv;
+                this.titleTv = titleTv;
+                this.metaSummaryTv = metaSummaryTv;
+                this.statusTv = statusTv;
+                this.footerMetaTv = footerMetaTv;
+                this.watchPill = watchPill;
+                this.unfavBtn = unfavBtn;
             }
         }
     }

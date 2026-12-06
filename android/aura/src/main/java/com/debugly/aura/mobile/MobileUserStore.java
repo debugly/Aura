@@ -36,9 +36,11 @@ public final class MobileUserStore {
 
     public static final int SCHEMA_VERSION = 1;
     private static final int MAX_HISTORY_ITEMS = 120;
+    private static final int MAX_FAVORITE_ITEMS = 300;
     private static final String DIR_USER_DATA = "aura_user_data";
     private static final String FILE_META = "profile_meta.json";
     private static final String FILE_HISTORY = "watch_history.json";
+    private static final String FILE_FAVORITES = "favorites.json";
 
     public interface StoreListener {
         void onUserStoreChanged();
@@ -93,6 +95,40 @@ public final class MobileUserStore {
         }
     }
 
+    public static final class FavoriteEntry {
+        public String dramaKey = "";
+        public VodItem vodItem;
+        public Site site;
+        public String note = "想看";
+        public long addedAt = 0L;
+        public long updatedAt = 0L;
+
+        public String getDisplayTitle() {
+            if (vodItem != null && !TextUtils.isEmpty(vodItem.vodName)) {
+                return vodItem.vodName;
+            }
+            return "未知影片";
+        }
+
+        public String getPosterUrl() {
+            return vodItem != null && vodItem.vodPic != null ? vodItem.vodPic : "";
+        }
+
+        public String getSiteName() {
+            return site != null && !TextUtils.isEmpty(site.name) ? site.name : "";
+        }
+
+        public String getMetaSummary() {
+            if (vodItem == null) return "";
+            List<String> parts = new ArrayList<>();
+            if (!TextUtils.isEmpty(vodItem.typeName)) parts.add(vodItem.typeName);
+            if (!TextUtils.isEmpty(vodItem.vodRemarks)) parts.add(vodItem.vodRemarks);
+            if (!TextUtils.isEmpty(vodItem.vodYear)) parts.add(vodItem.vodYear);
+            if (!TextUtils.isEmpty(vodItem.vodArea)) parts.add(vodItem.vodArea);
+            return TextUtils.join(" · ", parts);
+        }
+    }
+
     private static volatile MobileUserStore sInstance;
 
     private final Context mAppContext;
@@ -103,8 +139,10 @@ public final class MobileUserStore {
 
     private final Object mLock = new Object();
     private final List<WatchHistoryEntry> mWatchHistory = new ArrayList<>();
+    private final List<FavoriteEntry> mFavorites = new ArrayList<>();
     private String mDeviceId = "";
     private long mHistoryUpdatedAt = 0L;
+    private long mFavoritesUpdatedAt = 0L;
 
     public static MobileUserStore getInstance(Context context) {
         if (sInstance == null) {
@@ -126,6 +164,7 @@ public final class MobileUserStore {
         }
         loadOrCreateDeviceId();
         loadWatchHistoryFromDisk();
+        loadFavoritesFromDisk();
     }
 
     public File getDataDir() {
@@ -134,6 +173,10 @@ public final class MobileUserStore {
 
     public File getHistoryFile() {
         return new File(mDataDir, FILE_HISTORY);
+    }
+
+    public File getFavoritesFile() {
+        return new File(mDataDir, FILE_FAVORITES);
     }
 
     public String getDeviceId() {
@@ -320,6 +363,188 @@ public final class MobileUserStore {
         notifyListeners();
     }
 
+    // ==================== Favorites (想看收藏) API ====================
+
+    public List<FavoriteEntry> getFavorites() {
+        synchronized (mLock) {
+            return new ArrayList<>(mFavorites);
+        }
+    }
+
+    public int getFavoritesCount() {
+        synchronized (mLock) {
+            return mFavorites.size();
+        }
+    }
+
+    public boolean isFavorite(String dramaKey) {
+        if (TextUtils.isEmpty(dramaKey)) {
+            return false;
+        }
+        synchronized (mLock) {
+            for (FavoriteEntry e : mFavorites) {
+                if (dramaKey.equals(e.dramaKey)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    public boolean toggleFavorite(VodItem vodItem, Site site, String fallbackTitle, String fallbackUrl) {
+        String key = buildDramaKey(vodItem, site, fallbackTitle, fallbackUrl);
+        if ("unknown".equals(key)) {
+            return false;
+        }
+        long now = System.currentTimeMillis();
+        final String jsonSnapshot;
+        final boolean added;
+        synchronized (mLock) {
+            int existingIdx = -1;
+            for (int i = 0; i < mFavorites.size(); i++) {
+                if (key.equals(mFavorites.get(i).dramaKey)) {
+                    existingIdx = i;
+                    break;
+                }
+            }
+            if (existingIdx >= 0) {
+                mFavorites.remove(existingIdx);
+                added = false;
+            } else {
+                FavoriteEntry entry = new FavoriteEntry();
+                entry.dramaKey = key;
+                entry.vodItem = cloneVodItem(vodItem);
+                if (entry.vodItem == null) {
+                    VodItem synthetic = new VodItem();
+                    synthetic.vodName = !TextUtils.isEmpty(fallbackTitle) ? fallbackTitle : "点播影片";
+                    if (!TextUtils.isEmpty(fallbackUrl)) {
+                        PlaySource ps = new PlaySource();
+                        ps.sourceName = "默认线路";
+                        ps.episodes.add(new PlayEpisode(synthetic.vodName, fallbackUrl));
+                        synthetic.playSources.add(ps);
+                    }
+                    entry.vodItem = synthetic;
+                }
+                entry.site = cloneSite(site);
+                entry.note = "想看";
+                entry.addedAt = now;
+                entry.updatedAt = now;
+                mFavorites.add(0, entry);
+                while (mFavorites.size() > MAX_FAVORITE_ITEMS) {
+                    mFavorites.remove(mFavorites.size() - 1);
+                }
+                added = true;
+            }
+            mFavoritesUpdatedAt = now;
+            jsonSnapshot = buildFavoritesJsonStringLocked();
+        }
+        scheduleWriteFile(getFavoritesFile(), jsonSnapshot);
+        notifyListeners();
+        return added;
+    }
+
+    public void refreshFavoriteMetadataIfPresent(VodItem vodItem, Site site) {
+        if (vodItem == null) return;
+        String key = buildDramaKey(vodItem, site, null, null);
+        if ("unknown".equals(key)) return;
+        final String jsonSnapshot;
+        boolean updated = false;
+        synchronized (mLock) {
+            for (FavoriteEntry entry : mFavorites) {
+                if (key.equals(entry.dramaKey)) {
+                    VodItem incoming = cloneVodItem(vodItem);
+                    if (incoming != null) {
+                        if ((incoming.playSources == null || incoming.playSources.isEmpty())
+                                && entry.vodItem != null && entry.vodItem.playSources != null) {
+                            incoming.playSources = clonePlaySources(entry.vodItem.playSources);
+                        }
+                        entry.vodItem = incoming;
+                    }
+                    if (site != null) {
+                        entry.site = cloneSite(site);
+                    }
+                    entry.updatedAt = System.currentTimeMillis();
+                    mFavoritesUpdatedAt = entry.updatedAt;
+                    updated = true;
+                    break;
+                }
+            }
+            if (!updated) {
+                return;
+            }
+            jsonSnapshot = buildFavoritesJsonStringLocked();
+        }
+        scheduleWriteFile(getFavoritesFile(), jsonSnapshot);
+        notifyListeners();
+    }
+
+    public void removeFavorite(String dramaKey) {
+        if (TextUtils.isEmpty(dramaKey)) {
+            return;
+        }
+        final String jsonSnapshot;
+        boolean removed = false;
+        synchronized (mLock) {
+            for (int i = mFavorites.size() - 1; i >= 0; i--) {
+                if (dramaKey.equals(mFavorites.get(i).dramaKey)) {
+                    mFavorites.remove(i);
+                    removed = true;
+                }
+            }
+            if (!removed) {
+                return;
+            }
+            mFavoritesUpdatedAt = System.currentTimeMillis();
+            jsonSnapshot = buildFavoritesJsonStringLocked();
+        }
+        scheduleWriteFile(getFavoritesFile(), jsonSnapshot);
+        notifyListeners();
+    }
+
+    public void clearFavorites() {
+        final String jsonSnapshot;
+        synchronized (mLock) {
+            if (mFavorites.isEmpty()) {
+                return;
+            }
+            mFavorites.clear();
+            mFavoritesUpdatedAt = System.currentTimeMillis();
+            jsonSnapshot = buildFavoritesJsonStringLocked();
+        }
+        scheduleWriteFile(getFavoritesFile(), jsonSnapshot);
+        notifyListeners();
+    }
+
+    /**
+     * Exports watch history and favorites into a single versioned JSON document
+     * prepared for future cloud synchronization.
+     */
+    public String exportSyncBundleJson() {
+        synchronized (mLock) {
+            try {
+                JSONObject bundle = new JSONObject();
+                bundle.put("schemaVersion", SCHEMA_VERSION);
+                bundle.put("deviceId", mDeviceId);
+                bundle.put("exportedAt", System.currentTimeMillis());
+
+                JSONArray histArr = new JSONArray();
+                for (WatchHistoryEntry e : mWatchHistory) {
+                    histArr.put(watchHistoryToJson(e));
+                }
+                bundle.put("watchHistory", histArr);
+
+                JSONArray favArr = new JSONArray();
+                for (FavoriteEntry f : mFavorites) {
+                    favArr.put(favoriteToJson(f));
+                }
+                bundle.put("favorites", favArr);
+                return bundle.toString(2);
+            } catch (Exception e) {
+                return "{}";
+            }
+        }
+    }
+
     private static void mergePreservedVodFields(WatchHistoryEntry target, WatchHistoryEntry prev) {
         if (target.site == null && prev.site != null) {
             target.site = cloneSite(prev.site);
@@ -437,6 +662,59 @@ public final class MobileUserStore {
         }
     }
 
+    private void loadFavoritesFromDisk() {
+        String raw = readTextFileQuietly(getFavoritesFile());
+        if (TextUtils.isEmpty(raw)) {
+            return;
+        }
+        try {
+            JSONObject root = new JSONObject(raw);
+            mFavoritesUpdatedAt = root.optLong("updatedAt", 0L);
+            JSONArray arr = root.optJSONArray("items");
+            if (arr == null) {
+                return;
+            }
+            List<FavoriteEntry> loaded = new ArrayList<>();
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                FavoriteEntry entry = favoriteFromJson(o);
+                if (entry != null && !TextUtils.isEmpty(entry.dramaKey)) {
+                    loaded.add(entry);
+                }
+            }
+            Collections.sort(loaded, new Comparator<FavoriteEntry>() {
+                @Override
+                public int compare(FavoriteEntry a, FavoriteEntry b) {
+                    return Long.compare(b.addedAt, a.addedAt);
+                }
+            });
+            synchronized (mLock) {
+                mFavorites.clear();
+                mFavorites.addAll(loaded);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private String buildFavoritesJsonStringLocked() {
+        try {
+            JSONObject root = new JSONObject();
+            root.put("schemaVersion", SCHEMA_VERSION);
+            root.put("type", "favorites");
+            root.put("deviceId", mDeviceId);
+            root.put("updatedAt", mFavoritesUpdatedAt);
+            JSONArray arr = new JSONArray();
+            for (FavoriteEntry entry : mFavorites) {
+                arr.put(favoriteToJson(entry));
+            }
+            root.put("items", arr);
+            return root.toString(2);
+        } catch (Exception e) {
+            return "{}";
+        }
+    }
+
     private void scheduleWriteFile(final File targetFile, final String content) {
         if (targetFile == null || content == null) return;
         mIoExecutor.execute(new Runnable() {
@@ -541,6 +819,33 @@ public final class MobileUserStore {
         entry.positionMs = obj.optLong("positionMs", 0L);
         entry.durationMs = obj.optLong("durationMs", 0L);
         entry.updatedAt = obj.optLong("updatedAt", 0L);
+        entry.vodItem = deserializeVodItem(obj.optJSONObject("vod"));
+        entry.site = deserializeSite(obj.optJSONObject("site"));
+        return entry;
+    }
+
+    private static JSONObject favoriteToJson(FavoriteEntry entry) throws Exception {
+        JSONObject obj = new JSONObject();
+        obj.put("dramaKey", entry.dramaKey);
+        obj.put("note", entry.note != null ? entry.note : "想看");
+        obj.put("addedAt", entry.addedAt);
+        obj.put("updatedAt", entry.updatedAt);
+        if (entry.vodItem != null) {
+            obj.put("vod", serializeVodItem(entry.vodItem));
+        }
+        if (entry.site != null) {
+            obj.put("site", serializeSite(entry.site));
+        }
+        return obj;
+    }
+
+    private static FavoriteEntry favoriteFromJson(JSONObject obj) {
+        if (obj == null) return null;
+        FavoriteEntry entry = new FavoriteEntry();
+        entry.dramaKey = obj.optString("dramaKey", "");
+        entry.note = obj.optString("note", "想看");
+        entry.addedAt = obj.optLong("addedAt", 0L);
+        entry.updatedAt = obj.optLong("updatedAt", entry.addedAt);
         entry.vodItem = deserializeVodItem(obj.optJSONObject("vod"));
         entry.site = deserializeSite(obj.optJSONObject("site"));
         return entry;
