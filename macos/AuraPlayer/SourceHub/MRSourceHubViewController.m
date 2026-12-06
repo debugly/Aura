@@ -1176,6 +1176,15 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
     MRLibraryController *library = [[MRLibraryController alloc] init];
     __weak typeof(self) weakSelf = self;
     library.onOpen = ^(NSString *section, NSDictionary *record) {
+        if ([section isEqual:MRHistory]) {
+            [[MRTVBoxSourceManager sharedManager] resolvePlayableURL:record[@"episodeURL"] completion:^(NSString *url) {
+                if (url.length && weakSelf.onPlayBatch) {
+                    NSDictionary *meta = @{@"title": record[@"subtitle"], @"logo": record[@"logo"], @"libraryRecord": record};
+                    weakSelf.onPlayBatch(@[url], @{url: meta}, 0);
+                }
+            }];
+            return;
+        }
         NSArray *identity = record[@"id"];
         MRTVBoxSite *site = [[MRTVBoxSite alloc] init];
         site.api = identity[0];
@@ -1224,7 +1233,11 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
                 NSString *finalURL = (i == (NSUInteger)targetIdx) ? resolvedURL : ep.url;
                 [urls addObject:finalURL];
                 NSString *epTitle = [NSString stringWithFormat:@"%@ - %@", vodItem.vodName, ep.title];
+                NSMutableDictionary *record = [[MRLibrary recordForVod:vodItem site:site] mutableCopy];
+                record[@"episodeURL"] = ep.url;
+                record[@"subtitle"] = epTitle;
                 meta[finalURL] = @{
+                    @"libraryRecord": record,
                     @"title": epTitle,
                     @"logo": vodItem.vodPic ?: @"",
                     @"group": playSource.sourceName ?: @""

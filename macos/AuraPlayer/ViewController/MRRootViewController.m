@@ -29,6 +29,7 @@
 #import "MRM3UParser.h"
 #import "MRMediaItem.h"
 #import "MRSourceHubViewController.h"
+#import "MRLibrary.h"
 #import <objc/runtime.h>
 
 static NSString* lastPlayedKey = @"__lastPlayedKey";
@@ -2008,6 +2009,8 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
 - (void)fsPlayerPreparedToPlay:(NSNotification *)notifi
 {
     if (self.player == notifi.object) {
+        NSDictionary *record = self.playlistMeta[self.playingUrl][@"libraryRecord"];
+        if (record) [MRLibrary save:record section:MRHistory];
         NSLog(@"[stat] prepared to play cost:%lldms",self.player.monitor.prepareLatency);
         // 播放器就绪，刷新画中画入口的显示状态（macOS 12+ 且设备支持时才显示）
         [self updatePictureInPictureButtonUI];
@@ -2179,7 +2182,8 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
             if ([[MRUtil pictureType] containsObject:[[[self.playingUrl lastPathComponent] pathExtension] lowercaseString]]) {
 //                [self stopPlay];
             } else {
-                NSString *key = [self.playingUrl md5Hash];
+                NSString *episodeURL = self.playlistMeta[self.playingUrl][@"libraryRecord"][@"episodeURL"];
+        NSString *key = [(episodeURL ?: self.playingUrl) md5Hash];
                 [self playNext:nil];
                 [[NSUserDefaults standardUserDefaults] removeObjectForKey:key];
             }
@@ -2258,7 +2262,8 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
 - (void)saveCurrentPlayRecord
 {
     if (self.playingUrl && self.player) {
-        NSString *key = [self.playingUrl md5Hash];
+        NSString *episodeURL = self.playlistMeta[self.playingUrl][@"libraryRecord"][@"episodeURL"];
+        NSString *key = [(episodeURL ?: self.playingUrl) md5Hash];
         
         if (self.player.duration > 0 &&
             self.player.duration - self.player.currentPlaybackTime < 10 &&
@@ -2273,7 +2278,8 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
 - (NSTimeInterval)readCurrentPlayRecord
 {
     if (self.playingUrl) {
-        NSString *key = [self.playingUrl md5Hash];
+        NSString *episodeURL = self.playlistMeta[self.playingUrl][@"libraryRecord"][@"episodeURL"];
+        NSString *key = [(episodeURL ?: self.playingUrl) md5Hash];
         return [[NSUserDefaults standardUserDefaults] doubleForKey:key];
     }
     return 0.0;

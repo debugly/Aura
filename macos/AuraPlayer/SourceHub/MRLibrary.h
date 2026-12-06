@@ -2,6 +2,7 @@
 #import "MRTVBoxModels.h"
 
 extern NSString *const MRFavorites;
+extern NSString *const MRHistory;
 
 @interface MRLibrary : NSObject
 + (NSDictionary *)recordForVod:(MRTVBoxVodItem *)vod site:(MRTVBoxSite *)site;

@@ -1,5 +1,6 @@
 #import "MRLibrary.h"
 
+NSString *const MRHistory = @"播放历史";
 NSString *const MRFavorites = @"我的收藏";
 static NSString *const MRLibraryChanged = @"MRLibraryChanged";
 
@@ -28,6 +29,7 @@ static NSString *const MRLibraryChanged = @"MRLibraryChanged";
     NSUInteger index = [[rows valueForKey:@"id"] indexOfObject:identity];
     if (index != NSNotFound) [rows removeObjectAtIndex:index];
     if (record) [rows insertObject:record atIndex:0];
+    if ([section isEqual:MRHistory] && rows.count > 200) [rows removeLastObject];
     [[NSUserDefaults standardUserDefaults] setObject:rows forKey:[@"Aura.Library." stringByAppendingString:section]];
     [[NSNotificationCenter defaultCenter] postNotificationName:MRLibraryChanged object:section];
 }
@@ -55,7 +57,7 @@ static NSString *const MRLibraryChanged = @"MRLibraryChanged";
 {
     self.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 640, 400)];
     self.sections = [[NSPopUpButton alloc] init];
-    [self.sections addItemsWithTitles:@[MRFavorites]];
+    [self.sections addItemsWithTitles:@[MRFavorites, MRHistory]];
     self.sections.target = self;
     self.sections.action = @selector(reload);
     NSButton *done = [NSButton buttonWithTitle:@"完成" target:self action:@selector(close)];
