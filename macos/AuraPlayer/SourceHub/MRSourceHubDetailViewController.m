@@ -306,10 +306,31 @@
             NSMutableDictionary *record = [[MRLibrary recordForVod:self.vodItem site:self.site] mutableCopy];
             record[@"episodeURL"] = episode.url;
             record[@"subtitle"] = [NSString stringWithFormat:@"%@ - %@", self.vodItem.vodName, episode.title];
-            NSMenuItem *item = [menu addItemWithTitle:episode.title action:@selector(downloadEpisode:) keyEquivalent:@""];
+
+            NSDictionary *existing = [MREpisodeDownload recordForEpisode:record];
+            NSString *itemTitle = episode.title;
+            BOOL isDone = NO;
+            if (existing) {
+                MREpisodeDownloadState state = [MREpisodeDownload stateForRecord:existing];
+                int pct = (int)llround([MREpisodeDownload progressForRecord:existing] * 100.0);
+                if (state == MREpisodeDownloadStateCompleted) {
+                    isDone = YES;
+                    itemTitle = [NSString stringWithFormat:@"%@  (已离线)", episode.title];
+                } else if (state == MREpisodeDownloadStateQueued) {
+                    itemTitle = [NSString stringWithFormat:@"%@  (排队中 · 点击暂停)", episode.title];
+                } else if (state == MREpisodeDownloadStateDownloading) {
+                    itemTitle = [NSString stringWithFormat:@"%@  (下载中 %d%% · 点击暂停)", episode.title, pct];
+                } else if (state == MREpisodeDownloadStatePaused) {
+                    itemTitle = [NSString stringWithFormat:@"%@  (已暂停 %d%% · 点击继续)", episode.title, pct];
+                } else {
+                    itemTitle = [NSString stringWithFormat:@"%@  (下载失败 · 点击重试)", episode.title];
+                }
+            }
+
+            NSMenuItem *item = [menu addItemWithTitle:itemTitle action:@selector(downloadEpisode:) keyEquivalent:@""];
             item.representedObject = record;
             item.target = self;
-            if ([MREpisodeDownload localURL:record]) item.state = NSControlStateValueOn;
+            if (isDone) item.state = NSControlStateValueOn;
         }
     }
     if (!menu.numberOfItems) [menu addItemWithTitle:@"暂无可下载剧集" action:NULL keyEquivalent:@""];
@@ -318,7 +339,21 @@
 
 - (void)downloadEpisode:(NSMenuItem *)sender
 {
-    [MREpisodeDownload start:sender.representedObject];
+    NSDictionary *episode = sender.representedObject;
+    NSDictionary *existing = [MREpisodeDownload recordForEpisode:episode];
+    if (existing) {
+        MREpisodeDownloadState state = [MREpisodeDownload stateForRecord:existing];
+        if (state == MREpisodeDownloadStateCompleted) {
+            return;
+        } else if (state == MREpisodeDownloadStateQueued || state == MREpisodeDownloadStateDownloading) {
+            [MREpisodeDownload pause:existing];
+            return;
+        } else {
+            [MREpisodeDownload resume:existing];
+            return;
+        }
+    }
+    [MREpisodeDownload start:episode];
 }
 
 - (void)toggleFavorite:(MRLibraryButton *)sender
