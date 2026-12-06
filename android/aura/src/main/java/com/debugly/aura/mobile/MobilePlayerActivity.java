@@ -1684,6 +1684,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                     if (existing != null && existing.isLocalFileReady()) {
                         Toast.makeText(MobilePlayerActivity.this, "当前集已下载完成", Toast.LENGTH_SHORT).show();
                     } else {
+                        MobileDownloadNotifier.requestPermissionIfNeeded(MobilePlayerActivity.this);
                         dm.enqueueDownload(mVodItem, mSite, sourceName, mSelectedSourceIndex,
                                 mCurrentIndex, cur.title, cur.url);
                         Toast.makeText(MobilePlayerActivity.this, "已加入离线下载队列", Toast.LENGTH_SHORT).show();
@@ -1820,8 +1821,10 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                             } else if (isActive) {
                                 dm.pauseTask(task.taskId);
                             } else if (isPaused || isFailed) {
+                                MobileDownloadNotifier.requestPermissionIfNeeded(MobilePlayerActivity.this);
                                 dm.resumeTask(task.taskId);
                             } else {
+                                MobileDownloadNotifier.requestPermissionIfNeeded(MobilePlayerActivity.this);
                                 dm.enqueueDownload(mVodItem, mSite, sourceName, mSelectedSourceIndex,
                                         idx, item.title, item.url);
                                 Toast.makeText(MobilePlayerActivity.this,

@@ -1490,6 +1490,7 @@ public final class MobileProfilePanel extends LinearLayout {
                     } else if (isDownloading || isQueued) {
                         dm.pauseTask(task.taskId);
                     } else {
+                        MobileDownloadNotifier.requestPermissionIfNeeded(mActivity);
                         dm.resumeTask(task.taskId);
                     }
                 }

@@ -163,6 +163,7 @@ public final class MobileDownloadManager {
             mPostersDir.mkdirs();
         }
         loadTasksFromDisk();
+        MobileDownloadNotifier.ensureChannel(appContext);
     }
 
     public File getDownloadsFile() {
@@ -407,6 +408,7 @@ public final class MobileDownloadManager {
 
         notifyListeners();
         if (shouldSchedule) {
+            MobileDownloadNotifier.cancelTaskNotification(mAppContext, target.taskId);
             submitTaskForExecution(target.taskId);
         }
         return cloneTaskSnapshot(target);
@@ -446,6 +448,7 @@ public final class MobileDownloadManager {
         }
         notifyListeners();
         if (shouldRun) {
+            MobileDownloadNotifier.cancelTaskNotification(mAppContext, taskId);
             submitTaskForExecution(taskId);
         }
     }
@@ -466,6 +469,7 @@ public final class MobileDownloadManager {
             schedulePersistLocked();
         }
         notifyListeners();
+        MobileDownloadNotifier.cancelTaskNotification(mAppContext, taskId);
         mPersistExecutor.execute(new Runnable() {
             @Override
             public void run() {
@@ -489,6 +493,7 @@ public final class MobileDownloadManager {
             schedulePersistLocked();
         }
         notifyListeners();
+        MobileDownloadNotifier.cancelAll(mAppContext);
         mPersistExecutor.execute(new Runnable() {
             @Override
             public void run() {
@@ -636,6 +641,7 @@ public final class MobileDownloadManager {
         String msg = lastTaskError != null && !TextUtils.isEmpty(lastTaskError.getMessage())
                 ? lastTaskError.getMessage()
                 : "下载失败";
+        DownloadTask failedSnapshot = null;
         synchronized (mLock) {
             DownloadTask t = findTaskLockedById(taskId);
             if (t != null && t.status != STATUS_PAUSED && t.status != STATUS_COMPLETED) {
@@ -645,9 +651,13 @@ public final class MobileDownloadManager {
                 t.updatedAt = System.currentTimeMillis();
                 mUpdatedAt = t.updatedAt;
                 schedulePersistLocked();
+                failedSnapshot = cloneTaskSnapshot(t);
             }
         }
         notifyListeners();
+        if (failedSnapshot != null) {
+            MobileDownloadNotifier.notifyDownloadFailed(mAppContext, failedSnapshot, msg);
+        }
     }
 
     private void cachePosterIfAvailable(String taskId, String posterUrl) {
@@ -1148,6 +1158,7 @@ public final class MobileDownloadManager {
 
     private void markCompleted(String taskId, String localPath, int totalSegs, long finalBytes) {
         long now = System.currentTimeMillis();
+        DownloadTask completedSnapshot = null;
         synchronized (mLock) {
             DownloadTask t = findTaskLockedById(taskId);
             if (t == null) return;
@@ -1166,8 +1177,12 @@ public final class MobileDownloadManager {
             t.updatedAt = now;
             mUpdatedAt = now;
             schedulePersistLocked();
+            completedSnapshot = cloneTaskSnapshot(t);
         }
         notifyListeners();
+        if (completedSnapshot != null) {
+            MobileDownloadNotifier.notifyDownloadCompleted(mAppContext, completedSnapshot);
+        }
     }
 
     // ==================== Network & Crypto Helpers ====================

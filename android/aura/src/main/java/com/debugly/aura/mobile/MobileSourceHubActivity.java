@@ -59,8 +59,8 @@ import java.util.List;
  */
 public class MobileSourceHubActivity extends Activity {
 
-    private static final int TAB_HOME = 0;
-    private static final int TAB_PROFILE = 1;
+    static final int TAB_HOME = 0;
+    static final int TAB_PROFILE = 1;
 
     // Header & Search
     private LinearLayout mRootLayout;
@@ -163,8 +163,35 @@ public class MobileSourceHubActivity extends Activity {
         MobileUserStore.getInstance(this).addListener(mUserStoreListener);
         MobileDownloadManager.getInstance(this).addListener(mDownloadListener);
         updateProfileTabDownloadBadge();
+        handleNavigationIntent(getIntent());
         startConfigServer();
         autoLoadLastSubscription();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleNavigationIntent(intent);
+    }
+
+    private void handleNavigationIntent(Intent intent) {
+        if (intent == null) {
+            return;
+        }
+        int targetTab = intent.getIntExtra(MobileDownloadNotifier.EXTRA_OPEN_TAB, -1);
+        if (targetTab == TAB_HOME || targetTab == TAB_PROFILE) {
+            selectTab(targetTab);
+            if (targetTab == TAB_PROFILE && mProfilePanel != null) {
+                int targetSection = intent.getIntExtra(MobileDownloadNotifier.EXTRA_PROFILE_SECTION, -1);
+                if (targetSection >= MobileProfilePanel.SECTION_HISTORY
+                        && targetSection <= MobileProfilePanel.SECTION_DOWNLOADS) {
+                    mProfilePanel.setActiveSection(targetSection);
+                }
+            }
+            intent.removeExtra(MobileDownloadNotifier.EXTRA_OPEN_TAB);
+            intent.removeExtra(MobileDownloadNotifier.EXTRA_PROFILE_SECTION);
+        }
     }
 
     @Override
