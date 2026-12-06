@@ -523,7 +523,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         mControlsOverlay.addView(mTopControlBar, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
 
-        // Left-edge Screen Lock Button (shown in landscape)
+        // Right-edge Screen Lock Button (shown in landscape)
         mLockBtn = new MobileUiKit.PlayerIconView(this, MobileUiKit.PlayerIconView.ICON_UNLOCKED, 19f);
         mLockBtn.setContentDescription("锁定屏幕");
         updateLockButtonVisual();
@@ -534,8 +534,8 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
             }
         });
         FrameLayout.LayoutParams lockLp = new FrameLayout.LayoutParams(
-                MobileUiKit.dp(this, 40), MobileUiKit.dp(this, 40), Gravity.START | Gravity.CENTER_VERTICAL);
-        lockLp.leftMargin = MobileUiKit.dp(this, 14);
+                MobileUiKit.dp(this, 40), MobileUiKit.dp(this, 40), Gravity.END | Gravity.CENTER_VERTICAL);
+        lockLp.rightMargin = MobileUiKit.dp(this, 14);
         mControlsOverlay.addView(mLockBtn, lockLp);
 
         // Bottom Control Bar (Single compact row: Play/Pause | Current Time | SeekBar | Total Time | Fullscreen)

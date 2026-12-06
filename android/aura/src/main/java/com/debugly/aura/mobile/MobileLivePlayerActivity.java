@@ -11,6 +11,7 @@ import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -60,7 +61,7 @@ import java.util.concurrent.Executors;
 /**
  * Dedicated mobile IPTV Live Player Activity.
  * - Portrait mode: Top 16:9 live viewport + bottom interactive group tabs, channel search, and channel list
- * - Landscape mode: Immersive fullscreen live playback with swipe up/down channel zapping,
+ * - Landscape mode: Immersive fullscreen live playback with brightness/volume gestures,
  *   slide-in channel sheet, screen lock, and mobile settings bottom sheet
  */
 public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.Callback {
@@ -97,8 +98,6 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
     // Overlay Controls
     private FrameLayout mControlsOverlay;
     private LinearLayout mTopBar;
-    private TextView mOverlayChannelTitle;
-    private TextView mOverlayResBadge;
     private MobileUiKit.PlayerIconView mLockBtn;
     private LinearLayout mBottomBar;
     private TextView mPrevChBtn;
@@ -135,6 +134,15 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
     private boolean mShowHud = false;
 
     private GestureDetector mGestureDetector;
+    private AudioManager mAudioManager;
+    private static final int GESTURE_NONE = 0;
+    private static final int GESTURE_BRIGHTNESS = 1;
+    private static final int GESTURE_VOLUME = 2;
+    private int mActiveGesture = GESTURE_NONE;
+    private float mTouchDownX = 0f;
+    private float mTouchDownY = 0f;
+    private float mGestureStartBrightness = 0.5f;
+    private int mGestureStartVolume = 0;
     private final Handler mHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService mReleaseExecutor = Executors.newSingleThreadExecutor();
 
@@ -170,6 +178,7 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         mPrefs = getSharedPreferences(PREFS_PLAYER, Context.MODE_PRIVATE);
+        mAudioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         loadPreferences();
         FSPlayer.loadLibrariesOnce(null);
 
@@ -349,7 +358,7 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
         touchLayer.setOnTouchListener(new View.OnTouchListener() {
             @Override
             public boolean onTouch(View v, MotionEvent event) {
-                return mGestureDetector.onTouchEvent(event);
+                return handleViewportTouch(event);
             }
         });
         mVideoContainer.addView(touchLayer, new FrameLayout.LayoutParams(
@@ -379,25 +388,7 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
         mTopBar.addView(backBtn, new LinearLayout.LayoutParams(
                 MobileUiKit.dp(this, 36), MobileUiKit.dp(this, 36)));
 
-        TextView liveDot = MobileUiKit.makeTag(this, "● LIVE", MobileUiKit.COLOR_LIVE_CYAN);
-        mTopBar.addView(liveDot);
-
-        mOverlayChannelTitle = new TextView(this);
-        mOverlayChannelTitle.setTextColor(Color.WHITE);
-        mOverlayChannelTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-        mOverlayChannelTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        mOverlayChannelTitle.setSingleLine(true);
-        mOverlayChannelTitle.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams otLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        otLp.leftMargin = MobileUiKit.dp(this, 8);
-        mTopBar.addView(mOverlayChannelTitle, otLp);
-
-        mOverlayResBadge = MobileUiKit.makeTag(this, "", MobileUiKit.COLOR_ACCENT_BRIGHT);
-        mOverlayResBadge.setVisibility(View.GONE);
-        LinearLayout.LayoutParams resLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        resLp.rightMargin = MobileUiKit.dp(this, 6);
-        mTopBar.addView(mOverlayResBadge, resLp);
+        mTopBar.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             TextView pipBtn = makeOverlayChip("画中画");
@@ -425,7 +416,7 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
         mControlsOverlay.addView(mTopBar, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
 
-        // Lock Button (landscape)
+        // Right-edge Screen Lock Button (shown in landscape)
         mLockBtn = new MobileUiKit.PlayerIconView(this, MobileUiKit.PlayerIconView.ICON_UNLOCKED, 19f);
         mLockBtn.setContentDescription("锁定屏幕");
         updateLockButtonVisual();
@@ -436,8 +427,8 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
             }
         });
         FrameLayout.LayoutParams lockLp = new FrameLayout.LayoutParams(
-                MobileUiKit.dp(this, 40), MobileUiKit.dp(this, 40), Gravity.START | Gravity.CENTER_VERTICAL);
-        lockLp.leftMargin = MobileUiKit.dp(this, 14);
+                MobileUiKit.dp(this, 40), MobileUiKit.dp(this, 40), Gravity.END | Gravity.CENTER_VERTICAL);
+        lockLp.rightMargin = MobileUiKit.dp(this, 14);
         mControlsOverlay.addView(mLockBtn, lockLp);
 
         // Bottom Bar
@@ -729,19 +720,55 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
                 }
                 return true;
             }
-
-            @Override
-            public boolean onFling(MotionEvent e1, MotionEvent e2, float velocityX, float velocityY) {
-                if (mIsLocked || e1 == null || e2 == null) return false;
-                float dy = e2.getY() - e1.getY();
-                float dx = e2.getX() - e1.getX();
-                if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > MobileUiKit.dp(MobileLivePlayerActivity.this, 56)) {
-                    switchChannelRelative(dy < 0 ? 1 : -1);
-                    return true;
-                }
-                return false;
-            }
         });
+    }
+
+    private boolean handleViewportTouch(MotionEvent event) {
+        mGestureDetector.onTouchEvent(event);
+
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            mTouchDownX = event.getX();
+            mTouchDownY = event.getY();
+            mActiveGesture = GESTURE_NONE;
+            float curBright = getWindow().getAttributes().screenBrightness;
+            mGestureStartBrightness = curBright < 0 ? 0.5f : curBright;
+            if (mAudioManager != null) {
+                mGestureStartVolume = mAudioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
+            }
+        } else if (action == MotionEvent.ACTION_MOVE) {
+            if (mIsLocked) return true;
+            float dx = event.getX() - mTouchDownX;
+            float dy = event.getY() - mTouchDownY;
+            int slop = MobileUiKit.dp(this, 16);
+
+            if (mActiveGesture == GESTURE_NONE) {
+                if (Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx)) {
+                    boolean leftHalf = mTouchDownX < mVideoContainer.getWidth() * 0.5f;
+                    mActiveGesture = leftHalf ? GESTURE_BRIGHTNESS : GESTURE_VOLUME;
+                }
+            }
+
+            if (mActiveGesture == GESTURE_BRIGHTNESS) {
+                float delta = -dy / Math.max(1f, mVideoContainer.getHeight() * 0.75f);
+                float next = Math.max(0.05f, Math.min(1.0f, mGestureStartBrightness + delta));
+                WindowManager.LayoutParams lp = getWindow().getAttributes();
+                lp.screenBrightness = next;
+                getWindow().setAttributes(lp);
+                showCenterToast("亮度 " + (int) (next * 100) + "%", 1100);
+            } else if (mActiveGesture == GESTURE_VOLUME && mAudioManager != null) {
+                int maxVol = mAudioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                if (maxVol > 0) {
+                    float delta = -dy / Math.max(1f, mVideoContainer.getHeight() * 0.75f);
+                    int nextVol = Math.max(0, Math.min(maxVol, Math.round(mGestureStartVolume + delta * maxVol)));
+                    mAudioManager.setStreamVolume(AudioManager.STREAM_MUSIC, nextVol, 0);
+                    showCenterToast("音量 " + (int) (nextVol * 100f / maxVol) + "%", 1100);
+                }
+            }
+        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            mActiveGesture = GESTURE_NONE;
+        }
+        return true;
     }
 
     private void setControlsVisible(boolean visible) {
@@ -762,10 +789,14 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
     }
 
     private void showCenterToast(String msg) {
+        showCenterToast(msg, 1600);
+    }
+
+    private void showCenterToast(String msg, long durationMs) {
         mCenterToastTv.setText(msg);
         mCenterToastTv.setVisibility(View.VISIBLE);
         mHandler.removeCallbacks(mHideToastRunnable);
-        mHandler.postDelayed(mHideToastRunnable, 1600);
+        mHandler.postDelayed(mHideToastRunnable, durationMs);
     }
 
     // ==================== Groups & Channel List ====================
@@ -842,8 +873,6 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
         mPrefs.edit().putString(KEY_LAST_LIVE_CHANNEL_URL, channel.url).apply();
         String chNum = String.format(Locale.US, "%03d", targetIdx + 1);
         String title = !TextUtils.isEmpty(channel.title) ? channel.title : ("频道 " + chNum);
-        mOverlayChannelTitle.setText(chNum + " · " + title);
-        mOverlayResBadge.setVisibility(View.GONE);
         showCenterToast(chNum + " · " + title);
         mBufferingSpinner.setVisibility(View.VISIBLE);
 
@@ -973,17 +1002,6 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
             }
         });
 
-        mPlayer.setOnVideoSizeChangedListener(new IMediaPlayer.OnVideoSizeChangedListener() {
-            @Override
-            public void onVideoSizeChanged(IMediaPlayer mp, int width, int height, int sarNum, int sarDen) {
-                if (mp != mPlayer) return;
-                if (width > 0 && height > 0) {
-                    mOverlayResBadge.setText(width + "×" + height);
-                    mOverlayResBadge.setVisibility(View.VISIBLE);
-                }
-            }
-        });
-
         mPlayer.setOnInfoListener(new IMediaPlayer.OnInfoListener() {
             @Override
             public boolean onInfo(IMediaPlayer mp, int what, int extra) {
@@ -1003,7 +1021,7 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
             public boolean onError(IMediaPlayer mp, int what, int extra) {
                 if (mp != mPlayer) return true;
                 mBufferingSpinner.setVisibility(View.GONE);
-                showCenterToast("信号连接失败 (" + what + ")，可上下滑动换台");
+                showCenterToast("信号连接失败 (" + what + ")，可切换其他频道或重连");
                 return true;
             }
         });
@@ -1026,7 +1044,6 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
         if (old != null) {
             try {
                 old.setOnPreparedListener(null);
-                old.setOnVideoSizeChangedListener(null);
                 old.setOnInfoListener(null);
                 old.setOnErrorListener(null);
                 old.setShouldShowHudView(false);

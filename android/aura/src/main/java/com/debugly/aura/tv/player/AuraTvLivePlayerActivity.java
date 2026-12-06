@@ -105,11 +105,8 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
 
     // Bottom IPTV Channel Info Banner (auto-shows on channel switch, auto-hides after 4.5s)
     private LinearLayout mChannelInfoBanner;
-    private TextView mBannerChannelNumber;
     private ImageView mBannerChannelLogo;
-    private TextView mBannerChannelName;
     private TextView mBannerGroupBadge;
-    private TextView mBannerResolutionBadge;
     private TextView mBannerDecoderBadge;
     private TextView mBannerClockLabel;
     private TextView mBannerHintLabel;
@@ -457,65 +454,27 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         int padV = TvUiKit.dp(this, 16);
         mChannelInfoBanner.setPadding(padH, padV, padH, padV);
 
-        // Large Channel Number Box (e.g. "001")
-        mBannerChannelNumber = new TextView(this);
-        mBannerChannelNumber.setText("001");
-        mBannerChannelNumber.setTextColor(TvUiKit.COLOR_LIVE_CYAN);
-        mBannerChannelNumber.setTextSize(TypedValue.COMPLEX_UNIT_SP, 30);
-        mBannerChannelNumber.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        mBannerChannelNumber.setGravity(Gravity.CENTER);
-        mBannerChannelNumber.setPadding(
-                TvUiKit.dp(this, 14), TvUiKit.dp(this, 6),
-                TvUiKit.dp(this, 14), TvUiKit.dp(this, 6)
-        );
-        mBannerChannelNumber.setBackground(TvUiKit.roundedRect(
-                Color.parseColor("#182638"),
-                TvUiKit.dp(this, 10),
-                Color.parseColor("#284664"),
-                TvUiKit.dp(this, 1)
-        ));
-        mChannelInfoBanner.addView(mBannerChannelNumber);
-
         // Optional Channel Logo
         mBannerChannelLogo = new ImageView(this);
         mBannerChannelLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(
                 TvUiKit.dp(this, 56), TvUiKit.dp(this, 42));
-        logoLp.leftMargin = TvUiKit.dp(this, 16);
+        logoLp.rightMargin = TvUiKit.dp(this, 16);
         mBannerChannelLogo.setVisibility(View.GONE);
         mChannelInfoBanner.addView(mBannerChannelLogo, logoLp);
 
-        // Center Channel Name + Badges
+        // Center Badges + Hint
         LinearLayout centerCol = new LinearLayout(this);
         centerCol.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams centerLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        centerLp.leftMargin = TvUiKit.dp(this, 18);
 
         LinearLayout titleRow = new LinearLayout(this);
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        mBannerChannelName = new TextView(this);
-        mBannerChannelName.setTextColor(Color.WHITE);
-        mBannerChannelName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
-        mBannerChannelName.setTypeface(Typeface.DEFAULT_BOLD);
-        mBannerChannelName.setSingleLine(true);
-        mBannerChannelName.setEllipsize(TextUtils.TruncateAt.END);
-        titleRow.addView(mBannerChannelName);
-
         mBannerGroupBadge = TvUiKit.makeBadge(this, "直播", TvUiKit.COLOR_LIVE_CYAN);
-        LinearLayout.LayoutParams grpLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        grpLp.leftMargin = TvUiKit.dp(this, 12);
-        titleRow.addView(mBannerGroupBadge, grpLp);
-
-        mBannerResolutionBadge = TvUiKit.makeBadge(this, "HD", TvUiKit.COLOR_ACCENT_BRIGHT);
-        mBannerResolutionBadge.setVisibility(View.GONE);
-        LinearLayout.LayoutParams resLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        resLp.leftMargin = TvUiKit.dp(this, 8);
-        titleRow.addView(mBannerResolutionBadge, resLp);
+        titleRow.addView(mBannerGroupBadge);
 
         mBannerDecoderBadge = TvUiKit.makeBadge(this, "硬解", TvUiKit.COLOR_SUCCESS);
         LinearLayout.LayoutParams decLp = new LinearLayout.LayoutParams(
@@ -536,29 +495,13 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
 
         mChannelInfoBanner.addView(centerCol, centerLp);
 
-        // Right Live Clock & Live Indicator
-        LinearLayout rightCol = new LinearLayout(this);
-        rightCol.setOrientation(LinearLayout.VERTICAL);
-        rightCol.setGravity(Gravity.END);
-
-        TextView livePill = new TextView(this);
-        livePill.setText("● LIVE 直播");
-        livePill.setTextColor(TvUiKit.COLOR_LIVE_CYAN);
-        livePill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        livePill.setTypeface(Typeface.DEFAULT_BOLD);
-        rightCol.addView(livePill);
-
+        // Right Clock
         mBannerClockLabel = new TextView(this);
         mBannerClockLabel.setText(new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date()));
         mBannerClockLabel.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
         mBannerClockLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
         mBannerClockLabel.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        LinearLayout.LayoutParams clkLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        clkLp.topMargin = TvUiKit.dp(this, 4);
-        rightCol.addView(mBannerClockLabel, clkLp);
-
-        mChannelInfoBanner.addView(rightCol);
+        mChannelInfoBanner.addView(mBannerClockLabel);
 
         FrameLayout.LayoutParams bannerLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -844,7 +787,7 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         final PlaylistItemMeta channel = mAllChannels.get(targetIdx);
 
         mPrefs.edit().putString(KEY_LAST_LIVE_CHANNEL_URL, channel.url).apply();
-        updateAndShowChannelInfoBanner(channel, targetIdx);
+        updateAndShowChannelInfoBanner(channel);
         mGroupAdapter.notifyDataSetChanged();
         mChannelAdapter.notifyDataSetChanged();
         mBufferingSpinner.setVisibility(View.VISIBLE);
@@ -866,12 +809,9 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         playChannelAt(nextIdx);
     }
 
-    private void updateAndShowChannelInfoBanner(PlaylistItemMeta channel, int index) {
-        mBannerChannelNumber.setText(String.format(Locale.US, "%03d", index + 1));
-        mBannerChannelName.setText(!TextUtils.isEmpty(channel.title) ? channel.title : ("频道 " + (index + 1)));
+    private void updateAndShowChannelInfoBanner(PlaylistItemMeta channel) {
         String grp = !TextUtils.isEmpty(channel.group) ? channel.group : "直播";
         mBannerGroupBadge.setText(grp);
-        mBannerResolutionBadge.setVisibility(View.GONE);
         mBannerDecoderBadge.setText(mUseMediaCodec ? "硬解" : "软解");
         mBannerClockLabel.setText(new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date()));
 
@@ -973,8 +913,6 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
             @Override
             public void onVideoSizeChanged(IMediaPlayer mp, int width, int height, int sarNum, int sarDen) {
                 if (width > 0 && height > 0) {
-                    mBannerResolutionBadge.setText(width + "×" + height);
-                    mBannerResolutionBadge.setVisibility(View.VISIBLE);
                     applyVideoViewportLayout();
                 }
             }
@@ -2014,7 +1952,7 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
             // LEFT / RIGHT D-Pad keys in full-screen: Show channel info banner or open channel list
             if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
                 if (mChannelInfoBanner.getVisibility() != View.VISIBLE) {
-                    updateAndShowChannelInfoBanner(mAllChannels.get(mCurrentChannelIndex), mCurrentChannelIndex);
+                    updateAndShowChannelInfoBanner(mAllChannels.get(mCurrentChannelIndex));
                 } else {
                     showChannelSelector();
                 }
@@ -2022,7 +1960,7 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
             }
             if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
                 if (mChannelInfoBanner.getVisibility() != View.VISIBLE) {
-                    updateAndShowChannelInfoBanner(mAllChannels.get(mCurrentChannelIndex), mCurrentChannelIndex);
+                    updateAndShowChannelInfoBanner(mAllChannels.get(mCurrentChannelIndex));
                 } else {
                     showSettingsDrawer();
                 }
