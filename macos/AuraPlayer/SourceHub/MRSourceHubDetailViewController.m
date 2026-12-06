@@ -8,6 +8,7 @@
 
 #import "MRSourceHubDetailViewController.h"
 #import "MRTVBoxSourceManager.h"
+#import "MRLibrary.h"
 
 @interface MRDetailFlippedView : NSView
 @end
@@ -180,6 +181,14 @@
     self.playFirstBtn.contentTintColor = [NSColor whiteColor];
     [self.view addSubview:self.playFirstBtn];
 
+    NSDictionary *record = [MRLibrary recordForVod:self.vodItem site:self.site];
+    BOOL saved = [MRLibrary contains:record[@"id"] section:MRFavorites];
+    NSButton *favorite = [NSButton buttonWithTitle:saved ? @"已收藏" : @"收藏" target:self action:@selector(toggleFavorite:)];
+    favorite.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:favorite];
+    [favorite.leadingAnchor constraintEqualToAnchor:self.playFirstBtn.trailingAnchor constant:12].active = YES;
+    [favorite.centerYAnchor constraintEqualToAnchor:self.playFirstBtn.centerYAnchor].active = YES;
+
     // Divider
     NSView *divider = [[NSView alloc] init];
     divider.translatesAutoresizingMaskIntoConstraints = NO;
@@ -275,6 +284,18 @@
         [self.spinner.centerXAnchor constraintEqualToAnchor:self.episodesScrollView.centerXAnchor],
         [self.spinner.centerYAnchor constraintEqualToAnchor:self.episodesScrollView.centerYAnchor],
     ]];
+}
+
+- (void)toggleFavorite:(NSButton *)sender
+{
+    NSDictionary *record = [MRLibrary recordForVod:self.vodItem site:self.site];
+    if ([MRLibrary contains:record[@"id"] section:MRFavorites]) {
+        [MRLibrary remove:record[@"id"] section:MRFavorites];
+        sender.title = @"收藏";
+    } else {
+        [MRLibrary save:record section:MRFavorites];
+        sender.title = @"已收藏";
+    }
 }
 
 - (void)loadFullDetail

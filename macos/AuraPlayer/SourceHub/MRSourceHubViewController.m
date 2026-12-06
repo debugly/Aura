@@ -9,6 +9,7 @@
 #import "MRSourceHubViewController.h"
 #import "MRTVBoxModels.h"
 #import "MRTVBoxSourceManager.h"
+#import "MRLibrary.h"
 #import "MRSourceHubPosterItem.h"
 #import "MRSourceHubDetailViewController.h"
 #import "MRSourceHubConfigSheetViewController.h"
@@ -252,10 +253,8 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
     topBorder.layer.backgroundColor = [NSColor colorWithWhite:1.0 alpha:0.09].CGColor;
     [topBar addSubview:topBorder];
 
-    MRSourceHubPassThroughLabel *brandLabel = [MRSourceHubPassThroughLabel labelWithString:@"影视库"];
+    NSButton *brandLabel = [NSButton buttonWithTitle:@"个人资料库" target:self action:@selector(showLibrary:)];
     brandLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    brandLabel.font = [NSFont systemFontOfSize:16 weight:NSFontWeightBold];
-    brandLabel.textColor = [NSColor whiteColor];
     [brandLabel setContentCompressionResistancePriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
     [topBar addSubview:brandLabel];
 
@@ -1172,11 +1171,33 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
     return item;
 }
 
+- (void)showLibrary:(id)sender
+{
+    MRLibraryController *library = [[MRLibraryController alloc] init];
+    __weak typeof(self) weakSelf = self;
+    library.onOpen = ^(NSString *section, NSDictionary *record) {
+        NSArray *identity = record[@"id"];
+        MRTVBoxSite *site = [[MRTVBoxSite alloc] init];
+        site.api = identity[0];
+        site.key = identity[1];
+        site.name = record[@"site"];
+        site.type = [record[@"type"] integerValue];
+        MRTVBoxVodItem *vod = [MRTVBoxVodItem itemFromDictionary:@{@"vod_id": identity[2], @"vod_name": record[@"title"], @"vod_pic": record[@"logo"]} siteKey:site.key];
+        [weakSelf openDetailForVodItem:vod site:site];
+    };
+    [self presentViewControllerAsSheet:library];
+}
+
 - (void)openDetailForVodItem:(MRTVBoxVodItem *)vod
 {
     MRTVBoxSite *site = self.sitePopUp.selectedItem.representedObject;
     if (!site || self.loadingConfig) return;
 
+    [self openDetailForVodItem:vod site:site];
+}
+
+- (void)openDetailForVodItem:(MRTVBoxVodItem *)vod site:(MRTVBoxSite *)site
+{
     MRSourceHubDetailViewController *detailVC = [[MRSourceHubDetailViewController alloc] initWithVodItem:vod site:site];
     __weak typeof(self) weakSelf = self;
     __weak typeof(detailVC) weakDetail = detailVC;
