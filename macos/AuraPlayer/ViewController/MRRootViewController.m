@@ -30,6 +30,7 @@
 #import "MRMediaItem.h"
 #import "MRSourceHubViewController.h"
 #import "MRLibrary.h"
+#import "MREpisodeDownload.h"
 #import <objc/runtime.h>
 
 static NSString* lastPlayedKey = @"__lastPlayedKey";
@@ -134,6 +135,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
 @property (nonatomic, strong) NSLayoutConstraint *hoverTimeCenterXConstraint;
 
 @property (nonatomic, strong, nullable) NSWindow *sourceHubWindow;
+@property (nonatomic, copy) NSDictionary *playingLibraryRecord;
 @property (nonatomic, strong, nullable) MRSourceHubViewController *sourceHubVC;
 
 @end
@@ -1629,6 +1631,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     for (NSString *urlStr in self.playList) {
         NSMutableDictionary *item = [NSMutableDictionary dictionary];
         item[@"url"] = urlStr;
+        if (self.playlistMeta[urlStr][@"libraryRecord"]) item[@"metadata"] = self.playlistMeta[urlStr];
         NSData *bookmark = self.playlistBookmarks[urlStr];
         if (!bookmark && ([urlStr hasPrefix:@"file://"] || [urlStr hasPrefix:@"/"])) {
             NSURL *url = [urlStr hasPrefix:@"file://"] ? [NSURL URLWithString:urlStr] : [NSURL fileURLWithPath:urlStr];
@@ -1665,6 +1668,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
         if ([item isKindOfClass:[NSDictionary class]]) {
             urlStr = item[@"url"];
             bookmark = item[@"bookmark"];
+            if (urlStr && [item[@"metadata"] isKindOfClass:NSDictionary.class]) self.playlistMeta[urlStr] = item[@"metadata"];
         } else if ([item isKindOfClass:[NSString class]]) {
             urlStr = item;
         }
@@ -1718,6 +1722,13 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     }
     
     self.playingUrl = urlStr;
+    NSDictionary *episode = self.playlistMeta[urlStr][@"libraryRecord"];
+    self.playingLibraryRecord = episode;
+    if (episode) {
+        NSString *local = [MREpisodeDownload localURL:episode];
+        // FSPlayer passes local paths to FFmpeg, which treats percent escapes literally.
+        if (local) urlStr = [NSURL URLWithString:local].path;
+    }
     [self updatePlaylistView];
     self.seeking = NO;
     
@@ -2009,7 +2020,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
 - (void)fsPlayerPreparedToPlay:(NSNotification *)notifi
 {
     if (self.player == notifi.object) {
-        NSDictionary *record = self.playlistMeta[self.playingUrl][@"libraryRecord"];
+        NSDictionary *record = self.playingLibraryRecord;
         if (record) [MRLibrary save:record section:MRHistory];
         NSLog(@"[stat] prepared to play cost:%lldms",self.player.monitor.prepareLatency);
         // 播放器就绪，刷新画中画入口的显示状态（macOS 12+ 且设备支持时才显示）
@@ -2182,7 +2193,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
             if ([[MRUtil pictureType] containsObject:[[[self.playingUrl lastPathComponent] pathExtension] lowercaseString]]) {
 //                [self stopPlay];
             } else {
-                NSString *episodeURL = self.playlistMeta[self.playingUrl][@"libraryRecord"][@"episodeURL"];
+                NSString *episodeURL = self.playingLibraryRecord[@"episodeURL"];
         NSString *key = [(episodeURL ?: self.playingUrl) md5Hash];
                 [self playNext:nil];
                 [[NSUserDefaults standardUserDefaults] removeObjectForKey:key];
@@ -2262,7 +2273,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
 - (void)saveCurrentPlayRecord
 {
     if (self.playingUrl && self.player) {
-        NSString *episodeURL = self.playlistMeta[self.playingUrl][@"libraryRecord"][@"episodeURL"];
+        NSString *episodeURL = self.playingLibraryRecord[@"episodeURL"];
         NSString *key = [(episodeURL ?: self.playingUrl) md5Hash];
         
         if (self.player.duration > 0 &&
@@ -2278,7 +2289,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
 - (NSTimeInterval)readCurrentPlayRecord
 {
     if (self.playingUrl) {
-        NSString *episodeURL = self.playlistMeta[self.playingUrl][@"libraryRecord"][@"episodeURL"];
+        NSString *episodeURL = self.playingLibraryRecord[@"episodeURL"];
         NSString *key = [(episodeURL ?: self.playingUrl) md5Hash];
         return [[NSUserDefaults standardUserDefaults] doubleForKey:key];
     }
@@ -2888,6 +2899,8 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
         self.extraRenderWindow = nil;
     }
     if (self.player) {
+        if (self.playingLibraryRecord && self.player.isPreparedToPlay) [self saveCurrentPlayRecord];
+        self.playingLibraryRecord = nil;
         NSLog(@"destroy play");
         if (self.player.isPictureInPictureActive) {
             [self.player stopPictureInPicture];

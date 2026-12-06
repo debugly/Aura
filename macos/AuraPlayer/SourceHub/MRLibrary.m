@@ -1,4 +1,5 @@
 #import "MRLibrary.h"
+#import "MREpisodeDownload.h"
 
 NSString *const MRHistory = @"播放历史";
 NSString *const MRFavorites = @"我的收藏";
@@ -57,7 +58,7 @@ static NSString *const MRLibraryChanged = @"MRLibraryChanged";
 {
     self.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 640, 400)];
     self.sections = [[NSPopUpButton alloc] init];
-    [self.sections addItemsWithTitles:@[MRFavorites, MRHistory]];
+    [self.sections addItemsWithTitles:@[MRFavorites, MRHistory, MRDownloads]];
     self.sections.target = self;
     self.sections.action = @selector(reload);
     NSButton *done = [NSButton buttonWithTitle:@"完成" target:self action:@selector(close)];
@@ -117,27 +118,50 @@ static NSString *const MRLibraryChanged = @"MRLibraryChanged";
     [self.table reloadData];
     self.emptyLabel.stringValue = [@"暂无" stringByAppendingString:self.sections.titleOfSelectedItem];
     self.emptyLabel.hidden = self.rows.count > 0;
-    [self tableViewSelectionDidChange:nil];
+    [self updateActions];
 }
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView { return self.rows.count; }
 - (id)tableView:(NSTableView *)tableView objectValueForTableColumn:(NSTableColumn *)column row:(NSInteger)row
 {
-    return self.rows[row][column.identifier];
+    NSDictionary *record = self.rows[row];
+    if ([self.sections.titleOfSelectedItem isEqual:MRDownloads] && [column.identifier isEqual:@"subtitle"]) {
+        if ([record[@"subtitle"] isEqual:@"下载中…"] && ![MREpisodeDownload isActive:record]) return @"下载中断";
+        if (record[@"file"] && ![MREpisodeDownload localURL:record[@"episode"]]) return @"本地文件缺失";
+    }
+    return record[column.identifier];
 }
 - (void)tableViewSelectionDidChange:(NSNotification *)notification
 {
-    self.removeButton.enabled = self.openButton.enabled = self.table.selectedRow >= 0;
+    [self updateActions];
+}
+- (void)updateActions
+{
+    NSInteger row = self.table.selectedRow;
+    self.removeButton.enabled = self.openButton.enabled = row >= 0;
+    self.openButton.title = @"打开";
+    if (row >= 0 && [self.sections.titleOfSelectedItem isEqual:MRDownloads]) {
+        NSDictionary *record = self.rows[row];
+        self.openButton.enabled = ![MREpisodeDownload isActive:record];
+        self.openButton.title = [MREpisodeDownload localURL:record[@"episode"]] ? @"播放" : @"重新下载";
+    }
 }
 - (void)close { [self.presentingViewController dismissViewController:self]; }
 - (void)open
 {
     if (self.table.selectedRow < 0) return;
     NSDictionary *record = self.rows[self.table.selectedRow];
+    if ([self.sections.titleOfSelectedItem isEqual:MRDownloads] && ![MREpisodeDownload localURL:record[@"episode"]]) {
+        [MREpisodeDownload start:record[@"episode"]];
+        return;
+    }
     [self close];
     if (self.onOpen) self.onOpen(self.sections.titleOfSelectedItem, record);
 }
 - (void)remove
 {
-    if (self.table.selectedRow >= 0) [MRLibrary remove:self.rows[self.table.selectedRow][@"id"] section:self.sections.titleOfSelectedItem];
+    if (self.table.selectedRow < 0) return;
+    NSDictionary *record = self.rows[self.table.selectedRow];
+    if ([self.sections.titleOfSelectedItem isEqual:MRDownloads]) [MREpisodeDownload remove:record];
+    else [MRLibrary remove:record[@"id"] section:self.sections.titleOfSelectedItem];
 }
 @end

@@ -1261,7 +1261,7 @@ static NSString * const kAuraLocalFileBookmarksKey = @"aura_tvbox_local_bookmark
 
 - (void)resolvePlayableURL:(NSString *)rawURL completion:(void (^)(NSString *resolvedURL))completion
 {
-    if (rawURL.length == 0 || [MRTVBoxSourceManager isDirectMediaStreamURL:rawURL]) {
+    if (rawURL.length == 0 || [NSURL URLWithString:rawURL].isFileURL || [MRTVBoxSourceManager isDirectMediaStreamURL:rawURL]) {
         if (completion) completion(rawURL);
         return;
     }

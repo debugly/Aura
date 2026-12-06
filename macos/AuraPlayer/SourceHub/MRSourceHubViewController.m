@@ -10,6 +10,7 @@
 #import "MRTVBoxModels.h"
 #import "MRTVBoxSourceManager.h"
 #import "MRLibrary.h"
+#import "MREpisodeDownload.h"
 #import "MRSourceHubPosterItem.h"
 #import "MRSourceHubDetailViewController.h"
 #import "MRSourceHubConfigSheetViewController.h"
@@ -1176,8 +1177,9 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
     MRLibraryController *library = [[MRLibraryController alloc] init];
     __weak typeof(self) weakSelf = self;
     library.onOpen = ^(NSString *section, NSDictionary *record) {
-        if ([section isEqual:MRHistory]) {
-            [[MRTVBoxSourceManager sharedManager] resolvePlayableURL:record[@"episodeURL"] completion:^(NSString *url) {
+        if ([section isEqual:MRDownloads]) record = record[@"episode"];
+        if ([section isEqual:MRDownloads] || [section isEqual:MRHistory]) {
+            [[MRTVBoxSourceManager sharedManager] resolvePlayableURL:([MREpisodeDownload localURL:record] ?: record[@"episodeURL"]) completion:^(NSString *url) {
                 if (url.length && weakSelf.onPlayBatch) {
                     NSDictionary *meta = @{@"title": record[@"subtitle"], @"logo": record[@"logo"], @"libraryRecord": record};
                     weakSelf.onPlayBatch(@[url], @{url: meta}, 0);
@@ -1224,7 +1226,9 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
         }
 
         [weakSelf setLoading:YES status:[NSString stringWithFormat:@"正在准备播放「%@ - %@」…", vodItem.vodName, selectedEp.title]];
-        [[MRTVBoxSourceManager sharedManager] resolvePlayableURL:selectedEp.url completion:^(NSString *resolvedURL) {
+        NSMutableDictionary *selected = [[MRLibrary recordForVod:vodItem site:site] mutableCopy];
+        selected[@"episodeURL"] = selectedEp.url;
+        [[MRTVBoxSourceManager sharedManager] resolvePlayableURL:([MREpisodeDownload localURL:selected] ?: selectedEp.url) completion:^(NSString *resolvedURL) {
             [weakSelf setLoading:NO status:@""];
             NSMutableArray<NSString *> *urls = [NSMutableArray array];
             NSMutableDictionary<NSString *, NSDictionary *> *meta = [NSMutableDictionary dictionary];

@@ -9,6 +9,7 @@
 #import "MRSourceHubDetailViewController.h"
 #import "MRTVBoxSourceManager.h"
 #import "MRLibrary.h"
+#import "MREpisodeDownload.h"
 
 @interface MRDetailFlippedView : NSView
 @end
@@ -189,6 +190,12 @@
     [favorite.leadingAnchor constraintEqualToAnchor:self.playFirstBtn.trailingAnchor constant:12].active = YES;
     [favorite.centerYAnchor constraintEqualToAnchor:self.playFirstBtn.centerYAnchor].active = YES;
 
+    NSButton *download = [NSButton buttonWithTitle:@"下载剧集 ▾" target:self action:@selector(chooseDownload:)];
+    download.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:download];
+    [download.leadingAnchor constraintEqualToAnchor:favorite.trailingAnchor constant:8].active = YES;
+    [download.centerYAnchor constraintEqualToAnchor:favorite.centerYAnchor].active = YES;
+
     // Divider
     NSView *divider = [[NSView alloc] init];
     divider.translatesAutoresizingMaskIntoConstraints = NO;
@@ -284,6 +291,30 @@
         [self.spinner.centerXAnchor constraintEqualToAnchor:self.episodesScrollView.centerXAnchor],
         [self.spinner.centerYAnchor constraintEqualToAnchor:self.episodesScrollView.centerYAnchor],
     ]];
+}
+
+- (void)chooseDownload:(NSButton *)sender
+{
+    NSMenu *menu = [[NSMenu alloc] init];
+    if (self.selectedSourceIndex >= 0 && self.selectedSourceIndex < (NSInteger)self.vodItem.playSources.count) {
+        MRTVBoxPlaySource *source = self.vodItem.playSources[self.selectedSourceIndex];
+        for (MRTVBoxPlayEpisode *episode in source.episodes) {
+            NSMutableDictionary *record = [[MRLibrary recordForVod:self.vodItem site:self.site] mutableCopy];
+            record[@"episodeURL"] = episode.url;
+            record[@"subtitle"] = [NSString stringWithFormat:@"%@ - %@", self.vodItem.vodName, episode.title];
+            NSMenuItem *item = [menu addItemWithTitle:episode.title action:@selector(downloadEpisode:) keyEquivalent:@""];
+            item.representedObject = record;
+            item.target = self;
+            if ([MREpisodeDownload localURL:record]) item.state = NSControlStateValueOn;
+        }
+    }
+    if (!menu.numberOfItems) [menu addItemWithTitle:@"暂无可下载剧集" action:NULL keyEquivalent:@""];
+    [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, 0) inView:sender];
+}
+
+- (void)downloadEpisode:(NSMenuItem *)sender
+{
+    [MREpisodeDownload start:sender.representedObject];
 }
 
 - (void)toggleFavorite:(NSButton *)sender
