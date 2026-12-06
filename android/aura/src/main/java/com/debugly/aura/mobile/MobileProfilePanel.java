@@ -17,6 +17,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
+import androidx.recyclerview.widget.ConcatAdapter;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -51,6 +52,7 @@ public final class MobileProfilePanel extends LinearLayout {
 
     private LinearLayout mHeaderContainer;
     private TextView mSourceManageLabel;
+    private LinearLayout mTopScrollHeader;
     private LinearLayout mMetricsRow;
     private final LinearLayout[] mMetricCards = new LinearLayout[3];
     private final MobileUiKit.PlayerIconView[] mMetricIcons = new MobileUiKit.PlayerIconView[3];
@@ -65,6 +67,10 @@ public final class MobileProfilePanel extends LinearLayout {
 
     private RecyclerView mRecyclerView;
     private GridLayoutManager mGridLayoutManager;
+    private ConcatAdapter mConcatAdapter;
+    private SingleViewAdapter mHeaderAdapter;
+    private SingleViewAdapter mEmptyAdapter;
+    private RecyclerView.Adapter<?> mActiveContentAdapter;
     private HistoryAdapter mHistoryAdapter;
     private FavoritesAdapter mFavoritesAdapter;
     private DownloadsAdapter mDownloadsAdapter;
@@ -119,18 +125,18 @@ public final class MobileProfilePanel extends LinearLayout {
             mHeaderContainer.setPadding(left + padH, top + padTop, right + padH, padBottom);
         }
         if (mMetricsRow != null) {
-            int padH = MobileUiKit.dp(mActivity, land ? 16 : 14);
-            mMetricsRow.setPadding(left + padH, MobileUiKit.dp(mActivity, land ? 8 : 12),
-                    right + padH, MobileUiKit.dp(mActivity, 4));
+            int innerPadH = MobileUiKit.dp(mActivity, 4);
+            mMetricsRow.setPadding(innerPadH, MobileUiKit.dp(mActivity, land ? 8 : 12),
+                    innerPadH, MobileUiKit.dp(mActivity, 4));
         }
         if (mSectionHeaderRow != null) {
-            int padH = MobileUiKit.dp(mActivity, land ? 16 : 14);
-            mSectionHeaderRow.setPadding(left + padH, MobileUiKit.dp(mActivity, 10),
-                    right + padH, MobileUiKit.dp(mActivity, 6));
+            int innerPadH = MobileUiKit.dp(mActivity, 4);
+            mSectionHeaderRow.setPadding(innerPadH, MobileUiKit.dp(mActivity, 10),
+                    innerPadH, MobileUiKit.dp(mActivity, 6));
         }
         if (mRecyclerView != null) {
             int padH = MobileUiKit.dp(mActivity, land ? 12 : 10);
-            mRecyclerView.setPadding(left + padH, MobileUiKit.dp(mActivity, 4),
+            mRecyclerView.setPadding(left + padH, 0,
                     right + padH, MobileUiKit.dp(mActivity, 18));
         }
         if (mGridLayoutManager != null) {
@@ -249,11 +255,16 @@ public final class MobileProfilePanel extends LinearLayout {
         headerDiv.setBackgroundColor(MobileUiKit.COLOR_DIVIDER);
         addView(headerDiv, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, MobileUiKit.dp(ctx, 1)));
 
-        // 2. Three Interactive Metric-Tab Cards (播放记录 / 收藏 / 下载管理)
+        // 2. Unified scrollable header (Metric-Tab Cards + Active Section Header)
+        mTopScrollHeader = new LinearLayout(ctx);
+        mTopScrollHeader.setOrientation(VERTICAL);
+
+        // Three Interactive Metric-Tab Cards (播放记录 / 收藏 / 下载管理)
         mMetricsRow = new LinearLayout(ctx);
         mMetricsRow.setOrientation(HORIZONTAL);
-        mMetricsRow.setPadding(MobileUiKit.dp(ctx, 14), MobileUiKit.dp(ctx, 12),
-                MobileUiKit.dp(ctx, 14), MobileUiKit.dp(ctx, 4));
+        int innerPadH = MobileUiKit.dp(ctx, 4);
+        mMetricsRow.setPadding(innerPadH, MobileUiKit.dp(ctx, 12),
+                innerPadH, MobileUiKit.dp(ctx, 4));
 
         int[] iconTypes = new int[]{
                 MobileUiKit.PlayerIconView.ICON_HISTORY,
@@ -330,15 +341,15 @@ public final class MobileProfilePanel extends LinearLayout {
             }
             mMetricsRow.addView(card, cardLp);
         }
-        addView(mMetricsRow, new LayoutParams(
+        mTopScrollHeader.addView(mMetricsRow, new LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // 3. Active Section Header Row
         mSectionHeaderRow = new LinearLayout(ctx);
         mSectionHeaderRow.setOrientation(HORIZONTAL);
         mSectionHeaderRow.setGravity(Gravity.CENTER_VERTICAL);
-        mSectionHeaderRow.setPadding(MobileUiKit.dp(ctx, 14), MobileUiKit.dp(ctx, 10),
-                MobileUiKit.dp(ctx, 14), MobileUiKit.dp(ctx, 6));
+        mSectionHeaderRow.setPadding(innerPadH, MobileUiKit.dp(ctx, 10),
+                innerPadH, MobileUiKit.dp(ctx, 6));
 
         LinearLayout secTitleCol = new LinearLayout(ctx);
         secTitleCol.setOrientation(VERTICAL);
@@ -398,33 +409,15 @@ public final class MobileProfilePanel extends LinearLayout {
             }
         });
         mSectionHeaderRow.addView(mSectionActionBtn);
-        addView(mSectionHeaderRow, new LayoutParams(
+        mTopScrollHeader.addView(mSectionHeaderRow, new LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // 4. Content Frame (RecyclerView + Empty State)
-        FrameLayout bodyFrame = new FrameLayout(ctx);
-
-        mRecyclerView = new RecyclerView(ctx);
-        mRecyclerView.setClipToPadding(false);
-        int padH = MobileUiKit.dp(ctx, 10);
-        mRecyclerView.setPadding(padH, MobileUiKit.dp(ctx, 4), padH, MobileUiKit.dp(ctx, 18));
-        int span = (land || MobileUiKit.screenWidthDp(ctx) >= 640) ? 2 : 1;
-        mGridLayoutManager = new GridLayoutManager(ctx, span);
-        mRecyclerView.setLayoutManager(mGridLayoutManager);
-        mHistoryAdapter = new HistoryAdapter();
-        mFavoritesAdapter = new FavoritesAdapter();
-        mDownloadsAdapter = new DownloadsAdapter();
-        mRecyclerView.setAdapter(mHistoryAdapter);
-        bodyFrame.addView(mRecyclerView, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        // Empty State
+        // 4. Empty State View (rendered inside RecyclerView below the header when section is empty)
         mEmptyStateView = new LinearLayout(ctx);
         mEmptyStateView.setOrientation(VERTICAL);
         mEmptyStateView.setGravity(Gravity.CENTER);
-        int ePad = MobileUiKit.dp(ctx, 28);
-        mEmptyStateView.setPadding(ePad, ePad, ePad, ePad);
-        mEmptyStateView.setVisibility(GONE);
+        int ePadH = MobileUiKit.dp(ctx, 28);
+        mEmptyStateView.setPadding(ePadH, MobileUiKit.dp(ctx, 64), ePadH, MobileUiKit.dp(ctx, 48));
 
         FrameLayout iconDisc = new FrameLayout(ctx);
         iconDisc.setBackground(MobileUiKit.roundedRect(
@@ -465,10 +458,33 @@ public final class MobileProfilePanel extends LinearLayout {
         esLp.topMargin = MobileUiKit.dp(ctx, 6);
         mEmptyStateView.addView(mEmptySubTv, esLp);
 
-        bodyFrame.addView(mEmptyStateView, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // 5. Unified Scrollable RecyclerView (Header + Active Section Items / Empty State)
+        mRecyclerView = new RecyclerView(ctx);
+        mRecyclerView.setClipToPadding(false);
+        int padH = MobileUiKit.dp(ctx, 10);
+        mRecyclerView.setPadding(padH, 0, padH, MobileUiKit.dp(ctx, 18));
+        int span = (land || MobileUiKit.screenWidthDp(ctx) >= 640) ? 2 : 1;
+        mGridLayoutManager = new GridLayoutManager(ctx, span);
+        mGridLayoutManager.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
+            @Override
+            public int getSpanSize(int position) {
+                if (position == 0 || mActiveContentAdapter == mEmptyAdapter) {
+                    return mGridLayoutManager.getSpanCount();
+                }
+                return 1;
+            }
+        });
+        mRecyclerView.setLayoutManager(mGridLayoutManager);
+        mHeaderAdapter = new SingleViewAdapter(mTopScrollHeader);
+        mEmptyAdapter = new SingleViewAdapter(mEmptyStateView);
+        mHistoryAdapter = new HistoryAdapter();
+        mFavoritesAdapter = new FavoritesAdapter();
+        mDownloadsAdapter = new DownloadsAdapter();
+        mActiveContentAdapter = mHistoryAdapter;
+        mConcatAdapter = new ConcatAdapter(mHeaderAdapter, mActiveContentAdapter);
+        mRecyclerView.setAdapter(mConcatAdapter);
 
-        addView(bodyFrame, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        addView(mRecyclerView, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
     }
 
     private void updateMetricCardStyles() {
@@ -502,6 +518,19 @@ public final class MobileProfilePanel extends LinearLayout {
         }
     }
 
+    private void setContentAdapter(RecyclerView.Adapter<?> nextAdapter) {
+        if (mActiveContentAdapter == nextAdapter) {
+            return;
+        }
+        if (mActiveContentAdapter != null) {
+            mConcatAdapter.removeAdapter(mActiveContentAdapter);
+        }
+        mActiveContentAdapter = nextAdapter;
+        if (nextAdapter != null) {
+            mConcatAdapter.addAdapter(nextAdapter);
+        }
+    }
+
     private void refreshSectionView() {
         if (mActiveSection == SECTION_HISTORY) {
             mSectionTitleTv.setText("播放记录");
@@ -511,21 +540,15 @@ public final class MobileProfilePanel extends LinearLayout {
             mSectionActionBtn.setVisibility(mHistoryItems.isEmpty() ? GONE : VISIBLE);
             mSectionActionLabel.setText("清空记录");
 
-            if (mRecyclerView.getAdapter() != mHistoryAdapter) {
-                mRecyclerView.setAdapter(mHistoryAdapter);
-            }
-            mHistoryAdapter.notifyDataSetChanged();
-
             if (mHistoryItems.isEmpty()) {
-                mRecyclerView.setVisibility(GONE);
                 mEmptyIconView.setIconType(MobileUiKit.PlayerIconView.ICON_HISTORY);
                 mEmptyIconView.setIconColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
                 mEmptyTitleTv.setText("还没有播放记录");
                 mEmptySubTv.setText("在首页观看任意剧集时会自动保存进度，随时从这里继续播放");
-                mEmptyStateView.setVisibility(VISIBLE);
+                setContentAdapter(mEmptyAdapter);
             } else {
-                mRecyclerView.setVisibility(VISIBLE);
-                mEmptyStateView.setVisibility(GONE);
+                setContentAdapter(mHistoryAdapter);
+                mHistoryAdapter.notifyDataSetChanged();
             }
         } else if (mActiveSection == SECTION_FAVORITES) {
             mSectionTitleTv.setText("我的收藏");
@@ -535,21 +558,15 @@ public final class MobileProfilePanel extends LinearLayout {
             mSectionActionBtn.setVisibility(mFavoriteItems.isEmpty() ? GONE : VISIBLE);
             mSectionActionLabel.setText("清空收藏");
 
-            if (mRecyclerView.getAdapter() != mFavoritesAdapter) {
-                mRecyclerView.setAdapter(mFavoritesAdapter);
-            }
-            mFavoritesAdapter.notifyDataSetChanged();
-
             if (mFavoriteItems.isEmpty()) {
-                mRecyclerView.setVisibility(GONE);
                 mEmptyIconView.setIconType(MobileUiKit.PlayerIconView.ICON_FAVORITE);
                 mEmptyIconView.setIconColor(MobileUiKit.COLOR_WARNING);
                 mEmptyTitleTv.setText("还没有收藏剧集");
                 mEmptySubTv.setText("在播放器页面点击「收藏想看」，把感兴趣的剧集保存到本地清单");
-                mEmptyStateView.setVisibility(VISIBLE);
+                setContentAdapter(mEmptyAdapter);
             } else {
-                mRecyclerView.setVisibility(VISIBLE);
-                mEmptyStateView.setVisibility(GONE);
+                setContentAdapter(mFavoritesAdapter);
+                mFavoritesAdapter.notifyDataSetChanged();
             }
         } else {
             MobileDownloadManager dm = MobileDownloadManager.getInstance(mActivity);
@@ -572,21 +589,15 @@ public final class MobileProfilePanel extends LinearLayout {
             mSectionActionBtn.setVisibility(mDownloadItems.isEmpty() ? GONE : VISIBLE);
             mSectionActionLabel.setText("清空缓存");
 
-            if (mRecyclerView.getAdapter() != mDownloadsAdapter) {
-                mRecyclerView.setAdapter(mDownloadsAdapter);
-            }
-            mDownloadsAdapter.notifyDataSetChanged();
-
             if (mDownloadItems.isEmpty()) {
-                mRecyclerView.setVisibility(GONE);
                 mEmptyIconView.setIconType(MobileUiKit.PlayerIconView.ICON_DOWNLOAD);
                 mEmptyIconView.setIconColor(MobileUiKit.COLOR_SUCCESS);
                 mEmptyTitleTv.setText("暂无离线下载内容");
                 mEmptySubTv.setText("在播放器页面点击「离线下载」缓存剧集，完成后播放优先走本地，断网可看");
-                mEmptyStateView.setVisibility(VISIBLE);
+                setContentAdapter(mEmptyAdapter);
             } else {
-                mRecyclerView.setVisibility(VISIBLE);
-                mEmptyStateView.setVisibility(GONE);
+                setContentAdapter(mDownloadsAdapter);
+                mDownloadsAdapter.notifyDataSetChanged();
             }
         }
     }
@@ -1544,6 +1555,49 @@ public final class MobileProfilePanel extends LinearLayout {
                 this.detailTv = detailTv;
                 this.statusIconBtn = statusIconBtn;
                 this.deleteBtn = deleteBtn;
+            }
+        }
+    }
+
+    private static final class SingleViewAdapter extends RecyclerView.Adapter<SingleViewAdapter.SingleVH> {
+        private final View mView;
+
+        SingleViewAdapter(View view) {
+            mView = view;
+        }
+
+        @NonNull
+        @Override
+        public SingleVH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            FrameLayout container = new FrameLayout(parent.getContext());
+            container.setLayoutParams(new RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            return new SingleVH(container);
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull SingleVH holder, int position) {
+            if (mView.getParent() != holder.container) {
+                if (mView.getParent() instanceof ViewGroup) {
+                    ((ViewGroup) mView.getParent()).removeView(mView);
+                }
+                holder.container.removeAllViews();
+                holder.container.addView(mView, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
+        }
+
+        @Override
+        public int getItemCount() {
+            return 1;
+        }
+
+        static final class SingleVH extends RecyclerView.ViewHolder {
+            final FrameLayout container;
+
+            SingleVH(FrameLayout container) {
+                super(container);
+                this.container = container;
             }
         }
     }
