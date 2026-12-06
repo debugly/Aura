@@ -86,21 +86,68 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
     private static Site sPendingSite;
     private static List<PlaylistItemMeta> sPendingPlaylist;
     private static int sPendingStartIndex = 0;
+    private static String sPendingSourceName = null;
+    private static int sPendingSourceIndex = -1;
+    private static String sPendingEpisodeTitle = null;
+    private static String sPendingEpisodeUrl = null;
+    private static long sPendingSeekMs = 0L;
 
-    public static void launchWithVod(Context context, VodItem vodItem, Site site) {
-        sPendingVodItem = vodItem;
-        sPendingSite = site;
+    private static void clearPendingLaunchParams() {
+        sPendingVodItem = null;
+        sPendingSite = null;
         sPendingPlaylist = null;
         sPendingStartIndex = 0;
+        sPendingSourceName = null;
+        sPendingSourceIndex = -1;
+        sPendingEpisodeTitle = null;
+        sPendingEpisodeUrl = null;
+        sPendingSeekMs = 0L;
+    }
+
+    public static void launchWithVod(Context context, VodItem vodItem, Site site) {
+        clearPendingLaunchParams();
+        sPendingVodItem = vodItem;
+        sPendingSite = site;
         Intent intent = new Intent(context, MobilePlayerActivity.class);
         context.startActivity(intent);
     }
 
     public static void launchWithPlaylist(Context context, List<PlaylistItemMeta> playlist, int startIndex) {
-        sPendingVodItem = null;
-        sPendingSite = null;
+        clearPendingLaunchParams();
         sPendingPlaylist = playlist != null ? new ArrayList<>(playlist) : new ArrayList<PlaylistItemMeta>();
         sPendingStartIndex = startIndex;
+        Intent intent = new Intent(context, MobilePlayerActivity.class);
+        context.startActivity(intent);
+    }
+
+    public static void launchFromWatchHistory(Context context, MobileUserStore.WatchHistoryEntry entry) {
+        if (entry == null) return;
+        clearPendingLaunchParams();
+        if (entry.vodItem != null) {
+            sPendingVodItem = MobileUserStore.cloneVodItem(entry.vodItem);
+            sPendingSite = MobileUserStore.cloneSite(entry.site);
+        }
+        sPendingSourceName = entry.sourceName;
+        sPendingSourceIndex = entry.sourceIndex;
+        sPendingStartIndex = entry.episodeIndex;
+        sPendingEpisodeTitle = entry.episodeTitle;
+        sPendingEpisodeUrl = entry.episodeUrl;
+        // If nearly finished, restart from beginning cleanly
+        sPendingSeekMs = entry.isNearlyFinished() ? 0L : Math.max(0L, entry.positionMs);
+        if ((sPendingVodItem == null || ((sPendingVodItem.playSources == null || sPendingVodItem.playSources.isEmpty())
+                && (sPendingSite == null || TextUtils.isEmpty(sPendingVodItem.vodId))))
+                && !TextUtils.isEmpty(entry.episodeUrl)) {
+            List<PlaylistItemMeta> single = new ArrayList<>();
+            single.add(new PlaylistItemMeta(
+                    entry.episodeUrl,
+                    !TextUtils.isEmpty(entry.episodeTitle) ? entry.episodeTitle : entry.getDisplayTitle(),
+                    entry.getPosterUrl(),
+                    entry.sourceName,
+                    false
+            ));
+            sPendingPlaylist = single;
+            sPendingStartIndex = 0;
+        }
         Intent intent = new Intent(context, MobilePlayerActivity.class);
         context.startActivity(intent);
     }
@@ -173,6 +220,18 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
     private int mPlayRequestSeq = 0;
     private int mPlayerSessionSeq = 0;
     private String mCurrentUrl = "";
+
+    // Watch History Resume & Persistence State
+    private String mResumeSourceName = null;
+    private int mResumeSourceIndex = -1;
+    private int mResumeEpisodeIndex = -1;
+    private String mResumeEpisodeTitle = null;
+    private String mResumeEpisodeUrl = null;
+    private long mPendingResumeSeekMs = 0L;
+    private long mLastKnownPositionMs = 0L;
+    private long mLastKnownDurationMs = 0L;
+    private long mLastHistorySaveMs = 0L;
+    private static final long HISTORY_SAVE_INTERVAL_MS = 5000L;
 
     // Settings State
     private SharedPreferences mPrefs;
@@ -254,17 +313,25 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
 
         mVodItem = sPendingVodItem;
         mSite = sPendingSite;
-        if (mVodItem == null) {
+        mResumeSourceName = sPendingSourceName;
+        mResumeSourceIndex = sPendingSourceIndex;
+        mResumeEpisodeIndex = sPendingStartIndex;
+        mResumeEpisodeTitle = sPendingEpisodeTitle;
+        mResumeEpisodeUrl = sPendingEpisodeUrl;
+        mPendingResumeSeekMs = sPendingSeekMs;
+
+        if (mVodItem == null || (sPendingPlaylist != null && !sPendingPlaylist.isEmpty())) {
             if (sPendingPlaylist != null && !sPendingPlaylist.isEmpty()) {
                 mPlaylist.addAll(sPendingPlaylist);
                 mCurrentIndex = Math.max(0, Math.min(sPendingStartIndex, mPlaylist.size() - 1));
             }
-            if (mPlaylist.isEmpty()) {
+            if (mVodItem == null && mPlaylist.isEmpty()) {
                 Toast.makeText(this, "无可播放内容", Toast.LENGTH_SHORT).show();
                 finish();
                 return;
             }
         }
+        clearPendingLaunchParams();
 
         setupGestureDetector();
         mInsetTop = MobileUiKit.getStatusBarHeight(this);
@@ -274,9 +341,12 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         if (mVodItem != null) {
             populateVodInfo();
             if (mVodItem.playSources != null && !mVodItem.playSources.isEmpty()) {
-                applySelectedPlaySource(0, true);
+                applyInitialVodSourceAndPlay();
             } else if (!TextUtils.isEmpty(mVodItem.vodId) && mSite != null) {
                 loadFullVodDetail();
+            } else if (!mPlaylist.isEmpty()) {
+                refreshEpisodeHeaderAndGrid();
+                playItemAt(mCurrentIndex);
             } else {
                 mBufferingSpinner.setVisibility(View.GONE);
                 refreshEpisodeHeaderAndGrid();
@@ -307,6 +377,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
     protected void onStop() {
         super.onStop();
         mIsActivityStarted = false;
+        saveCurrentWatchHistory(true);
         if (mPlayer != null && mIsPrepared && (mIsPlayingState || mPlayer.isPlaying())) {
             mAutoPausedOnStop = true;
             mIsPlayingState = false;
@@ -318,6 +389,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
 
     @Override
     protected void onDestroy() {
+        saveCurrentWatchHistory(true);
         mHandler.removeCallbacksAndMessages(null);
         releasePlayer();
         mReleaseExecutor.shutdown();
@@ -597,6 +669,9 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                     if (dur > 0) {
                         long target = (dur * seekBar.getProgress()) / 1000;
                         mPlayer.seekTo(target);
+                        mLastKnownPositionMs = target;
+                        mLastKnownDurationMs = dur;
+                        saveCurrentWatchHistory(true);
                     }
                 }
                 scheduleControlsAutoHide();
@@ -1153,6 +1228,8 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
             }
             if (mActiveGesture == GESTURE_SEEK && mPlayer != null && mIsPrepared) {
                 mPlayer.seekTo(mGestureTargetPos);
+                mLastKnownPositionMs = mGestureTargetPos;
+                saveCurrentWatchHistory(true);
             }
             mActiveGesture = GESTURE_NONE;
         }
@@ -1241,7 +1318,10 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                             populateVodInfo();
                         }
                         if (mVodItem.playSources != null && !mVodItem.playSources.isEmpty()) {
-                            applySelectedPlaySource(0, true);
+                            applyInitialVodSourceAndPlay();
+                        } else if (!mPlaylist.isEmpty()) {
+                            refreshEpisodeHeaderAndGrid();
+                            playItemAt(mCurrentIndex);
                         } else {
                             mBufferingSpinner.setVisibility(View.GONE);
                             refreshEpisodeHeaderAndGrid();
@@ -1250,6 +1330,59 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                     }
                 }
         );
+    }
+
+    private void applyInitialVodSourceAndPlay() {
+        if (mVodItem == null || mVodItem.playSources == null || mVodItem.playSources.isEmpty()) {
+            applySelectedPlaySource(0, true);
+            return;
+        }
+        int targetSourceIdx = 0;
+        if (!TextUtils.isEmpty(mResumeSourceName)) {
+            for (int i = 0; i < mVodItem.playSources.size(); i++) {
+                if (mResumeSourceName.equals(mVodItem.playSources.get(i).sourceName)) {
+                    targetSourceIdx = i;
+                    break;
+                }
+            }
+        } else if (mResumeSourceIndex >= 0 && mResumeSourceIndex < mVodItem.playSources.size()) {
+            targetSourceIdx = mResumeSourceIndex;
+        }
+        applySelectedPlaySource(targetSourceIdx, false);
+
+        int targetEpIdx = 0;
+        if (!mPlaylist.isEmpty()) {
+            boolean matched = false;
+            if (!TextUtils.isEmpty(mResumeEpisodeTitle)) {
+                for (int i = 0; i < mPlaylist.size(); i++) {
+                    if (mResumeEpisodeTitle.equals(mPlaylist.get(i).title)) {
+                        targetEpIdx = i;
+                        matched = true;
+                        break;
+                    }
+                }
+            }
+            if (!matched && !TextUtils.isEmpty(mResumeEpisodeUrl)) {
+                for (int i = 0; i < mPlaylist.size(); i++) {
+                    if (mResumeEpisodeUrl.equals(mPlaylist.get(i).url)) {
+                        targetEpIdx = i;
+                        matched = true;
+                        break;
+                    }
+                }
+            }
+            if (!matched && mResumeEpisodeIndex >= 0 && mResumeEpisodeIndex < mPlaylist.size()) {
+                targetEpIdx = mResumeEpisodeIndex;
+            }
+        }
+        mResumeSourceName = null;
+        mResumeSourceIndex = -1;
+        mResumeEpisodeIndex = -1;
+        mResumeEpisodeTitle = null;
+        mResumeEpisodeUrl = null;
+        if (!mPlaylist.isEmpty()) {
+            playItemAt(targetEpIdx);
+        }
     }
 
     private void applySelectedPlaySource(int sourceIndex, boolean autoPlay) {
@@ -1327,6 +1460,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                 @Override
                 public void onClick(View v) {
                     if (idx != mSelectedSourceIndex) {
+                        mPendingResumeSeekMs = 0L;
                         applySelectedPlaySource(idx, true);
                     }
                 }
@@ -1358,8 +1492,13 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
     private void playItemAt(int index) {
         if (mPlaylist.isEmpty()) return;
         final int targetIdx = Math.max(0, Math.min(index, mPlaylist.size() - 1));
+        if (mIsPrepared && targetIdx != mCurrentIndex) {
+            mPendingResumeSeekMs = 0L;
+        }
         final int requestSeq = ++mPlayRequestSeq;
         mCurrentIndex = targetIdx;
+        mLastKnownPositionMs = mPendingResumeSeekMs;
+        mLastKnownDurationMs = 0L;
         final PlaylistItemMeta item = mPlaylist.get(targetIdx);
 
         if (mVodItem == null) {
@@ -1376,6 +1515,8 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         if (mCompanionAdapter != null) {
             mCompanionAdapter.notifyDataSetChanged();
         }
+
+        saveCurrentWatchHistory(true);
 
         mBufferingSpinner.setVisibility(View.VISIBLE);
         mIsPrepared = false;
@@ -1507,6 +1648,25 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                 mPlayer.setScalingMode(mScalingMode);
                 applyRotationAndFlip();
                 mPlayer.setSpeed(mPlaybackSpeed);
+                long dur = mPlayer.getDuration();
+                if (dur > 0) {
+                    mLastKnownDurationMs = dur;
+                }
+                if (mPendingResumeSeekMs > 2000L) {
+                    long seekTarget = mPendingResumeSeekMs;
+                    if (dur > 0 && seekTarget >= dur - 5000L) {
+                        seekTarget = 0L;
+                    }
+                    mPendingResumeSeekMs = 0L;
+                    if (seekTarget > 0L) {
+                        mPlayer.seekTo(seekTarget);
+                        mLastKnownPositionMs = seekTarget;
+                        showGestureToast("已续播至 " + formatTime(seekTarget));
+                    }
+                } else {
+                    mPendingResumeSeekMs = 0L;
+                }
+                saveCurrentWatchHistory(true);
                 if (mIsActivityStarted) {
                     mIsPlayingState = true;
                     mAutoPausedOnStop = false;
@@ -1631,6 +1791,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         if (mIsPlayingState) {
             mIsPlayingState = false;
             mPlayer.pause();
+            saveCurrentWatchHistory(true);
             showGestureToast("已暂停");
             mHandler.removeCallbacks(mHideControlsRunnable);
         } else {
@@ -1663,11 +1824,65 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         long pos = mPlayer.getCurrentPosition();
         long dur = mPlayer.getDuration();
         if (dur > 0) {
+            mLastKnownPositionMs = pos;
+            mLastKnownDurationMs = dur;
             mCurrentTimeTv.setText(formatTime(pos));
             mTotalTimeTv.setText(formatTime(dur));
             int progress = (int) ((pos * 1000L) / dur);
             mSeekBar.setProgress(Math.max(0, Math.min(1000, progress)));
+            saveCurrentWatchHistory(false);
         }
+    }
+
+    private void saveCurrentWatchHistory(boolean force) {
+        if (mPlaylist.isEmpty() || mCurrentIndex < 0 || mCurrentIndex >= mPlaylist.size()) {
+            return;
+        }
+        long now = SystemClock.elapsedRealtime();
+        if (!force && (now - mLastHistorySaveMs) < HISTORY_SAVE_INTERVAL_MS) {
+            return;
+        }
+        mLastHistorySaveMs = now;
+
+        PlaylistItemMeta item = mPlaylist.get(mCurrentIndex);
+        long pos = mLastKnownPositionMs;
+        long dur = mLastKnownDurationMs;
+        if (mPlayer != null && mIsPrepared && mPendingResumeSeekMs <= 0L) {
+            try {
+                long curPos = mPlayer.getCurrentPosition();
+                long curDur = mPlayer.getDuration();
+                if (curDur > 0) {
+                    dur = curDur;
+                    pos = curPos;
+                    mLastKnownDurationMs = curDur;
+                    mLastKnownPositionMs = curPos;
+                } else if (curPos > 0) {
+                    pos = curPos;
+                    mLastKnownPositionMs = curPos;
+                }
+            } catch (Exception ignored) {
+            }
+        } else if (mPendingResumeSeekMs > 0L) {
+            pos = mPendingResumeSeekMs;
+        }
+
+        String sourceName = !TextUtils.isEmpty(item.group) ? item.group : "";
+        if (TextUtils.isEmpty(sourceName) && mVodItem != null && mVodItem.playSources != null
+                && mSelectedSourceIndex >= 0 && mSelectedSourceIndex < mVodItem.playSources.size()) {
+            sourceName = mVodItem.playSources.get(mSelectedSourceIndex).sourceName;
+        }
+        String epUrl = !TextUtils.isEmpty(item.url) ? item.url : mCurrentUrl;
+        MobileUserStore.getInstance(this).recordWatchProgress(
+                mVodItem,
+                mSite,
+                sourceName,
+                mSelectedSourceIndex,
+                mCurrentIndex,
+                item.title,
+                epUrl,
+                pos,
+                dur
+        );
     }
 
     private void applyRotationAndFlip() {
@@ -1761,6 +1976,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                 @Override
                 public void onClick(View v) {
                     if (dlgRef[0] != null) dlgRef[0].dismiss();
+                    mPendingResumeSeekMs = 0L;
                     playItemAt(idx);
                 }
             });
@@ -2182,6 +2398,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
             epHolder.tv.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
+                    mPendingResumeSeekMs = 0L;
                     playItemAt(idx);
                 }
             });

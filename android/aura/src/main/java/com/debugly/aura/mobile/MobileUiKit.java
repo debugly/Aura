@@ -561,11 +561,25 @@ public final class MobileUiKit {
         public static final int ICON_SEARCH = 7;
         public static final int ICON_LIVE = 8;
         public static final int ICON_SOURCES = 9;
+        public static final int ICON_TAB_HOME = 10;
+        public static final int ICON_TAB_HOME_ACTIVE = 11;
+        public static final int ICON_TAB_PROFILE = 12;
+        public static final int ICON_TAB_PROFILE_ACTIVE = 13;
+        public static final int ICON_HISTORY = 14;
+        public static final int ICON_FAVORITE = 15;
+        public static final int ICON_FAVORITE_FILLED = 16;
+        public static final int ICON_DOWNLOAD = 17;
+        public static final int ICON_DOWNLOAD_DONE = 18;
+        public static final int ICON_TRASH = 19;
+        public static final int ICON_CHEVRON_RIGHT = 20;
+        public static final int ICON_REFRESH = 21;
 
         private int mIconType;
         private final float mIconSizePx;
         private final Paint mPaint;
+        private final Paint mFillPaint;
         private final Path mPath = new Path();
+        private final Path mFillPath = new Path();
         private final RectF mTmpRect = new RectF();
 
         public PlayerIconView(Context ctx, int iconType) {
@@ -583,6 +597,11 @@ public final class MobileUiKit {
             mPaint.setStrokeWidth(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 1.75f, dm));
             mPaint.setStrokeCap(Paint.Cap.ROUND);
             mPaint.setStrokeJoin(Paint.Join.ROUND);
+
+            mFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            mFillPaint.setColor(Color.WHITE);
+            mFillPaint.setStyle(Paint.Style.FILL);
+
             setClickable(true);
             setFocusable(true);
             setBackground(rippleRounded(Color.TRANSPARENT, dp(ctx, 18), 0, 0));
@@ -598,8 +617,15 @@ public final class MobileUiKit {
         public void setIconColor(int color) {
             if (mPaint.getColor() != color) {
                 mPaint.setColor(color);
+                mFillPaint.setColor(color);
                 invalidate();
             }
+        }
+
+        public void setStrokeWidthDp(float widthDp) {
+            DisplayMetrics dm = getResources().getDisplayMetrics();
+            mPaint.setStrokeWidth(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, widthDp, dm));
+            invalidate();
         }
 
         @Override
@@ -610,11 +636,20 @@ public final class MobileUiKit {
             float oy = (getHeight() - mIconSizePx) * 0.5f;
 
             mPath.reset();
+            mFillPath.reset();
+            int fillAlpha = 0;
+
             switch (mIconType) {
                 case ICON_BACK:
                     mPath.moveTo(ox + 15.2f * scale, oy + 5.2f * scale);
                     mPath.lineTo(ox + 8.4f * scale, oy + 12.0f * scale);
                     mPath.lineTo(ox + 15.2f * scale, oy + 18.8f * scale);
+                    break;
+
+                case ICON_CHEVRON_RIGHT:
+                    mPath.moveTo(ox + 8.8f * scale, oy + 5.2f * scale);
+                    mPath.lineTo(ox + 15.6f * scale, oy + 12.0f * scale);
+                    mPath.lineTo(ox + 8.8f * scale, oy + 18.8f * scale);
                     break;
 
                 case ICON_PLAY:
@@ -736,8 +771,208 @@ public final class MobileUiKit {
                     mPath.lineTo(ox + 19.6f * scale, oy + 16.0f * scale);
                     break;
 
+                case ICON_TAB_HOME:
+                case ICON_TAB_HOME_ACTIVE: {
+                    // Refined architectural roof with subtle eaves
+                    mPath.moveTo(ox + 3.5f * scale, oy + 10.5f * scale);
+                    mPath.lineTo(ox + 12.0f * scale, oy + 3.7f * scale);
+                    mPath.lineTo(ox + 20.5f * scale, oy + 10.5f * scale);
+
+                    // Rounded home walls
+                    mPath.moveTo(ox + 5.6f * scale, oy + 9.1f * scale);
+                    mPath.lineTo(ox + 5.6f * scale, oy + 18.4f * scale);
+                    mPath.quadTo(ox + 5.6f * scale, oy + 20.0f * scale, ox + 7.2f * scale, oy + 20.0f * scale);
+                    mPath.lineTo(ox + 16.8f * scale, oy + 20.0f * scale);
+                    mPath.quadTo(ox + 18.4f * scale, oy + 20.0f * scale, ox + 18.4f * scale, oy + 18.4f * scale);
+                    mPath.lineTo(ox + 18.4f * scale, oy + 9.1f * scale);
+
+                    // Centered cinema portal arch
+                    mPath.moveTo(ox + 9.7f * scale, oy + 20.0f * scale);
+                    mPath.lineTo(ox + 9.7f * scale, oy + 14.9f * scale);
+                    mPath.quadTo(ox + 9.7f * scale, oy + 13.5f * scale, ox + 11.1f * scale, oy + 13.5f * scale);
+                    mPath.lineTo(ox + 12.9f * scale, oy + 13.5f * scale);
+                    mPath.quadTo(ox + 14.3f * scale, oy + 13.5f * scale, ox + 14.3f * scale, oy + 14.9f * scale);
+                    mPath.lineTo(ox + 14.3f * scale, oy + 20.0f * scale);
+
+                    if (mIconType == ICON_TAB_HOME_ACTIVE) {
+                        mFillPath.moveTo(ox + 5.6f * scale, oy + 9.1f * scale);
+                        mFillPath.lineTo(ox + 12.0f * scale, oy + 3.9f * scale);
+                        mFillPath.lineTo(ox + 18.4f * scale, oy + 9.1f * scale);
+                        mFillPath.lineTo(ox + 18.4f * scale, oy + 18.4f * scale);
+                        mFillPath.quadTo(ox + 18.4f * scale, oy + 20.0f * scale, ox + 16.8f * scale, oy + 20.0f * scale);
+                        mFillPath.lineTo(ox + 7.2f * scale, oy + 20.0f * scale);
+                        mFillPath.quadTo(ox + 5.6f * scale, oy + 20.0f * scale, ox + 5.6f * scale, oy + 18.4f * scale);
+                        mFillPath.close();
+                        fillAlpha = 52;
+                    }
+                    break;
+                }
+
+                case ICON_TAB_PROFILE:
+                case ICON_TAB_PROFILE_ACTIVE: {
+                    float headCx = ox + 12.0f * scale;
+                    float headCy = oy + 8.1f * scale;
+                    float headR = 3.65f * scale;
+                    mPath.addCircle(headCx, headCy, headR, Path.Direction.CW);
+
+                    // Contoured shoulders
+                    mPath.moveTo(ox + 4.7f * scale, oy + 19.6f * scale);
+                    mPath.cubicTo(
+                            ox + 4.9f * scale, oy + 15.7f * scale,
+                            ox + 7.9f * scale, oy + 13.8f * scale,
+                            ox + 12.0f * scale, oy + 13.8f * scale
+                    );
+                    mPath.cubicTo(
+                            ox + 16.1f * scale, oy + 13.8f * scale,
+                            ox + 19.1f * scale, oy + 15.7f * scale,
+                            ox + 19.3f * scale, oy + 19.6f * scale
+                    );
+
+                    if (mIconType == ICON_TAB_PROFILE_ACTIVE) {
+                        mPath.quadTo(ox + 19.3f * scale, oy + 20.1f * scale, ox + 18.3f * scale, oy + 20.1f * scale);
+                        mPath.lineTo(ox + 5.7f * scale, oy + 20.1f * scale);
+                        mPath.quadTo(ox + 4.7f * scale, oy + 20.1f * scale, ox + 4.7f * scale, oy + 19.6f * scale);
+
+                        mFillPath.addCircle(headCx, headCy, headR, Path.Direction.CW);
+                        mFillPath.moveTo(ox + 4.7f * scale, oy + 19.6f * scale);
+                        mFillPath.cubicTo(
+                                ox + 4.9f * scale, oy + 15.7f * scale,
+                                ox + 7.9f * scale, oy + 13.8f * scale,
+                                ox + 12.0f * scale, oy + 13.8f * scale
+                        );
+                        mFillPath.cubicTo(
+                                ox + 16.1f * scale, oy + 13.8f * scale,
+                                ox + 19.1f * scale, oy + 15.7f * scale,
+                                ox + 19.3f * scale, oy + 19.6f * scale
+                        );
+                        mFillPath.quadTo(ox + 19.3f * scale, oy + 20.1f * scale, ox + 18.3f * scale, oy + 20.1f * scale);
+                        mFillPath.lineTo(ox + 5.7f * scale, oy + 20.1f * scale);
+                        mFillPath.quadTo(ox + 4.7f * scale, oy + 20.1f * scale, ox + 4.7f * scale, oy + 19.6f * scale);
+                        mFillPath.close();
+                        fillAlpha = 52;
+                    }
+                    break;
+                }
+
+                case ICON_HISTORY: {
+                    float cx = ox + 12.4f * scale;
+                    float cy = oy + 12.0f * scale;
+                    float r = 7.4f * scale;
+                    mTmpRect.set(cx - r, cy - r, cx + r, cy + r);
+                    mPath.addArc(mTmpRect, 206f, 314f);
+
+                    // Counter-clockwise rewind arrowhead at top-left
+                    mPath.moveTo(ox + 5.2f * scale, oy + 5.4f * scale);
+                    mPath.lineTo(ox + 5.5f * scale, oy + 8.9f * scale);
+                    mPath.lineTo(ox + 9.0f * scale, oy + 8.5f * scale);
+
+                    // Precision clock hands
+                    mPath.moveTo(cx, oy + 7.8f * scale);
+                    mPath.lineTo(cx, cy);
+                    mPath.lineTo(ox + 15.6f * scale, oy + 13.9f * scale);
+                    break;
+                }
+
+                case ICON_FAVORITE:
+                case ICON_FAVORITE_FILLED: {
+                    float cx = ox + 12.0f * scale;
+                    float cy = oy + 12.3f * scale;
+                    float outerR = 8.1f * scale;
+                    float innerR = 3.65f * scale;
+                    for (int i = 0; i < 10; i++) {
+                        double angleRad = Math.toRadians(-90.0 + i * 36.0);
+                        float rad = (i % 2 == 0) ? outerR : innerR;
+                        float px = cx + (float) (rad * Math.cos(angleRad));
+                        float py = cy + (float) (rad * Math.sin(angleRad));
+                        if (i == 0) {
+                            mPath.moveTo(px, py);
+                        } else {
+                            mPath.lineTo(px, py);
+                        }
+                    }
+                    mPath.close();
+                    if (mIconType == ICON_FAVORITE_FILLED) {
+                        mFillPath.set(mPath);
+                        fillAlpha = 235;
+                    }
+                    break;
+                }
+
+                case ICON_DOWNLOAD:
+                    // Downward arrow
+                    mPath.moveTo(ox + 12.0f * scale, oy + 4.2f * scale);
+                    mPath.lineTo(ox + 12.0f * scale, oy + 14.8f * scale);
+                    mPath.moveTo(ox + 7.8f * scale, oy + 10.9f * scale);
+                    mPath.lineTo(ox + 12.0f * scale, oy + 15.1f * scale);
+                    mPath.lineTo(ox + 16.2f * scale, oy + 10.9f * scale);
+
+                    // Rounded receiver tray
+                    mPath.moveTo(ox + 4.7f * scale, oy + 15.4f * scale);
+                    mPath.lineTo(ox + 4.7f * scale, oy + 17.8f * scale);
+                    mPath.quadTo(ox + 4.7f * scale, oy + 19.6f * scale, ox + 6.5f * scale, oy + 19.6f * scale);
+                    mPath.lineTo(ox + 17.5f * scale, oy + 19.6f * scale);
+                    mPath.quadTo(ox + 19.3f * scale, oy + 19.6f * scale, ox + 19.3f * scale, oy + 17.8f * scale);
+                    mPath.lineTo(ox + 19.3f * scale, oy + 15.4f * scale);
+                    break;
+
+                case ICON_DOWNLOAD_DONE: {
+                    float cx = ox + 12.0f * scale;
+                    float cy = oy + 12.0f * scale;
+                    float r = 7.9f * scale;
+                    mPath.addCircle(cx, cy, r, Path.Direction.CW);
+                    mFillPath.addCircle(cx, cy, r, Path.Direction.CW);
+                    fillAlpha = 46;
+
+                    mPath.moveTo(ox + 8.4f * scale, oy + 12.2f * scale);
+                    mPath.lineTo(ox + 10.9f * scale, oy + 14.8f * scale);
+                    mPath.lineTo(ox + 15.9f * scale, oy + 9.4f * scale);
+                    break;
+                }
+
+                case ICON_TRASH:
+                    mPath.moveTo(ox + 5.0f * scale, oy + 7.2f * scale);
+                    mPath.lineTo(ox + 19.0f * scale, oy + 7.2f * scale);
+
+                    mPath.moveTo(ox + 9.3f * scale, oy + 7.2f * scale);
+                    mPath.lineTo(ox + 9.3f * scale, oy + 5.4f * scale);
+                    mPath.quadTo(ox + 9.3f * scale, oy + 4.4f * scale, ox + 10.3f * scale, oy + 4.4f * scale);
+                    mPath.lineTo(ox + 13.7f * scale, oy + 4.4f * scale);
+                    mPath.quadTo(ox + 14.7f * scale, oy + 4.4f * scale, ox + 14.7f * scale, oy + 5.4f * scale);
+                    mPath.lineTo(ox + 14.7f * scale, oy + 7.2f * scale);
+
+                    mPath.moveTo(ox + 6.9f * scale, oy + 7.2f * scale);
+                    mPath.lineTo(ox + 7.6f * scale, oy + 18.2f * scale);
+                    mPath.quadTo(ox + 7.7f * scale, oy + 19.6f * scale, ox + 9.1f * scale, oy + 19.6f * scale);
+                    mPath.lineTo(ox + 14.9f * scale, oy + 19.6f * scale);
+                    mPath.quadTo(ox + 16.3f * scale, oy + 19.6f * scale, ox + 16.4f * scale, oy + 18.2f * scale);
+                    mPath.lineTo(ox + 17.1f * scale, oy + 7.2f * scale);
+
+                    mPath.moveTo(ox + 10.2f * scale, oy + 10.8f * scale);
+                    mPath.lineTo(ox + 10.4f * scale, oy + 16.1f * scale);
+                    mPath.moveTo(ox + 13.8f * scale, oy + 10.8f * scale);
+                    mPath.lineTo(ox + 13.6f * scale, oy + 16.1f * scale);
+                    break;
+
+                case ICON_REFRESH: {
+                    float cx = ox + 12.0f * scale;
+                    float cy = oy + 12.0f * scale;
+                    float r = 7.3f * scale;
+                    mTmpRect.set(cx - r, cy - r, cx + r, cy + r);
+                    mPath.addArc(mTmpRect, 25f, 300f);
+
+                    mPath.moveTo(ox + 18.9f * scale, oy + 5.4f * scale);
+                    mPath.lineTo(ox + 18.5f * scale, oy + 8.9f * scale);
+                    mPath.lineTo(ox + 15.0f * scale, oy + 8.5f * scale);
+                    break;
+                }
+
                 default:
                     break;
+            }
+            if (fillAlpha > 0 && !mFillPath.isEmpty()) {
+                int baseColor = mPaint.getColor();
+                mFillPaint.setColor(Color.argb(fillAlpha, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor)));
+                canvas.drawPath(mFillPath, mFillPaint);
             }
             canvas.drawPath(mPath, mPaint);
         }

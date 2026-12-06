@@ -59,8 +59,30 @@ import java.util.List;
  */
 public class MobileSourceHubActivity extends Activity {
 
+    private static final int TAB_HOME = 0;
+    private static final int TAB_PROFILE = 1;
+
     // Header & Search
     private LinearLayout mRootLayout;
+    private FrameLayout mTabPageContainer;
+    private LinearLayout mHomeTabPage;
+    private MobileProfilePanel mProfilePanel;
+    private LinearLayout mBottomTabBar;
+    private final LinearLayout[] mTabItems = new LinearLayout[2];
+    private final FrameLayout[] mTabIconPills = new FrameLayout[2];
+    private final MobileUiKit.PlayerIconView[] mTabIcons = new MobileUiKit.PlayerIconView[2];
+    private final TextView[] mTabLabels = new TextView[2];
+    private int mActiveTab = TAB_HOME;
+
+    private final MobileUserStore.StoreListener mUserStoreListener = new MobileUserStore.StoreListener() {
+        @Override
+        public void onUserStoreChanged() {
+            if (mProfilePanel != null) {
+                mProfilePanel.refreshData();
+            }
+        }
+    };
+
     private LinearLayout mHeaderContainer;
     private LinearLayout mTopBarRow;
     private TextView mBrandTitleTv;
@@ -128,12 +150,22 @@ public class MobileSourceHubActivity extends Activity {
 
         computeGridMetrics();
         setupUI();
+        MobileUserStore.getInstance(this).addListener(mUserStoreListener);
         startConfigServer();
         autoLoadLastSubscription();
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        if (mProfilePanel != null) {
+            mProfilePanel.refreshData();
+        }
+    }
+
+    @Override
     protected void onDestroy() {
+        MobileUserStore.getInstance(this).removeListener(mUserStoreListener);
         AuraConfigHttpServer.getInstance(this).setListener(null);
         super.onDestroy();
     }
@@ -202,8 +234,30 @@ public class MobileSourceHubActivity extends Activity {
                     mInsetLeft + gridPadH,
                     MobileUiKit.dp(this, 10),
                     mInsetRight + gridPadH,
-                    mInsetBottom + MobileUiKit.dp(this, 20)
+                    MobileUiKit.dp(this, 16)
             );
+        }
+        if (mProfilePanel != null) {
+            mProfilePanel.applyInsetsAndOrientation(mInsetLeft, mInsetTop, mInsetRight);
+        }
+        if (mBottomTabBar != null) {
+            mBottomTabBar.setPadding(
+                    mInsetLeft + MobileUiKit.dp(this, 12),
+                    MobileUiKit.dp(this, land ? 4 : 6),
+                    mInsetRight + MobileUiKit.dp(this, 12),
+                    mInsetBottom + MobileUiKit.dp(this, land ? 4 : 6)
+            );
+            for (int i = 0; i < 2; i++) {
+                if (mTabItems[i] != null) {
+                    mTabItems[i].setOrientation(land ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+                    LinearLayout.LayoutParams lblLp = (LinearLayout.LayoutParams) mTabLabels[i].getLayoutParams();
+                    if (lblLp != null) {
+                        lblLp.topMargin = land ? 0 : MobileUiKit.dp(this, 2);
+                        lblLp.leftMargin = land ? MobileUiKit.dp(this, 6) : 0;
+                        mTabLabels[i].setLayoutParams(lblLp);
+                    }
+                }
+            }
         }
         if (mBrandTitleTv != null) {
             mBrandTitleTv.setVisibility(land ? View.VISIBLE : View.GONE);
@@ -256,6 +310,13 @@ public class MobileSourceHubActivity extends Activity {
                 }
             });
         }
+
+        // Top-level Tab Page Container (Page 0: Home, Page 1: Profile)
+        mTabPageContainer = new FrameLayout(this);
+
+        mHomeTabPage = new LinearLayout(this);
+        mHomeTabPage.setOrientation(LinearLayout.VERTICAL);
+        mHomeTabPage.setBackgroundColor(MobileUiKit.COLOR_BG_CANVAS);
 
         // 1. Header Container (Top Bar + Expandable Search Bar)
         mHeaderContainer = new LinearLayout(this);
@@ -504,7 +565,7 @@ public class MobileSourceHubActivity extends Activity {
         mHeaderContainer.addView(mSearchBarRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, actionBtnSize));
 
-        root.addView(mHeaderContainer);
+        mHomeTabPage.addView(mHeaderContainer);
 
         // 2. Category Capsule Bar
         mCategoryScroll = new HorizontalScrollView(this);
@@ -519,12 +580,12 @@ public class MobileSourceHubActivity extends Activity {
         mCategoryContainer.setOrientation(LinearLayout.HORIZONTAL);
         mCategoryContainer.setGravity(Gravity.CENTER_VERTICAL);
         mCategoryScroll.addView(mCategoryContainer);
-        root.addView(mCategoryScroll);
+        mHomeTabPage.addView(mCategoryScroll);
 
         // Subtle divider
         View divider = new View(this);
         divider.setBackgroundColor(MobileUiKit.COLOR_DIVIDER);
-        root.addView(divider, new LinearLayout.LayoutParams(
+        mHomeTabPage.addView(divider, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, MobileUiKit.dp(this, 1)));
 
         // Active search context bar (shown when viewing search results)
@@ -558,7 +619,7 @@ public class MobileSourceHubActivity extends Activity {
             }
         });
         mSearchContextBar.addView(clearSearchAction);
-        root.addView(mSearchContextBar);
+        mHomeTabPage.addView(mSearchContextBar);
 
         // 3. Main Content Frame (Grid + Empty + Loading)
         FrameLayout contentFrame = new FrameLayout(this);
@@ -676,12 +737,162 @@ public class MobileSourceHubActivity extends Activity {
         contentFrame.addView(mLoadingOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
-        root.addView(contentFrame, new LinearLayout.LayoutParams(
+        mHomeTabPage.addView(contentFrame, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        mTabPageContainer.addView(mHomeTabPage, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Page 1: Personal Center ("我的")
+        mProfilePanel = new MobileProfilePanel(this, new MobileProfilePanel.ActionListener() {
+            @Override
+            public void onResumeWatchHistory(MobileUserStore.WatchHistoryEntry entry) {
+                MobilePlayerActivity.launchFromWatchHistory(MobileSourceHubActivity.this, entry);
+            }
+
+            @Override
+            public void onOpenConfigScreen() {
+                openConfigScreen();
+            }
+        });
+        mProfilePanel.setVisibility(View.GONE);
+        mTabPageContainer.addView(mProfilePanel, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        root.addView(mTabPageContainer, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // 4. Bottom Tab Bar ("首页" & "我的")
+        View tabDivider = new View(this);
+        tabDivider.setBackgroundColor(MobileUiKit.COLOR_DIVIDER);
+        root.addView(tabDivider, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, MobileUiKit.dp(this, 1)));
+
+        mBottomTabBar = buildBottomTabBar(land);
+        root.addView(mBottomTabBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        selectTab(TAB_HOME);
 
         setContentView(root);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT_WATCH) {
             root.requestApplyInsets();
+        }
+    }
+
+    private LinearLayout buildBottomTabBar(boolean land) {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackgroundColor(MobileUiKit.COLOR_BG_SURFACE);
+        bar.setPadding(
+                mInsetLeft + MobileUiKit.dp(this, 12),
+                MobileUiKit.dp(this, land ? 4 : 6),
+                mInsetRight + MobileUiKit.dp(this, 12),
+                mInsetBottom + MobileUiKit.dp(this, land ? 4 : 6)
+        );
+
+        String[] titles = new String[]{"首页", "我的"};
+        int[] defaultIcons = new int[]{
+                MobileUiKit.PlayerIconView.ICON_TAB_HOME_ACTIVE,
+                MobileUiKit.PlayerIconView.ICON_TAB_PROFILE
+        };
+
+        for (int i = 0; i < 2; i++) {
+            final int tabIndex = i;
+            LinearLayout tabItem = new LinearLayout(this);
+            tabItem.setOrientation(land ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+            tabItem.setGravity(Gravity.CENTER);
+            tabItem.setClickable(true);
+            tabItem.setPadding(MobileUiKit.dp(this, 8), MobileUiKit.dp(this, 3),
+                    MobileUiKit.dp(this, 8), MobileUiKit.dp(this, 3));
+            tabItem.setBackground(MobileUiKit.rippleRounded(
+                    Color.TRANSPARENT, MobileUiKit.dp(this, 14), 0, 0));
+
+            FrameLayout iconPill = new FrameLayout(this);
+            MobileUiKit.PlayerIconView iconView = new MobileUiKit.PlayerIconView(
+                    this, defaultIcons[i], 20.5f);
+            iconView.setClickable(false);
+            iconView.setFocusable(false);
+            iconView.setBackground(null);
+            iconPill.addView(iconView, new FrameLayout.LayoutParams(
+                    MobileUiKit.dp(this, 24), MobileUiKit.dp(this, 24), Gravity.CENTER));
+            tabItem.addView(iconPill, new LinearLayout.LayoutParams(
+                    MobileUiKit.dp(this, 50), MobileUiKit.dp(this, 28)));
+
+            TextView labelTv = new TextView(this);
+            labelTv.setText(titles[i]);
+            labelTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+            labelTv.setSingleLine(true);
+            LinearLayout.LayoutParams lblLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lblLp.topMargin = land ? 0 : MobileUiKit.dp(this, 2);
+            lblLp.leftMargin = land ? MobileUiKit.dp(this, 6) : 0;
+            tabItem.addView(labelTv, lblLp);
+
+            tabItem.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    selectTab(tabIndex);
+                }
+            });
+
+            mTabItems[i] = tabItem;
+            mTabIconPills[i] = iconPill;
+            mTabIcons[i] = iconView;
+            mTabLabels[i] = labelTv;
+
+            bar.addView(tabItem, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+
+        return bar;
+    }
+
+    private void selectTab(int tabIndex) {
+        mActiveTab = tabIndex;
+        boolean isHome = (tabIndex == TAB_HOME);
+        if (mHomeTabPage != null) {
+            mHomeTabPage.setVisibility(isHome ? View.VISIBLE : View.GONE);
+        }
+        if (mProfilePanel != null) {
+            mProfilePanel.setVisibility(isHome ? View.GONE : View.VISIBLE);
+            if (!isHome) {
+                closeSearchBar(false);
+                mProfilePanel.refreshData();
+            }
+        }
+
+        for (int i = 0; i < 2; i++) {
+            boolean active = (i == tabIndex);
+            if (mTabIcons[i] != null) {
+                if (i == TAB_HOME) {
+                    mTabIcons[i].setIconType(active
+                            ? MobileUiKit.PlayerIconView.ICON_TAB_HOME_ACTIVE
+                            : MobileUiKit.PlayerIconView.ICON_TAB_HOME);
+                } else {
+                    mTabIcons[i].setIconType(active
+                            ? MobileUiKit.PlayerIconView.ICON_TAB_PROFILE_ACTIVE
+                            : MobileUiKit.PlayerIconView.ICON_TAB_PROFILE);
+                }
+                mTabIcons[i].setIconColor(active
+                        ? MobileUiKit.COLOR_ACCENT_BRIGHT
+                        : MobileUiKit.COLOR_TEXT_MUTED);
+            }
+            if (mTabIconPills[i] != null) {
+                mTabIconPills[i].setBackground(active
+                        ? MobileUiKit.roundedRect(
+                                Color.parseColor("#240A84FF"),
+                                MobileUiKit.dp(this, 14),
+                                Color.parseColor("#445AC8FA"),
+                                MobileUiKit.dp(this, 0.8f))
+                        : null);
+            }
+            if (mTabLabels[i] != null) {
+                mTabLabels[i].setTextColor(active
+                        ? MobileUiKit.COLOR_ACCENT_BRIGHT
+                        : MobileUiKit.COLOR_TEXT_MUTED);
+                mTabLabels[i].setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            }
         }
     }
 
@@ -1521,6 +1732,10 @@ public class MobileSourceHubActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (mActiveTab == TAB_PROFILE) {
+            selectTab(TAB_HOME);
+            return;
+        }
         if (mSearchBarRow.getVisibility() == View.VISIBLE) {
             closeSearchBar(false);
             return;
