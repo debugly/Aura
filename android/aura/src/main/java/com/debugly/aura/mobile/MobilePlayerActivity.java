@@ -230,8 +230,6 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
     // Overlay Controls
     private FrameLayout mControlsOverlay;
     private LinearLayout mTopControlBar;
-    private MobileUiKit.PlayerIconView mOverlayFavBtn;
-    private MobileUiKit.PlayerIconView mOverlayDownloadBtn;
     private TextView mOverlayPipBtn;
     private MobileUiKit.PlayerIconView mLockBtn;
     private LinearLayout mBottomControlBar;
@@ -650,36 +648,6 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                 MobileUiKit.dp(this, 36), MobileUiKit.dp(this, 36)));
 
         mTopControlBar.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
-
-        mOverlayFavBtn = new MobileUiKit.PlayerIconView(
-                this, MobileUiKit.PlayerIconView.ICON_FAVORITE, 18f);
-        mOverlayFavBtn.setIconColor(Color.WHITE);
-        mOverlayFavBtn.setContentDescription("收藏想看");
-        mOverlayFavBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                toggleCurrentDramaFavorite();
-            }
-        });
-        LinearLayout.LayoutParams favOvLp = new LinearLayout.LayoutParams(
-                MobileUiKit.dp(this, 36), MobileUiKit.dp(this, 36));
-        favOvLp.rightMargin = MobileUiKit.dp(this, 6);
-        mTopControlBar.addView(mOverlayFavBtn, favOvLp);
-
-        mOverlayDownloadBtn = new MobileUiKit.PlayerIconView(
-                this, MobileUiKit.PlayerIconView.ICON_DOWNLOAD, 18f);
-        mOverlayDownloadBtn.setIconColor(Color.WHITE);
-        mOverlayDownloadBtn.setContentDescription("离线下载");
-        mOverlayDownloadBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showDownloadEpisodesSheet();
-            }
-        });
-        LinearLayout.LayoutParams dlOvLp = new LinearLayout.LayoutParams(
-                MobileUiKit.dp(this, 36), MobileUiKit.dp(this, 36));
-        dlOvLp.rightMargin = MobileUiKit.dp(this, 6);
-        mTopControlBar.addView(mOverlayDownloadBtn, dlOvLp);
 
         mOverlayEpisodesBtn = makeOverlayChip("选集");
         mOverlayEpisodesBtn.setVisibility(View.GONE);
@@ -1545,13 +1513,6 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                     MobileUiKit.dp(this, 1)
             ));
         }
-        if (mOverlayFavBtn != null) {
-            mOverlayFavBtn.setIconType(isFav
-                    ? MobileUiKit.PlayerIconView.ICON_FAVORITE_FILLED
-                    : MobileUiKit.PlayerIconView.ICON_FAVORITE);
-            mOverlayFavBtn.setIconColor(isFav ? MobileUiKit.COLOR_WARNING : Color.WHITE);
-            mOverlayFavBtn.setContentDescription(isFav ? "取消收藏" : "收藏想看");
-        }
     }
 
     private String getActiveSourceName() {
@@ -1619,14 +1580,6 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                         MobileUiKit.dp(this, 1)
                 ));
             }
-        }
-        if (mOverlayDownloadBtn != null) {
-            mOverlayDownloadBtn.setIconType(curDone
-                    ? MobileUiKit.PlayerIconView.ICON_DOWNLOAD_DONE
-                    : MobileUiKit.PlayerIconView.ICON_DOWNLOAD);
-            mOverlayDownloadBtn.setIconColor(curDone
-                    ? MobileUiKit.COLOR_SUCCESS
-                    : (curActive ? MobileUiKit.COLOR_ACCENT_BRIGHT : Color.WHITE));
         }
     }
 
