@@ -821,17 +821,16 @@ public class MobileSourceHubActivity extends Activity {
             tabItem.setClickable(true);
             tabItem.setPadding(MobileUiKit.dp(this, 8), MobileUiKit.dp(this, 3),
                     MobileUiKit.dp(this, 8), MobileUiKit.dp(this, 3));
-            tabItem.setBackground(MobileUiKit.rippleRounded(
-                    Color.TRANSPARENT, MobileUiKit.dp(this, 14), 0, 0));
+            tabItem.setBackground(null);
 
             FrameLayout iconPill = new FrameLayout(this);
             MobileUiKit.PlayerIconView iconView = new MobileUiKit.PlayerIconView(
-                    this, defaultIcons[i], 20.5f);
+                    this, defaultIcons[i], 22f);
             iconView.setClickable(false);
             iconView.setFocusable(false);
             iconView.setBackground(null);
             iconPill.addView(iconView, new FrameLayout.LayoutParams(
-                    MobileUiKit.dp(this, 24), MobileUiKit.dp(this, 24), Gravity.CENTER));
+                    MobileUiKit.dp(this, 26), MobileUiKit.dp(this, 26), Gravity.CENTER));
             if (i == TAB_PROFILE) {
                 mProfileTabBadgeDot = new View(this);
                 mProfileTabBadgeDot.setBackground(MobileUiKit.roundedRect(
@@ -840,12 +839,12 @@ public class MobileSourceHubActivity extends Activity {
                 mProfileTabBadgeDot.setVisibility(View.GONE);
                 FrameLayout.LayoutParams dotLp = new FrameLayout.LayoutParams(
                         MobileUiKit.dp(this, 8), MobileUiKit.dp(this, 8), Gravity.TOP | Gravity.END);
-                dotLp.topMargin = MobileUiKit.dp(this, 2);
-                dotLp.rightMargin = MobileUiKit.dp(this, 10);
+                dotLp.topMargin = MobileUiKit.dp(this, 1);
+                dotLp.rightMargin = MobileUiKit.dp(this, 3);
                 iconPill.addView(mProfileTabBadgeDot, dotLp);
             }
             tabItem.addView(iconPill, new LinearLayout.LayoutParams(
-                    MobileUiKit.dp(this, 50), MobileUiKit.dp(this, 28)));
+                    MobileUiKit.dp(this, 34), MobileUiKit.dp(this, 28)));
 
             TextView labelTv = new TextView(this);
             labelTv.setText(titles[i]);
@@ -913,13 +912,7 @@ public class MobileSourceHubActivity extends Activity {
                         : MobileUiKit.COLOR_TEXT_MUTED);
             }
             if (mTabIconPills[i] != null) {
-                mTabIconPills[i].setBackground(active
-                        ? MobileUiKit.roundedRect(
-                                Color.parseColor("#240A84FF"),
-                                MobileUiKit.dp(this, 14),
-                                Color.parseColor("#445AC8FA"),
-                                MobileUiKit.dp(this, 0.8f))
-                        : null);
+                mTabIconPills[i].setBackground(null);
             }
             if (mTabLabels[i] != null) {
                 mTabLabels[i].setTextColor(active

@@ -771,14 +771,12 @@ public final class MobileUiKit {
                     mPath.lineTo(ox + 19.6f * scale, oy + 16.0f * scale);
                     break;
 
-                case ICON_TAB_HOME:
-                case ICON_TAB_HOME_ACTIVE: {
-                    // Refined architectural roof with subtle eaves
+                case ICON_TAB_HOME: {
+                    // Hollow thin-line home icon (unselected)
                     mPath.moveTo(ox + 3.5f * scale, oy + 10.5f * scale);
                     mPath.lineTo(ox + 12.0f * scale, oy + 3.7f * scale);
                     mPath.lineTo(ox + 20.5f * scale, oy + 10.5f * scale);
 
-                    // Rounded home walls
                     mPath.moveTo(ox + 5.6f * scale, oy + 9.1f * scale);
                     mPath.lineTo(ox + 5.6f * scale, oy + 18.4f * scale);
                     mPath.quadTo(ox + 5.6f * scale, oy + 20.0f * scale, ox + 7.2f * scale, oy + 20.0f * scale);
@@ -786,36 +784,49 @@ public final class MobileUiKit {
                     mPath.quadTo(ox + 18.4f * scale, oy + 20.0f * scale, ox + 18.4f * scale, oy + 18.4f * scale);
                     mPath.lineTo(ox + 18.4f * scale, oy + 9.1f * scale);
 
-                    // Centered cinema portal arch
                     mPath.moveTo(ox + 9.7f * scale, oy + 20.0f * scale);
                     mPath.lineTo(ox + 9.7f * scale, oy + 14.9f * scale);
                     mPath.quadTo(ox + 9.7f * scale, oy + 13.5f * scale, ox + 11.1f * scale, oy + 13.5f * scale);
                     mPath.lineTo(ox + 12.9f * scale, oy + 13.5f * scale);
                     mPath.quadTo(ox + 14.3f * scale, oy + 13.5f * scale, ox + 14.3f * scale, oy + 14.9f * scale);
                     mPath.lineTo(ox + 14.3f * scale, oy + 20.0f * scale);
-
-                    if (mIconType == ICON_TAB_HOME_ACTIVE) {
-                        mFillPath.moveTo(ox + 5.6f * scale, oy + 9.1f * scale);
-                        mFillPath.lineTo(ox + 12.0f * scale, oy + 3.9f * scale);
-                        mFillPath.lineTo(ox + 18.4f * scale, oy + 9.1f * scale);
-                        mFillPath.lineTo(ox + 18.4f * scale, oy + 18.4f * scale);
-                        mFillPath.quadTo(ox + 18.4f * scale, oy + 20.0f * scale, ox + 16.8f * scale, oy + 20.0f * scale);
-                        mFillPath.lineTo(ox + 7.2f * scale, oy + 20.0f * scale);
-                        mFillPath.quadTo(ox + 5.6f * scale, oy + 20.0f * scale, ox + 5.6f * scale, oy + 18.4f * scale);
-                        mFillPath.close();
-                        fillAlpha = 52;
-                    }
                     break;
                 }
 
-                case ICON_TAB_PROFILE:
-                case ICON_TAB_PROFILE_ACTIVE: {
+                case ICON_TAB_HOME_ACTIVE: {
+                    // Solid filled home icon with cleanly carved doorway arch (WeChat-style active state)
+                    mFillPath.moveTo(ox + 11.25f * scale, oy + 3.85f * scale);
+                    mFillPath.quadTo(ox + 12.0f * scale, oy + 3.25f * scale, ox + 12.75f * scale, oy + 3.85f * scale);
+                    mFillPath.lineTo(ox + 20.75f * scale, oy + 10.15f * scale);
+                    mFillPath.quadTo(ox + 21.35f * scale, oy + 10.65f * scale, ox + 20.95f * scale, oy + 11.25f * scale);
+                    mFillPath.quadTo(ox + 20.65f * scale, oy + 11.7f * scale, ox + 19.95f * scale, oy + 11.45f * scale);
+                    mFillPath.lineTo(ox + 19.1f * scale, oy + 10.85f * scale);
+                    mFillPath.lineTo(ox + 19.1f * scale, oy + 18.5f * scale);
+                    mFillPath.quadTo(ox + 19.1f * scale, oy + 20.4f * scale, ox + 17.2f * scale, oy + 20.4f * scale);
+                    mFillPath.lineTo(ox + 14.55f * scale, oy + 20.4f * scale);
+                    mFillPath.lineTo(ox + 14.55f * scale, oy + 15.0f * scale);
+                    mFillPath.quadTo(ox + 14.55f * scale, oy + 13.35f * scale, ox + 12.9f * scale, oy + 13.35f * scale);
+                    mFillPath.lineTo(ox + 11.1f * scale, oy + 13.35f * scale);
+                    mFillPath.quadTo(ox + 9.45f * scale, oy + 13.35f * scale, ox + 9.45f * scale, oy + 15.0f * scale);
+                    mFillPath.lineTo(ox + 9.45f * scale, oy + 20.4f * scale);
+                    mFillPath.lineTo(ox + 6.8f * scale, oy + 20.4f * scale);
+                    mFillPath.quadTo(ox + 4.9f * scale, oy + 20.4f * scale, ox + 4.9f * scale, oy + 18.5f * scale);
+                    mFillPath.lineTo(ox + 4.9f * scale, oy + 10.85f * scale);
+                    mFillPath.lineTo(ox + 4.05f * scale, oy + 11.45f * scale);
+                    mFillPath.quadTo(ox + 3.35f * scale, oy + 11.7f * scale, ox + 3.05f * scale, oy + 11.25f * scale);
+                    mFillPath.quadTo(ox + 2.65f * scale, oy + 10.65f * scale, ox + 3.25f * scale, oy + 10.15f * scale);
+                    mFillPath.close();
+                    fillAlpha = 255;
+                    break;
+                }
+
+                case ICON_TAB_PROFILE: {
+                    // Hollow thin-line profile icon (unselected)
                     float headCx = ox + 12.0f * scale;
                     float headCy = oy + 8.1f * scale;
                     float headR = 3.65f * scale;
                     mPath.addCircle(headCx, headCy, headR, Path.Direction.CW);
 
-                    // Contoured shoulders
                     mPath.moveTo(ox + 4.7f * scale, oy + 19.6f * scale);
                     mPath.cubicTo(
                             ox + 4.9f * scale, oy + 15.7f * scale,
@@ -827,30 +838,32 @@ public final class MobileUiKit {
                             ox + 19.1f * scale, oy + 15.7f * scale,
                             ox + 19.3f * scale, oy + 19.6f * scale
                     );
+                    break;
+                }
 
-                    if (mIconType == ICON_TAB_PROFILE_ACTIVE) {
-                        mPath.quadTo(ox + 19.3f * scale, oy + 20.1f * scale, ox + 18.3f * scale, oy + 20.1f * scale);
-                        mPath.lineTo(ox + 5.7f * scale, oy + 20.1f * scale);
-                        mPath.quadTo(ox + 4.7f * scale, oy + 20.1f * scale, ox + 4.7f * scale, oy + 19.6f * scale);
+                case ICON_TAB_PROFILE_ACTIVE: {
+                    // Solid filled profile icon (WeChat-style active state)
+                    float headCx = ox + 12.0f * scale;
+                    float headCy = oy + 8.0f * scale;
+                    float headR = 4.15f * scale;
+                    mFillPath.addCircle(headCx, headCy, headR, Path.Direction.CW);
 
-                        mFillPath.addCircle(headCx, headCy, headR, Path.Direction.CW);
-                        mFillPath.moveTo(ox + 4.7f * scale, oy + 19.6f * scale);
-                        mFillPath.cubicTo(
-                                ox + 4.9f * scale, oy + 15.7f * scale,
-                                ox + 7.9f * scale, oy + 13.8f * scale,
-                                ox + 12.0f * scale, oy + 13.8f * scale
-                        );
-                        mFillPath.cubicTo(
-                                ox + 16.1f * scale, oy + 13.8f * scale,
-                                ox + 19.1f * scale, oy + 15.7f * scale,
-                                ox + 19.3f * scale, oy + 19.6f * scale
-                        );
-                        mFillPath.quadTo(ox + 19.3f * scale, oy + 20.1f * scale, ox + 18.3f * scale, oy + 20.1f * scale);
-                        mFillPath.lineTo(ox + 5.7f * scale, oy + 20.1f * scale);
-                        mFillPath.quadTo(ox + 4.7f * scale, oy + 20.1f * scale, ox + 4.7f * scale, oy + 19.6f * scale);
-                        mFillPath.close();
-                        fillAlpha = 52;
-                    }
+                    mFillPath.moveTo(ox + 4.2f * scale, oy + 19.2f * scale);
+                    mFillPath.cubicTo(
+                            ox + 4.4f * scale, oy + 15.1f * scale,
+                            ox + 7.6f * scale, oy + 13.3f * scale,
+                            ox + 12.0f * scale, oy + 13.3f * scale
+                    );
+                    mFillPath.cubicTo(
+                            ox + 16.4f * scale, oy + 13.3f * scale,
+                            ox + 19.6f * scale, oy + 15.1f * scale,
+                            ox + 19.8f * scale, oy + 19.2f * scale
+                    );
+                    mFillPath.quadTo(ox + 19.8f * scale, oy + 20.4f * scale, ox + 18.3f * scale, oy + 20.4f * scale);
+                    mFillPath.lineTo(ox + 5.7f * scale, oy + 20.4f * scale);
+                    mFillPath.quadTo(ox + 4.2f * scale, oy + 20.4f * scale, ox + 4.2f * scale, oy + 19.2f * scale);
+                    mFillPath.close();
+                    fillAlpha = 255;
                     break;
                 }
 
