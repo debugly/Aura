@@ -80,7 +80,7 @@ android {
 }
 
 dependencies {
-    implementation 'io.github.debugly:fsplayer:1.1.3@aar'
+    implementation 'io.github.debugly:fsplayer:1.1.4-beta-9@aar'
     implementation 'androidx.appcompat:appcompat:1.7.0'
     implementation 'androidx.recyclerview:recyclerview:1.3.2'
     implementation 'androidx.preference:preference:1.2.1'
