@@ -76,7 +76,13 @@ public final class TvUiKit {
 
         view.setFocusable(true);
         view.setClickable(true);
-        view.setBackground(roundedRect(normalBg, radiusPx, normalStroke, strokeNormalPx));
+        boolean focused = view.hasFocus();
+        view.setBackground(roundedRect(
+                focused ? focusedBg : normalBg,
+                radiusPx,
+                focused ? focusedStroke : normalStroke,
+                focused ? strokeFocusPx : strokeNormalPx
+        ));
 
         view.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             @Override

@@ -29,10 +29,11 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.debugly.aura.mobile.MobileDownloadManager;
+import com.debugly.aura.mobile.MobileUiKit;
 import com.debugly.aura.tv.model.TVBoxModels.Category;
 import com.debugly.aura.tv.model.TVBoxModels.LiveSource;
 import com.debugly.aura.tv.model.TVBoxModels.PlaylistItemMeta;
-import com.debugly.aura.tv.model.TVBoxModels.PlayEpisode;
 import com.debugly.aura.tv.model.TVBoxModels.PlaySource;
 import com.debugly.aura.tv.model.TVBoxModels.RepoItem;
 import com.debugly.aura.tv.model.TVBoxModels.Site;
@@ -40,6 +41,7 @@ import com.debugly.aura.tv.model.TVBoxModels.TVBoxConfig;
 import com.debugly.aura.tv.model.TVBoxModels.VodItem;
 import com.debugly.aura.tv.player.AuraTvLivePlayerActivity;
 import com.debugly.aura.tv.player.AuraTvPlayerActivity;
+import com.debugly.aura.tv.player.TvVodEpisode;
 import com.debugly.aura.tv.server.AuraConfigHttpServer;
 import com.debugly.aura.tv.source.M3UParser;
 import com.debugly.aura.tv.source.TVBoxSourceManager;
@@ -53,6 +55,8 @@ import java.util.List;
 public class SourceHubTvActivity extends Activity {
 
     // Top bar controls
+    private LinearLayout mLibraryBtn;
+    private View mLibraryDownloadDot;
     private TextView mRepoBtn;
     private TextView mSiteBtn;
     private EditText mSearchEdit;
@@ -96,6 +100,14 @@ public class SourceHubTvActivity extends Activity {
     private boolean mLoadingHome = false;
     private SourceConfigDialog mActiveConfigDialog;
 
+    private final MobileDownloadManager.DownloadListener mDownloadListener =
+            new MobileDownloadManager.DownloadListener() {
+                @Override
+                public void onDownloadsChanged() {
+                    updateLibraryDownloadBadge();
+                }
+            };
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -113,7 +125,31 @@ public class SourceHubTvActivity extends Activity {
 
         startLocalConfigServer();
         setupUI();
+        updateLibraryDownloadBadge();
         autoLoadLastSubscription();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (mLibraryBtn != null) {
+            MobileDownloadManager.getInstance(this).addListener(mDownloadListener);
+            updateLibraryDownloadBadge();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (mLibraryBtn != null) {
+            MobileDownloadManager.getInstance(this).removeListener(mDownloadListener);
+        }
+    }
+
+    private void updateLibraryDownloadBadge() {
+        if (mLibraryDownloadDot == null) return;
+        int active = MobileDownloadManager.getInstance(this).getActiveDownloadCount();
+        mLibraryDownloadDot.setVisibility(active > 0 ? View.VISIBLE : View.GONE);
     }
 
     private void startLocalConfigServer() {
@@ -206,6 +242,62 @@ public class SourceHubTvActivity extends Activity {
         brandTitleLp.leftMargin = TvUiKit.dp(this, 9);
         brandBox.addView(brandTitle, brandTitleLp);
         topBar.addView(brandBox);
+
+        // Personal Center entry button (播放记录 / 收藏 / 下载管理)
+        mLibraryBtn = new LinearLayout(this);
+        mLibraryBtn.setOrientation(LinearLayout.HORIZONTAL);
+        mLibraryBtn.setGravity(Gravity.CENTER_VERTICAL);
+        mLibraryBtn.setPadding(TvUiKit.dp(this, 12), TvUiKit.dp(this, 7),
+                TvUiKit.dp(this, 13), TvUiKit.dp(this, 7));
+        TvUiKit.bindTvFocusStyle(
+                mLibraryBtn,
+                Color.parseColor("#232836"),
+                Color.parseColor("#30384C"),
+                Color.parseColor("#363F54"),
+                Color.WHITE,
+                8f,
+                1.04f
+        );
+
+        FrameLayout libIconWrap = new FrameLayout(this);
+        MobileUiKit.PlayerIconView libIcon = new MobileUiKit.PlayerIconView(
+                this, MobileUiKit.PlayerIconView.ICON_TAB_PROFILE_ACTIVE, 15.5f);
+        libIcon.setIconColor(TvUiKit.COLOR_ACCENT_BRIGHT);
+        libIcon.setClickable(false);
+        libIcon.setFocusable(false);
+        libIcon.setBackground(null);
+        libIconWrap.addView(libIcon, new FrameLayout.LayoutParams(
+                TvUiKit.dp(this, 18), TvUiKit.dp(this, 18), Gravity.CENTER));
+
+        mLibraryDownloadDot = new View(this);
+        mLibraryDownloadDot.setBackground(TvUiKit.roundedRect(
+                TvUiKit.COLOR_SUCCESS, TvUiKit.dp(this, 4), Color.parseColor("#171A22"), TvUiKit.dp(this, 1)));
+        mLibraryDownloadDot.setVisibility(View.GONE);
+        libIconWrap.addView(mLibraryDownloadDot, new FrameLayout.LayoutParams(
+                TvUiKit.dp(this, 7), TvUiKit.dp(this, 7), Gravity.TOP | Gravity.END));
+        mLibraryBtn.addView(libIconWrap, new LinearLayout.LayoutParams(
+                TvUiKit.dp(this, 20), TvUiKit.dp(this, 20)));
+
+        TextView libLabel = new TextView(this);
+        libLabel.setText("个人中心");
+        libLabel.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
+        libLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        libLabel.setSingleLine(true);
+        LinearLayout.LayoutParams libLblLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        libLblLp.leftMargin = TvUiKit.dp(this, 6);
+        mLibraryBtn.addView(libLabel, libLblLp);
+
+        mLibraryBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivity(new android.content.Intent(SourceHubTvActivity.this, TvLibraryActivity.class));
+            }
+        });
+        LinearLayout.LayoutParams libLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        libLp.leftMargin = TvUiKit.dp(this, 14);
+        topBar.addView(mLibraryBtn, libLp);
 
         // Multi-repo selector button (hidden unless multi-repo)
         mRepoBtn = TvUiKit.makeActionButton(this, "仓库 ▾", false);
@@ -1117,42 +1209,13 @@ public class SourceHubTvActivity extends Activity {
     }
 
     private void openDetailForVodItem(VodItem vod) {
-        Site site = TVBoxSourceManager.getInstance(this).getCurrentSite();
+        final Site site = TVBoxSourceManager.getInstance(this).getCurrentSite();
         if (site == null || mLoadingConfig) return;
 
         VodDetailDialog detailDlg = new VodDetailDialog(this, vod, site, new VodDetailDialog.OnPlayEpisodeListener() {
             @Override
             public void onPlayEpisode(final VodItem vodItem, final PlaySource playSource, final int episodeIndex) {
-                final int targetIdx = (episodeIndex >= 0 && episodeIndex < playSource.episodes.size()) ? episodeIndex : 0;
-                final PlayEpisode selectedEp = playSource.episodes.get(targetIdx);
-
-                setLoading(true, "正在准备播放「" + vodItem.vodName + " - " + selectedEp.title + "」…");
-                TVBoxSourceManager.getInstance(SourceHubTvActivity.this).resolvePlayableUrl(
-                        selectedEp.url,
-                        new TVBoxSourceManager.ResolveUrlCallback() {
-                            @Override
-                            public void onResolved(String playableUrl) {
-                                setLoading(false, "正在播放：" + vodItem.vodName + " - " + selectedEp.title);
-                                List<PlaylistItemMeta> batch = new ArrayList<>();
-                                for (int i = 0; i < playSource.episodes.size(); i++) {
-                                    PlayEpisode ep = playSource.episodes.get(i);
-                                    String finalUrl = (i == targetIdx) ? playableUrl : ep.url;
-                                    String epTitle = vodItem.vodName.equals(ep.title)
-                                            ? vodItem.vodName
-                                            : (vodItem.vodName + " - " + ep.title);
-                                    // VOD items from detail grid are NOT marked as live (matching our macOS rule)
-                                    batch.add(new PlaylistItemMeta(
-                                            finalUrl,
-                                            epTitle,
-                                            vodItem.vodPic,
-                                            playSource.sourceName,
-                                            false
-                                    ));
-                                }
-                                AuraTvPlayerActivity.launchWithPlaylist(SourceHubTvActivity.this, batch, targetIdx, false);
-                            }
-                        }
-                );
+                TvVodEpisode.play(SourceHubTvActivity.this, vodItem, site, playSource, episodeIndex);
             }
         });
         detailDlg.show();

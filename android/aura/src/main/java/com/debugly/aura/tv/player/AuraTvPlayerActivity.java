@@ -39,8 +39,16 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.debugly.aura.mobile.MobileDownloadManager;
+import com.debugly.aura.mobile.MobileDownloadManager.DownloadTask;
+import com.debugly.aura.mobile.MobileProfilePanel;
+import com.debugly.aura.mobile.MobileUserStore;
+import com.debugly.aura.mobile.MobileUserStore.WatchHistoryEntry;
+import com.debugly.aura.tv.model.TVBoxModels.PlayEpisode;
+import com.debugly.aura.tv.model.TVBoxModels.PlaySource;
 import com.debugly.aura.tv.model.TVBoxModels.PlaylistItemMeta;
 import com.debugly.aura.tv.source.TVBoxSourceManager;
+import com.debugly.aura.tv.ui.TvDownloadEpisodesDialog;
 import com.debugly.aura.tv.ui.TvUiKit;
 import com.debugly.fsplayer.player.FSHudView;
 import com.debugly.fsplayer.player.FSPlayer;
@@ -107,6 +115,8 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
     private TextView mResolutionBadge;
     private TextView mRecordBtn;
     private TextView mHudBtn;
+    private TextView mFavBtn;
+    private TextView mDownloadBtn;
     private TextView mPlaylistToggleBtn;
     private TextView mSettingsToggleBtn;
 
@@ -137,11 +147,33 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
     private final List<PlaylistItemMeta> mRawPlaylist = new ArrayList<>();
     private final List<PlaylistItemMeta> mDisplayPlaylist = new ArrayList<>();
     private int mCurrentIndex = 0;
+    private int mPlaybackRequest = 0;
+    private TvVodEpisode mPlayingEpisode;
+    private boolean mPlayingFromLocalCache = false;
+    private long mLastPeriodicHistorySaveMs = 0L;
     private String mPlayingUrl = "";
     private boolean mAlphabeticalSort = false;
     private boolean mIsSeeking = false;
     private boolean mIsRecording = false;
     private boolean mIsPrepared = false;
+
+    private final MobileUserStore.StoreListener mUserStoreListener = new MobileUserStore.StoreListener() {
+        @Override
+        public void onUserStoreChanged() {
+            updateVodActionButtons();
+        }
+    };
+
+    private final MobileDownloadManager.DownloadListener mDownloadListener =
+            new MobileDownloadManager.DownloadListener() {
+                @Override
+                public void onDownloadsChanged() {
+                    updateVodActionButtons();
+                    if (mPlaylistAdapter != null) {
+                        mPlaylistAdapter.notifyDataSetChanged();
+                    }
+                }
+            };
 
     // Player Settings State (persisted in SharedPreferences, mirrors macOS MRCocoaBindingUserDefault)
     private SharedPreferences mPrefs;
@@ -408,6 +440,32 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         resLp.rightMargin = TvUiKit.dp(this, 10);
         mTopBar.addView(mResolutionBadge, resLp);
+
+        mFavBtn = TvUiKit.makeActionButton(this, "☆ 收藏", false);
+        mFavBtn.setVisibility(View.GONE);
+        LinearLayout.LayoutParams favLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        favLp.rightMargin = TvUiKit.dp(this, 8);
+        mFavBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                toggleCurrentVodFavorite();
+            }
+        });
+        mTopBar.addView(mFavBtn, favLp);
+
+        mDownloadBtn = TvUiKit.makeActionButton(this, "↓ 离线", false);
+        mDownloadBtn.setVisibility(View.GONE);
+        LinearLayout.LayoutParams dlLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dlLp.rightMargin = TvUiKit.dp(this, 8);
+        mDownloadBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openVodDownloadDialog();
+            }
+        });
+        mTopBar.addView(mDownloadBtn, dlLp);
 
         TextView snapBtn = TvUiKit.makeActionButton(this, "截图", false);
         snapBtn.setOnClickListener(new View.OnClickListener() {
@@ -1874,20 +1932,174 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         saveCurrentPlaybackHistory();
         mCurrentIndex = rawIndex;
         final PlaylistItemMeta item = mRawPlaylist.get(rawIndex);
+        final TvVodEpisode episode = item instanceof TvVodEpisode ? (TvVodEpisode) item : null;
+        final String localPath = episode != null ? episode.localPath(this) : null;
+        final boolean useLocal = !TextUtils.isEmpty(localPath);
+
+        mPlayingEpisode = episode;
+        mPlayingFromLocalCache = useLocal;
+        mLastPeriodicHistorySaveMs = 0L;
 
         updateTopBarTitle(item);
+        updateVodActionButtons();
         mPlaylistAdapter.notifyDataSetChanged();
         mBufferingSpinner.setVisibility(View.VISIBLE);
 
-        // Resolve web share pages automatically via Content-Type prober if not a direct stream
-        TVBoxSourceManager.getInstance(this).resolvePlayableUrl(item.url, new TVBoxSourceManager.ResolveUrlCallback() {
+        final int request = ++mPlaybackRequest;
+        TVBoxSourceManager.ResolveUrlCallback start = new TVBoxSourceManager.ResolveUrlCallback() {
             @Override
             public void onResolved(String playableUrl) {
-                item.url = playableUrl;
+                if (request != mPlaybackRequest || isFinishing() || isDestroyed()) {
+                    return;
+                }
+                mPlayingEpisode = episode;
                 mPlayingUrl = playableUrl;
+                if (useLocal) {
+                    showCenterBadge("离线播放 · 本地缓存");
+                }
                 prepareFSPlayer(playableUrl, item.isLive);
             }
-        });
+        };
+        if (useLocal) {
+            start.onResolved(localPath);
+        } else {
+            TVBoxSourceManager.getInstance(this).resolvePlayableUrl(item.url, start);
+        }
+    }
+
+    private void updateVodActionButtons() {
+        if (mFavBtn == null || mDownloadBtn == null) return;
+        if (mPlayingEpisode == null) {
+            mFavBtn.setVisibility(View.GONE);
+            mDownloadBtn.setVisibility(View.GONE);
+            return;
+        }
+        mFavBtn.setVisibility(View.VISIBLE);
+        mDownloadBtn.setVisibility(View.VISIBLE);
+
+        String dramaKey = mPlayingEpisode.key();
+        boolean isFav = MobileUserStore.getInstance(this).isFavorite(dramaKey);
+        mFavBtn.setText(isFav ? "★ 已收藏" : "☆ 收藏");
+        mFavBtn.setTextColor(isFav ? TvUiKit.COLOR_WARNING : TvUiKit.COLOR_TEXT_PRIMARY);
+        TvUiKit.bindTvFocusStyle(
+                mFavBtn,
+                isFav ? Color.parseColor("#2BFF9F0A") : Color.parseColor("#232836"),
+                isFav ? Color.parseColor("#4DFF9F0A") : Color.parseColor("#30384C"),
+                isFav ? Color.parseColor("#99FF9F0A") : Color.parseColor("#363F54"),
+                Color.WHITE,
+                8f,
+                1.04f
+        );
+
+        MobileDownloadManager dm = MobileDownloadManager.getInstance(this);
+        DownloadTask task = dm.findTask(dramaKey, mPlayingEpisode.group,
+                mPlayingEpisode.episodeIndex, mPlayingEpisode.episodeTitle, mPlayingEpisode.rawUrl);
+        int doneCount = dm.getCompletedCountForDrama(dramaKey);
+        boolean curDone = task != null && task.isLocalFileReady();
+        boolean curActive = task != null && (task.status == MobileDownloadManager.STATUS_DOWNLOADING
+                || task.status == MobileDownloadManager.STATUS_QUEUED);
+
+        if (curDone) {
+            mDownloadBtn.setText(doneCount > 1 ? ("✓ 已离线(" + doneCount + ")") : "✓ 本集已离线");
+            mDownloadBtn.setTextColor(TvUiKit.COLOR_SUCCESS);
+            TvUiKit.bindTvFocusStyle(
+                    mDownloadBtn,
+                    Color.parseColor("#2634C759"),
+                    Color.parseColor("#4D34C759"),
+                    Color.parseColor("#8834C759"),
+                    Color.WHITE,
+                    8f,
+                    1.04f
+            );
+        } else if (curActive) {
+            mDownloadBtn.setText(task.status == MobileDownloadManager.STATUS_DOWNLOADING
+                    ? ("↓ " + task.progress + "%") : "↓ 排队中");
+            mDownloadBtn.setTextColor(TvUiKit.COLOR_ACCENT_BRIGHT);
+            TvUiKit.bindTvFocusStyle(
+                    mDownloadBtn,
+                    Color.parseColor("#260A84FF"),
+                    Color.parseColor("#4D0A84FF"),
+                    Color.parseColor("#8847B2FF"),
+                    Color.WHITE,
+                    8f,
+                    1.04f
+            );
+        } else {
+            mDownloadBtn.setText(doneCount > 0 ? ("↓ 离线(" + doneCount + ")") : "↓ 离线下载");
+            mDownloadBtn.setTextColor(doneCount > 0 ? TvUiKit.COLOR_SUCCESS : TvUiKit.COLOR_TEXT_PRIMARY);
+            TvUiKit.bindTvFocusStyle(
+                    mDownloadBtn,
+                    Color.parseColor("#232836"),
+                    Color.parseColor("#30384C"),
+                    Color.parseColor("#363F54"),
+                    Color.WHITE,
+                    8f,
+                    1.04f
+            );
+        }
+    }
+
+    private void toggleCurrentVodFavorite() {
+        if (mPlayingEpisode == null) return;
+        boolean saved = MobileUserStore.getInstance(this).toggleFavorite(
+                mPlayingEpisode.vod,
+                mPlayingEpisode.site,
+                mPlayingEpisode.episodeTitle,
+                mPlayingEpisode.rawUrl
+        );
+        updateVodActionButtons();
+        showCenterBadge(saved ? "★ 已加入想看收藏" : "已取消收藏");
+        scheduleOsdAutoHide();
+    }
+
+    private void openVodDownloadDialog() {
+        if (mPlayingEpisode == null) return;
+        PlaySource source = null;
+        if (mPlayingEpisode.vod != null && mPlayingEpisode.vod.playSources != null
+                && mPlayingEpisode.sourceIndex >= 0
+                && mPlayingEpisode.sourceIndex < mPlayingEpisode.vod.playSources.size()) {
+            source = mPlayingEpisode.vod.playSources.get(mPlayingEpisode.sourceIndex);
+        }
+        if (source == null || source.episodes == null || source.episodes.isEmpty()) {
+            source = new PlaySource();
+            source.sourceName = !TextUtils.isEmpty(mPlayingEpisode.group) ? mPlayingEpisode.group : "默认线路";
+            for (PlaylistItemMeta meta : mRawPlaylist) {
+                PlayEpisode pe = new PlayEpisode();
+                if (meta instanceof TvVodEpisode) {
+                    TvVodEpisode tvEp = (TvVodEpisode) meta;
+                    pe.title = tvEp.episodeTitle;
+                    pe.url = tvEp.rawUrl;
+                } else {
+                    pe.title = meta.title;
+                    pe.url = meta.url;
+                }
+                source.episodes.add(pe);
+            }
+        }
+        TvDownloadEpisodesDialog dlg = new TvDownloadEpisodesDialog(
+                this,
+                mPlayingEpisode.vod,
+                mPlayingEpisode.site,
+                source,
+                mPlayingEpisode.sourceIndex,
+                mPlayingEpisode.episodeIndex,
+                new TvDownloadEpisodesDialog.OnPlayLocalEpisodeListener() {
+                    @Override
+                    public void onPlayEpisodeIndex(int episodeIndex) {
+                        for (int i = 0; i < mRawPlaylist.size(); i++) {
+                            PlaylistItemMeta m = mRawPlaylist.get(i);
+                            if (m instanceof TvVodEpisode && ((TvVodEpisode) m).episodeIndex == episodeIndex) {
+                                playItemAtRawIndex(i);
+                                return;
+                            }
+                        }
+                        if (episodeIndex >= 0 && episodeIndex < mRawPlaylist.size()) {
+                            playItemAtRawIndex(episodeIndex);
+                        }
+                    }
+                }
+        );
+        dlg.show();
     }
 
     private void updateTopBarTitle(PlaylistItemMeta item) {
@@ -1898,6 +2110,9 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         if (item.isLive) {
             mLiveBadge.setText("● 直播");
             mLiveBadge.setTextColor(TvUiKit.COLOR_LIVE_CYAN);
+        } else if (mPlayingFromLocalCache) {
+            mLiveBadge.setText("本地离线");
+            mLiveBadge.setTextColor(TvUiKit.COLOR_SUCCESS);
         } else {
             mLiveBadge.setText("点播");
             mLiveBadge.setTextColor(TvUiKit.COLOR_ACCENT_BRIGHT);
@@ -1986,15 +2201,29 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         mPlayer.setOnPreparedListener(new IMediaPlayer.OnPreparedListener() {
             @Override
             public void onPrepared(IMediaPlayer mp) {
+                if (mp != mPlayer) return;
                 mIsPrepared = true;
                 mBufferingSpinner.setVisibility(View.GONE);
                 applyAllLivePlayerSettings();
                 mp.start();
                 updatePlayPauseButtonState();
 
+                long dur = mp.getDuration();
+                long savedPos = mHistoryPrefs.getLong(
+                        mPlayingEpisode != null ? mPlayingEpisode.rawUrl : urlStr,
+                        mHistoryPrefs.getLong(urlStr, 0L));
+                if (mPlayingEpisode != null) {
+                    WatchHistoryEntry previous = MobileUserStore.getInstance(AuraTvPlayerActivity.this)
+                            .findWatchHistory(mPlayingEpisode.key());
+                    if (previous != null && (mPlayingEpisode.rawUrl.equals(previous.episodeUrl)
+                            || (TextUtils.equals(mPlayingEpisode.group, previous.sourceName)
+                            && mPlayingEpisode.episodeIndex == previous.episodeIndex))) {
+                        savedPos = Math.max(savedPos, previous.positionMs);
+                    }
+                    mPlayingEpisode.save(AuraTvPlayerActivity.this, mPlayFromHistory ? savedPos : 0L, dur);
+                }
+
                 if (!isLive && mPlayFromHistory) {
-                    long savedPos = mHistoryPrefs.getLong(urlStr, 0L);
-                    long dur = mp.getDuration();
                     if (savedPos > 5000 && dur > 0 && savedPos < dur - 8000) {
                         mp.seekTo(savedPos);
                         showCenterBadge("已从上次位置续播 " + formatTime(savedPos));
@@ -2502,6 +2731,13 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
             int progress = (int) (pos * 1000L / dur);
             mSeekBar.setProgress(Math.max(0, Math.min(1000, progress)));
             mSeekBar.setEnabled(true);
+            if (mIsPrepared && mPlayingEpisode != null && mPlayer.isPlaying() && pos > 3000) {
+                long nowMs = android.os.SystemClock.elapsedRealtime();
+                if (nowMs - mLastPeriodicHistorySaveMs >= 10000L) {
+                    mLastPeriodicHistorySaveMs = nowMs;
+                    mPlayingEpisode.save(this, pos, dur);
+                }
+            }
         } else {
             mTotalTimeLabel.setText("直播");
             mSeekBar.setProgress(1000);
@@ -2631,8 +2867,12 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         try {
             long pos = mPlayer.getCurrentPosition();
             long dur = mPlayer.getDuration();
+            if (mIsPrepared && mPlayingEpisode != null && pos > 0) {
+                mPlayingEpisode.save(this, pos, dur);
+            }
             if (dur > 0 && pos > 3000) {
-                mHistoryPrefs.edit().putLong(mPlayingUrl, pos).apply();
+                mHistoryPrefs.edit().putLong(
+                        mPlayingEpisode != null ? mPlayingEpisode.rawUrl : mPlayingUrl, pos).apply();
             }
         } catch (Exception ignored) {
         }
@@ -2667,12 +2907,17 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
     @Override
     protected void onResume() {
         super.onResume();
+        MobileUserStore.getInstance(this).addListener(mUserStoreListener);
+        MobileDownloadManager.getInstance(this).addListener(mDownloadListener);
+        updateVodActionButtons();
         mHandler.post(mProgressPoller);
     }
 
     @Override
     protected void onPause() {
         super.onPause();
+        MobileUserStore.getInstance(this).removeListener(mUserStoreListener);
+        MobileDownloadManager.getInstance(this).removeListener(mDownloadListener);
         saveCurrentPlaybackHistory();
     }
 
@@ -2777,9 +3022,16 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
                 holder.groupBadge.setVisibility(View.GONE);
             }
 
-            String label = (isPlaying ? "▶ " : ((rawIdx + 1) + ". ")) + (!TextUtils.isEmpty(item.title) ? item.title : item.url);
+            boolean isOffline = (item instanceof TvVodEpisode)
+                    && !TextUtils.isEmpty(((TvVodEpisode) item).localPath(AuraTvPlayerActivity.this));
+            String displayName = !TextUtils.isEmpty(item.title) ? item.title : item.url;
+            String label = (isPlaying ? "▶ " : ((rawIdx + 1) + ". "))
+                    + (isOffline ? "↓ " : "")
+                    + displayName;
             holder.titleTv.setText(label);
-            holder.titleTv.setTextColor(isPlaying ? TvUiKit.COLOR_ACCENT_BRIGHT : TvUiKit.COLOR_TEXT_PRIMARY);
+            holder.titleTv.setTextColor(isPlaying
+                    ? TvUiKit.COLOR_ACCENT_BRIGHT
+                    : (isOffline ? TvUiKit.COLOR_SUCCESS : TvUiKit.COLOR_TEXT_PRIMARY));
             holder.titleTv.setTypeface(isPlaying ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
 
             TvUiKit.bindTvFocusStyle(

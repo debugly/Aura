@@ -21,6 +21,7 @@ import androidx.core.content.ContextCompat;
 
 import com.debugly.aura.R;
 import com.debugly.aura.mobile.MobileDownloadManager.DownloadTask;
+import com.debugly.aura.tv.ui.TvLibraryActivity;
 
 import java.io.File;
 
@@ -241,9 +242,15 @@ public final class MobileDownloadNotifier {
     }
 
     private static PendingIntent buildOpenDownloadsIntent(Context context, int requestCode) {
-        Intent intent = new Intent(context, MobileSourceHubActivity.class);
-        intent.putExtra(EXTRA_OPEN_TAB, MobileSourceHubActivity.TAB_PROFILE);
-        intent.putExtra(EXTRA_PROFILE_SECTION, MobileProfilePanel.SECTION_DOWNLOADS);
+        Intent intent;
+        if (MobileUiKit.isTvDevice(context)) {
+            intent = new Intent(context, TvLibraryActivity.class);
+            intent.putExtra(TvLibraryActivity.EXTRA_OPEN_SECTION, TvLibraryActivity.SECTION_DOWNLOADS);
+        } else {
+            intent = new Intent(context, MobileSourceHubActivity.class);
+            intent.putExtra(EXTRA_OPEN_TAB, MobileSourceHubActivity.TAB_PROFILE);
+            intent.putExtra(EXTRA_PROFILE_SECTION, MobileProfilePanel.SECTION_DOWNLOADS);
+        }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                 | Intent.FLAG_ACTIVITY_CLEAR_TOP
                 | Intent.FLAG_ACTIVITY_SINGLE_TOP);
