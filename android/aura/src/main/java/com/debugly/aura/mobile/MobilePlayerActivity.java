@@ -62,6 +62,8 @@ import com.debugly.fsplayer.player.misc.ITrackInfo;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Dedicated mobile VOD Player Activity.
@@ -169,6 +171,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
     private final List<PlaylistItemMeta> mPlaylist = new ArrayList<>();
     private int mCurrentIndex = 0;
     private int mPlayRequestSeq = 0;
+    private int mPlayerSessionSeq = 0;
     private String mCurrentUrl = "";
 
     // Settings State
@@ -179,6 +182,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
     private boolean mFlipV = false;
     private boolean mUseMediaCodec = true;
     private String mRendererBackend = "opengl"; // Safe mobile default (avoids Vulkan preTransform rotation bug)
+    private String mSurfaceRendererBackend = null;
     private float mPlaybackSpeed = 1.0f;
     private float mPreLongPressSpeed = 1.0f;
     private boolean mIsLongPressSpeeding = false;
@@ -201,6 +205,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
     private int mGestureStartVolume = 0;
 
     private final Handler mHandler = new Handler(Looper.getMainLooper());
+    private final ExecutorService mReleaseExecutor = Executors.newSingleThreadExecutor();
 
     private final Runnable mHideControlsRunnable = new Runnable() {
         @Override
@@ -315,6 +320,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
     protected void onDestroy() {
         mHandler.removeCallbacksAndMessages(null);
         releasePlayer();
+        mReleaseExecutor.shutdown();
         super.onDestroy();
     }
 
@@ -1385,11 +1391,81 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         });
     }
 
-    private void prepareFSPlayer(String urlStr) {
-        releasePlayer();
-        if (TextUtils.isEmpty(urlStr)) return;
+    private void updateCompanionMetaText() {
+        if (mCompanionMetaTv == null) return;
+        String lineInfo = "点播";
+        if (mCurrentIndex >= 0 && mCurrentIndex < mPlaylist.size()) {
+            PlaylistItemMeta item = mPlaylist.get(mCurrentIndex);
+            if (item != null && !TextUtils.isEmpty(item.group)) {
+                lineInfo = "线路：" + item.group;
+            }
+        }
+        mCompanionMetaTv.setText(lineInfo + " · 渲染：" + rendererDisplayName(mRendererBackend)
+                + " · " + (mUseMediaCodec ? "硬解" : "软解"));
+    }
 
+    private void prepareFSPlayer(final String urlStr) {
+        final int sessionSeq = ++mPlayerSessionSeq;
+        final FSPlayer old = detachPlayerForRelease();
+        if (TextUtils.isEmpty(urlStr)) {
+            if (old != null && !mReleaseExecutor.isShutdown()) {
+                mReleaseExecutor.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        stopAndReleaseQuietly(old);
+                    }
+                });
+            }
+            return;
+        }
+        mBufferingSpinner.setVisibility(View.VISIBLE);
+        if (!mReleaseExecutor.isShutdown()) {
+            mReleaseExecutor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    stopAndReleaseQuietly(old);
+                    mHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (sessionSeq != mPlayerSessionSeq || isFinishing() || isDestroyed()) {
+                                return;
+                            }
+                            if (mSurfaceRendererBackend != null
+                                    && !mSurfaceRendererBackend.equals(mRendererBackend)) {
+                                recreateSurfaceView();
+                            }
+                            startFSPlayerInternal(urlStr);
+                        }
+                    });
+                }
+            });
+        }
+    }
+
+    private void recreateSurfaceView() {
+        if (mVideoContainer == null) return;
+        int insertIdx = 0;
+        ViewGroup.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER);
+        if (mSurfaceView != null) {
+            mSurfaceView.getHolder().removeCallback(this);
+            int idx = mVideoContainer.indexOfChild(mSurfaceView);
+            if (idx >= 0) insertIdx = idx;
+            if (mSurfaceView.getLayoutParams() != null) {
+                lp = mSurfaceView.getLayoutParams();
+            }
+            mVideoContainer.removeView(mSurfaceView);
+        }
+        mSurfaceHolder = null;
+        mSurfaceRendererBackend = null;
+        mSurfaceView = new SurfaceView(this);
+        mSurfaceView.getHolder().addCallback(this);
+        mVideoContainer.addView(mSurfaceView, insertIdx, lp);
+    }
+
+    private void startFSPlayerInternal(String urlStr) {
         mPlayer = new FSPlayer();
+        mSurfaceRendererBackend = mRendererBackend;
         mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "video-renderer", mRendererBackend);
         mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "infbuf", 0);
         mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "packet-buffering", 1);
@@ -1425,6 +1501,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         mPlayer.setOnPreparedListener(new IMediaPlayer.OnPreparedListener() {
             @Override
             public void onPrepared(IMediaPlayer mp) {
+                if (mp != mPlayer) return;
                 mIsPrepared = true;
                 mBufferingSpinner.setVisibility(View.GONE);
                 mPlayer.setScalingMode(mScalingMode);
@@ -1448,6 +1525,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         mPlayer.setOnInfoListener(new IMediaPlayer.OnInfoListener() {
             @Override
             public boolean onInfo(IMediaPlayer mp, int what, int extra) {
+                if (mp != mPlayer) return false;
                 if (what == IMediaPlayer.MEDIA_INFO_BUFFERING_START) {
                     mBufferingSpinner.setVisibility(View.VISIBLE);
                 } else if (what == IMediaPlayer.MEDIA_INFO_BUFFERING_END
@@ -1461,6 +1539,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         mPlayer.setOnCompletionListener(new IMediaPlayer.OnCompletionListener() {
             @Override
             public void onCompletion(IMediaPlayer mp) {
+                if (mp != mPlayer) return;
                 if (mLoopPlay) return;
                 if (mCurrentIndex + 1 < mPlaylist.size()) {
                     playItemAt(mCurrentIndex + 1);
@@ -1477,6 +1556,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         mPlayer.setOnErrorListener(new IMediaPlayer.OnErrorListener() {
             @Override
             public boolean onError(IMediaPlayer mp, int what, int extra) {
+                if (mp != mPlayer) return true;
                 mBufferingSpinner.setVisibility(View.GONE);
                 mIsPlayingState = false;
                 mAutoPausedOnStop = false;
@@ -1492,11 +1572,13 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
             mPlayer.prepareAsync();
         } catch (Exception e) {
             mBufferingSpinner.setVisibility(View.GONE);
-            Toast.makeText(this, "无法打开视频：" + e.getMessage(), Toast.LENGTH_SHORT).show();
+            releasePlayer();
+            String msg = !TextUtils.isEmpty(e.getMessage()) ? e.getMessage() : e.getClass().getSimpleName();
+            Toast.makeText(this, "无法打开视频：" + msg, Toast.LENGTH_SHORT).show();
         }
     }
 
-    private void releasePlayer() {
+    private FSPlayer detachPlayerForRelease() {
         final FSPlayer old = mPlayer;
         mPlayer = null;
         mIsPrepared = false;
@@ -1508,22 +1590,37 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                 old.setOnInfoListener(null);
                 old.setOnCompletionListener(null);
                 old.setOnErrorListener(null);
+                old.setShouldShowHudView(false);
+                old.attachHudView(null);
                 old.setDisplay(null);
             } catch (Exception ignored) {
             }
-            new Thread(new Runnable() {
+        }
+        return old;
+    }
+
+    private void releasePlayer() {
+        mPlayerSessionSeq++;
+        final FSPlayer old = detachPlayerForRelease();
+        if (old != null && !mReleaseExecutor.isShutdown()) {
+            mReleaseExecutor.execute(new Runnable() {
                 @Override
                 public void run() {
-                    try {
-                        old.stop();
-                    } catch (Exception ignored) {
-                    }
-                    try {
-                        old.release();
-                    } catch (Exception ignored) {
-                    }
+                    stopAndReleaseQuietly(old);
                 }
-            }, "aura-vod-release").start();
+            });
+        }
+    }
+
+    private static void stopAndReleaseQuietly(FSPlayer player) {
+        if (player == null) return;
+        try {
+            player.stop();
+        } catch (Exception ignored) {
+        }
+        try {
+            player.release();
+        } catch (Exception ignored) {
         }
     }
 
@@ -1822,8 +1919,13 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                     public void onSelected(int idx) {
                         mUseMediaCodec = (idx == 0);
                         mPrefs.edit().putBoolean("enable_hw_decode", mUseMediaCodec).apply();
+                        updateCompanionMetaText();
                         if (dlgRef[0] != null) dlgRef[0].dismiss();
-                        prepareFSPlayer(mCurrentUrl);
+                        if (!TextUtils.isEmpty(mCurrentUrl)) {
+                            prepareFSPlayer(mCurrentUrl);
+                        } else {
+                            playItemAt(mCurrentIndex);
+                        }
                     }
                 });
 
@@ -1838,8 +1940,13 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                     public void onSelected(int idx) {
                         mRendererBackend = renderers[idx];
                         mPrefs.edit().putString("mobile_video_renderer", mRendererBackend).apply();
+                        updateCompanionMetaText();
                         if (dlgRef[0] != null) dlgRef[0].dismiss();
-                        prepareFSPlayer(mCurrentUrl);
+                        if (!TextUtils.isEmpty(mCurrentUrl)) {
+                            prepareFSPlayer(mCurrentUrl);
+                        } else {
+                            playItemAt(mCurrentIndex);
+                        }
                     }
                 });
 
@@ -1970,6 +2077,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
 
     @Override
     public void surfaceCreated(@NonNull SurfaceHolder holder) {
+        if (mSurfaceView == null || holder != mSurfaceView.getHolder()) return;
         mSurfaceHolder = holder;
         if (mPlayer != null) {
             mPlayer.setDisplay(holder);
@@ -1978,11 +2086,13 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
 
     @Override
     public void surfaceChanged(@NonNull SurfaceHolder holder, int format, int width, int height) {
+        if (mSurfaceView == null || holder != mSurfaceView.getHolder()) return;
         mSurfaceHolder = holder;
     }
 
     @Override
     public void surfaceDestroyed(@NonNull SurfaceHolder holder) {
+        if (mSurfaceView == null || holder != mSurfaceView.getHolder()) return;
         mSurfaceHolder = null;
         if (mPlayer != null) {
             mPlayer.setDisplay(null);

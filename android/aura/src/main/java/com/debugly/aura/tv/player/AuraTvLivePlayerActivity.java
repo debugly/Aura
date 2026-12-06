@@ -149,6 +149,7 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
     private boolean mDeinterlace = false;
     private boolean mUseMediaCodec = true;
     private String mRendererBackend = "auto";
+    private String mSurfaceRendererBackend = null;
     private boolean mAllowHdrDirect = true;
     private float mBrightness = 1.0f;
     private float mContrast = 1.0f;
@@ -886,10 +887,42 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         mHandler.postDelayed(mHideInfoBannerRunnable, INFO_BANNER_AUTO_HIDE_MS);
     }
 
+    private void recreateSurfaceView() {
+        if (mVideoViewport == null) return;
+        int insertIdx = 0;
+        ViewGroup.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER
+        );
+        if (mSurfaceView != null) {
+            mSurfaceView.getHolder().removeCallback(this);
+            int idx = mVideoViewport.indexOfChild(mSurfaceView);
+            if (idx >= 0) insertIdx = idx;
+            if (mSurfaceView.getLayoutParams() != null) {
+                lp = mSurfaceView.getLayoutParams();
+            }
+            mVideoViewport.removeView(mSurfaceView);
+        }
+        mSurfaceHolder = null;
+        mSurfaceRendererBackend = null;
+        mSurfaceView = new SurfaceView(this);
+        mSurfaceView.getHolder().addCallback(this);
+        mVideoViewport.addView(mSurfaceView, insertIdx, lp);
+    }
+
     private void prepareLiveFSPlayer(final String urlStr) {
         releasePlayer();
+        if (TextUtils.isEmpty(urlStr)) {
+            mBufferingSpinner.setVisibility(View.GONE);
+            return;
+        }
+        if (mSurfaceRendererBackend != null && !mSurfaceRendererBackend.equals(mRendererBackend)) {
+            recreateSurfaceView();
+        }
 
         mPlayer = new FSPlayer();
+        mSurfaceRendererBackend = mRendererBackend;
         FSPlayer.native_setLogLevel(mLogLevel);
         mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "video-renderer", mRendererBackend);
 
@@ -974,7 +1007,9 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
             mPlayer.prepareAsync();
         } catch (Exception e) {
             mBufferingSpinner.setVisibility(View.GONE);
-            showCenterToast("无法打开频道流：" + e.getMessage());
+            releasePlayer();
+            String msg = !TextUtils.isEmpty(e.getMessage()) ? e.getMessage() : e.getClass().getSimpleName();
+            showCenterToast("无法打开频道流：" + msg);
         }
     }
 
@@ -2040,6 +2075,12 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         mIsPrepared = false;
         if (mPlayer != null) {
             try {
+                mPlayer.setShouldShowHudView(false);
+                mPlayer.attachHudView(null);
+                mPlayer.setDisplay(null);
+            } catch (Exception ignored) {
+            }
+            try {
                 if (mIsRecording) {
                     if (mRecordMethod == 0) mPlayer.stopFastRecord();
                     else mPlayer.stopExactRecord();
@@ -2082,6 +2123,7 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
 
     @Override
     public void surfaceCreated(@NonNull SurfaceHolder holder) {
+        if (mSurfaceView == null || holder != mSurfaceView.getHolder()) return;
         mSurfaceHolder = holder;
         if (mPlayer != null) {
             mPlayer.setDisplay(holder);
@@ -2090,12 +2132,14 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
 
     @Override
     public void surfaceChanged(@NonNull SurfaceHolder holder, int format, int width, int height) {
+        if (mSurfaceView == null || holder != mSurfaceView.getHolder()) return;
         mSurfaceHolder = holder;
         applyVideoViewportLayout();
     }
 
     @Override
     public void surfaceDestroyed(@NonNull SurfaceHolder holder) {
+        if (mSurfaceView == null || holder != mSurfaceView.getHolder()) return;
         mSurfaceHolder = null;
         if (mPlayer != null) {
             mPlayer.setDisplay(null);
