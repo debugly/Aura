@@ -10,6 +10,7 @@
 #import "MRTVBoxModels.h"
 #import "MRTVBoxSourceManager.h"
 #import "MRLibrary.h"
+#import "MRLibraryButton.h"
 #import "MREpisodeDownload.h"
 #import "MRSourceHubPosterItem.h"
 #import "MRSourceHubDetailViewController.h"
@@ -254,7 +255,10 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
     topBorder.layer.backgroundColor = [NSColor colorWithWhite:1.0 alpha:0.09].CGColor;
     [topBar addSubview:topBorder];
 
-    NSButton *brandLabel = [NSButton buttonWithTitle:@"个人资料库" target:self action:@selector(showLibrary:)];
+    MRLibraryButton *brandLabel = [MRLibraryButton buttonWithTitle:@"资料库" symbol:@"rectangle.stack" target:self action:@selector(showLibrary:)];
+    brandLabel.toolTip = @"收藏、播放历史与离线下载";
+    [brandLabel.widthAnchor constraintEqualToConstant:78].active = YES;
+    [brandLabel.heightAnchor constraintEqualToConstant:28].active = YES;
     brandLabel.translatesAutoresizingMaskIntoConstraints = NO;
     [brandLabel setContentCompressionResistancePriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
     [topBar addSubview:brandLabel];

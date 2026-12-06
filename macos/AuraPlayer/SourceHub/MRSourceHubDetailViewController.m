@@ -9,6 +9,7 @@
 #import "MRSourceHubDetailViewController.h"
 #import "MRTVBoxSourceManager.h"
 #import "MRLibrary.h"
+#import "MRLibraryButton.h"
 #import "MREpisodeDownload.h"
 
 @interface MRDetailFlippedView : NSView
@@ -184,15 +185,18 @@
 
     NSDictionary *record = [MRLibrary recordForVod:self.vodItem site:self.site];
     BOOL saved = [MRLibrary contains:record[@"id"] section:MRFavorites];
-    NSButton *favorite = [NSButton buttonWithTitle:saved ? @"已收藏" : @"收藏" target:self action:@selector(toggleFavorite:)];
-    favorite.translatesAutoresizingMaskIntoConstraints = NO;
+    MRLibraryButton *favorite = [MRLibraryButton buttonWithTitle:saved ? @"已收藏" : @"收藏" symbol:saved ? @"bookmark.fill" : @"bookmark" target:self action:@selector(toggleFavorite:)];
+    favorite.emphasized = saved;
+    [favorite.widthAnchor constraintEqualToConstant:88].active = YES;
     [self.view addSubview:favorite];
+    [favorite.heightAnchor constraintEqualToAnchor:self.playFirstBtn.heightAnchor].active = YES;
     [favorite.leadingAnchor constraintEqualToAnchor:self.playFirstBtn.trailingAnchor constant:12].active = YES;
     [favorite.centerYAnchor constraintEqualToAnchor:self.playFirstBtn.centerYAnchor].active = YES;
 
-    NSButton *download = [NSButton buttonWithTitle:@"下载剧集 ▾" target:self action:@selector(chooseDownload:)];
-    download.translatesAutoresizingMaskIntoConstraints = NO;
+    MRLibraryButton *download = [MRLibraryButton buttonWithTitle:@"下载剧集" symbol:@"arrow.down.to.line" target:self action:@selector(chooseDownload:)];
+    [download.widthAnchor constraintEqualToConstant:100].active = YES;
     [self.view addSubview:download];
+    [download.heightAnchor constraintEqualToAnchor:self.playFirstBtn.heightAnchor].active = YES;
     [download.leadingAnchor constraintEqualToAnchor:favorite.trailingAnchor constant:8].active = YES;
     [download.centerYAnchor constraintEqualToAnchor:favorite.centerYAnchor].active = YES;
 
@@ -317,7 +321,7 @@
     [MREpisodeDownload start:sender.representedObject];
 }
 
-- (void)toggleFavorite:(NSButton *)sender
+- (void)toggleFavorite:(MRLibraryButton *)sender
 {
     NSDictionary *record = [MRLibrary recordForVod:self.vodItem site:self.site];
     if ([MRLibrary contains:record[@"id"] section:MRFavorites]) {
@@ -327,6 +331,8 @@
         [MRLibrary save:record section:MRFavorites];
         sender.title = @"已收藏";
     }
+    sender.emphasized = [MRLibrary contains:record[@"id"] section:MRFavorites];
+    sender.image = [NSImage imageWithSystemSymbolName:sender.emphasized ? @"bookmark.fill" : @"bookmark" accessibilityDescription:nil];
 }
 
 - (void)loadFullDetail

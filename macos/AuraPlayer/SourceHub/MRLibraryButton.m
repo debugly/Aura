@@ -1,0 +1,52 @@
+#import "MRLibraryButton.h"
+
+@interface MRLibraryButton ()
+@property (nonatomic, strong) NSTrackingArea *hoverArea;
+@property (nonatomic) BOOL hovered;
+@end
+
+@implementation MRLibraryButton
++ (instancetype)buttonWithTitle:(NSString *)title symbol:(NSString *)symbol target:(id)target action:(SEL)action
+{
+    MRLibraryButton *button = [self buttonWithTitle:title target:target action:action];
+    button.translatesAutoresizingMaskIntoConstraints = NO;
+    button.bordered = NO;
+    button.wantsLayer = YES;
+    button.layer.cornerRadius = 7;
+    button.font = [NSFont systemFontOfSize:12 weight:NSFontWeightSemibold];
+    button.image = [[NSImage imageWithSystemSymbolName:symbol accessibilityDescription:nil]
+                    imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:12 weight:NSFontWeightMedium]];
+    button.alignment = NSTextAlignmentCenter;
+    button.imagePosition = title.length ? NSImageLeading : NSImageOnly;
+    button.imageHugsTitle = YES;
+    [button refreshColors];
+    return button;
+}
+- (void)setEmphasized:(BOOL)emphasized
+{
+    _emphasized = emphasized;
+    [self refreshColors];
+}
+- (void)setEnabled:(BOOL)enabled
+{
+    [super setEnabled:enabled];
+    self.alphaValue = enabled ? 1 : 0.42;
+}
+- (void)refreshColors
+{
+    NSColor *ink = self.emphasized ? [NSColor colorWithRed:0.56 green:0.80 blue:1 alpha:1] : [NSColor colorWithWhite:0.9 alpha:1];
+    self.contentTintColor = ink;
+    self.layer.backgroundColor = [ink colorWithAlphaComponent:(self.hovered ? 0.20 : (self.emphasized ? 0.13 : 0.07))].CGColor;
+    self.layer.borderWidth = 0.75;
+    self.layer.borderColor = [ink colorWithAlphaComponent:(self.emphasized ? 0.4 : 0.15)].CGColor;
+}
+- (void)updateTrackingAreas
+{
+    [super updateTrackingAreas];
+    if (self.hoverArea) [self removeTrackingArea:self.hoverArea];
+    self.hoverArea = [[NSTrackingArea alloc] initWithRect:NSZeroRect options:NSTrackingActiveInKeyWindow | NSTrackingMouseEnteredAndExited | NSTrackingInVisibleRect owner:self userInfo:nil];
+    [self addTrackingArea:self.hoverArea];
+}
+- (void)mouseEntered:(NSEvent *)event { self.hovered = YES; [self refreshColors]; }
+- (void)mouseExited:(NSEvent *)event { self.hovered = NO; [self refreshColors]; }
+@end
