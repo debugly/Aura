@@ -167,7 +167,11 @@ public final class TvLibraryActivity extends Activity {
     }
 
     private void setActiveSection(int section) {
-        mActiveSection = clampSection(section);
+        int next = clampSection(section);
+        if (next == mActiveSection) {
+            return;
+        }
+        mActiveSection = next;
         updateMetricCardStyles();
         refreshSectionView();
     }
@@ -185,19 +189,9 @@ public final class TvLibraryActivity extends Activity {
         topBar.setPadding(TvUiKit.dp(this, 24), TvUiKit.dp(this, 12),
                 TvUiKit.dp(this, 24), TvUiKit.dp(this, 12));
 
-        TextView backBtn = TvUiKit.makeActionButton(this, "← 返回", false);
-        backBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                finish();
-            }
-        });
-        topBar.addView(backBtn);
-
         View brandDot = new View(this);
         brandDot.setBackground(TvUiKit.roundedRect(TvUiKit.COLOR_ACCENT, TvUiKit.dp(this, 5), 0, 0));
         LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(TvUiKit.dp(this, 10), TvUiKit.dp(this, 22));
-        dotLp.leftMargin = TvUiKit.dp(this, 16);
         topBar.addView(brandDot, dotLp);
 
         TextView titleTv = new TextView(this);
@@ -463,12 +457,32 @@ public final class TvLibraryActivity extends Activity {
         };
 
         for (int i = 0; i < 3; i++) {
+            final int section = i;
             boolean sel = (i == mActiveSection);
             final LinearLayout card = mMetricCards[i];
             int normalBg = sel ? activeBgs[i] : TvUiKit.COLOR_BG_CARD;
             int focusedBg = sel ? activeFocusBgs[i] : TvUiKit.COLOR_BG_CARD_ELEVATED;
             int normalStroke = sel ? activeStrokes[i] : TvUiKit.COLOR_BORDER_SUBTLE;
-            applyStatefulTvFocusStyle(card, normalBg, focusedBg, normalStroke, Color.WHITE, 12f, 1.03f);
+            applyStatefulTvFocusStyle(card, normalBg, focusedBg, normalStroke, Color.WHITE, 12f, 1.03f,
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            if (mActiveSection != section) {
+                                if (mRecyclerView != null && mRecyclerView.isComputingLayout()) {
+                                    mRecyclerView.post(new Runnable() {
+                                        @Override
+                                        public void run() {
+                                            if (mMetricCards[section] != null && mMetricCards[section].hasFocus()) {
+                                                setActiveSection(section);
+                                            }
+                                        }
+                                    });
+                                } else {
+                                    setActiveSection(section);
+                                }
+                            }
+                        }
+                    });
 
             mMetricLabels[i].setTextColor(sel ? activeColors[i] : TvUiKit.COLOR_TEXT_SECONDARY);
             mMetricLabels[i].setTypeface(sel ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
@@ -701,6 +715,20 @@ public final class TvLibraryActivity extends Activity {
             final float radiusDp,
             final float focusScale
     ) {
+        applyStatefulTvFocusStyle(view, normalBg, focusedBg, normalStroke, focusedStroke,
+                radiusDp, focusScale, null);
+    }
+
+    private void applyStatefulTvFocusStyle(
+            final View view,
+            final int normalBg,
+            final int focusedBg,
+            final int normalStroke,
+            final int focusedStroke,
+            final float radiusDp,
+            final float focusScale,
+            final Runnable onFocusGained
+    ) {
         final float radiusPx = TvUiKit.dp(this, radiusDp);
         final int strokeNormalPx = TvUiKit.dp(this, 1f);
         final int strokeFocusPx = TvUiKit.dp(this, 2f);
@@ -726,6 +754,9 @@ public final class TvLibraryActivity extends Activity {
                 v.animate().scaleX(targetScale).scaleY(targetScale).setDuration(120).start();
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                     v.setTranslationZ(hasFocus ? TvUiKit.dp(TvLibraryActivity.this, 5) : 0f);
+                }
+                if (hasFocus && onFocusGained != null) {
+                    onFocusGained.run();
                 }
             }
         });
