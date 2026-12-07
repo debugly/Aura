@@ -119,6 +119,7 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
     private ChannelAdapter mChannelAdapter;
     private TextView mSelectorGroupTitleLabel;
     private TextView mSelectorCountLabel;
+    private boolean mSuppressGroupFocusSwitch = false;
 
     // Right Live Settings Drawer (Menu / Help / Long-Press OK / Double Tap / Long-Press Screen)
     private LinearLayout mSettingsDrawerOverlay;
@@ -513,6 +514,8 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         ));
         mChannelSelectorOverlay.setVisibility(View.GONE);
         mChannelSelectorOverlay.setClickable(true);
+        mChannelSelectorOverlay.setFocusable(false);
+        mChannelSelectorOverlay.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         mChannelSelectorOverlay.setClipChildren(false);
 
         // Left Column: Channel Categories / Groups (168dp)
@@ -535,6 +538,7 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         mGroupListView = new RecyclerView(this);
         mGroupListView.setClipChildren(false);
         mGroupListView.setClipToPadding(false);
+        mGroupListView.setItemAnimator(null);
         int groupListPad = TvUiKit.dp(this, 6);
         mGroupListView.setPadding(groupListPad, groupListPad, groupListPad, groupListPad);
         mGroupListView.setLayoutManager(new LinearLayoutManager(this));
@@ -584,6 +588,7 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         mChannelListView = new RecyclerView(this);
         mChannelListView.setClipChildren(false);
         mChannelListView.setClipToPadding(false);
+        mChannelListView.setItemAnimator(null);
         int chListPadH = TvUiKit.dp(this, 8);
         int chListPadV = TvUiKit.dp(this, 6);
         mChannelListView.setPadding(chListPadH, chListPadV, chListPadH, chListPadV);
@@ -610,6 +615,8 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         mSettingsDrawerOverlay.setBackgroundColor(Color.parseColor("#F0111621"));
         mSettingsDrawerOverlay.setVisibility(View.GONE);
         mSettingsDrawerOverlay.setClickable(true);
+        mSettingsDrawerOverlay.setFocusable(false);
+        mSettingsDrawerOverlay.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
 
         // Header
         LinearLayout header = new LinearLayout(this);
@@ -761,14 +768,94 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
 
     private void updateChannelSelectorGroup(int groupIndex) {
         if (groupIndex < 0 || groupIndex >= mGroupNames.size()) return;
+        int prevGroup = mActiveGroupIndex;
         mActiveGroupIndex = groupIndex;
         String grpName = mGroupNames.get(groupIndex);
         List<Integer> indices = mGroupToChannelIndices.get(grpName);
         int count = indices != null ? indices.size() : 0;
         mSelectorGroupTitleLabel.setText(grpName);
         mSelectorCountLabel.setText(count + " 台");
-        mGroupAdapter.notifyDataSetChanged();
+
+        // Update active highlight on group items in-place so the focused ViewHolder is never detached.
+        refreshGroupItemActiveState(prevGroup);
+        refreshGroupItemActiveState(groupIndex);
+
         mChannelAdapter.notifyDataSetChanged();
+        if (mChannelListView != null && !mChannelListView.hasFocus()) {
+            int targetPos = getTargetChannelPositionInActiveGroup();
+            mChannelListView.scrollToPosition(targetPos);
+        }
+    }
+
+    private void refreshGroupItemActiveState(int groupIndex) {
+        if (mGroupListView == null || groupIndex < 0 || groupIndex >= mGroupNames.size()) return;
+        RecyclerView.ViewHolder vh = mGroupListView.findViewHolderForAdapterPosition(groupIndex);
+        if (vh instanceof GroupAdapter.GroupVH) {
+            ((GroupAdapter.GroupVH) vh).setActive(groupIndex == mActiveGroupIndex);
+        } else if (mGroupAdapter != null && !mGroupListView.isComputingLayout()) {
+            mGroupAdapter.notifyItemChanged(groupIndex);
+        }
+    }
+
+    private int getTargetChannelPositionInActiveGroup() {
+        if (mActiveGroupIndex >= 0 && mActiveGroupIndex < mGroupNames.size()) {
+            List<Integer> indices = mGroupToChannelIndices.get(mGroupNames.get(mActiveGroupIndex));
+            if (indices != null) {
+                int posInGroup = indices.indexOf(mCurrentChannelIndex);
+                if (posInGroup >= 0) {
+                    return posInGroup;
+                }
+            }
+        }
+        return 0;
+    }
+
+    private void focusChannelListTarget() {
+        if (mChannelListView == null || mChannelAdapter == null || mChannelAdapter.getItemCount() == 0) {
+            return;
+        }
+        final int targetPos = Math.min(getTargetChannelPositionInActiveGroup(), mChannelAdapter.getItemCount() - 1);
+        RecyclerView.ViewHolder vh = mChannelListView.findViewHolderForAdapterPosition(targetPos);
+        if (vh != null && vh.itemView != null) {
+            vh.itemView.requestFocus();
+        } else {
+            mChannelListView.scrollToPosition(targetPos);
+            mChannelListView.post(new Runnable() {
+                @Override
+                public void run() {
+                    RecyclerView.ViewHolder targetVh = mChannelListView.findViewHolderForAdapterPosition(targetPos);
+                    if (targetVh != null && targetVh.itemView != null) {
+                        targetVh.itemView.requestFocus();
+                    } else if (mChannelListView.getChildCount() > 0) {
+                        mChannelListView.getChildAt(0).requestFocus();
+                    }
+                }
+            });
+        }
+    }
+
+    private void focusActiveGroupItem() {
+        if (mGroupListView == null || mGroupAdapter == null || mGroupAdapter.getItemCount() == 0) {
+            return;
+        }
+        final int targetPos = Math.max(0, Math.min(mActiveGroupIndex, mGroupNames.size() - 1));
+        RecyclerView.ViewHolder gVh = mGroupListView.findViewHolderForAdapterPosition(targetPos);
+        if (gVh != null && gVh.itemView != null) {
+            gVh.itemView.requestFocus();
+        } else {
+            mGroupListView.scrollToPosition(targetPos);
+            mGroupListView.post(new Runnable() {
+                @Override
+                public void run() {
+                    RecyclerView.ViewHolder targetVh = mGroupListView.findViewHolderForAdapterPosition(targetPos);
+                    if (targetVh != null && targetVh.itemView != null) {
+                        targetVh.itemView.requestFocus();
+                    } else if (mGroupListView.getChildCount() > 0) {
+                        mGroupListView.getChildAt(0).requestFocus();
+                    }
+                }
+            });
+        }
     }
 
     // ==================== Channel Playback & Switching ====================
@@ -1047,10 +1134,14 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
 
     private void showChannelSelector() {
         hideSettingsDrawer();
+        // Suppress incidental focus-to-first-child callbacks on the left group list while opening.
+        mSuppressGroupFocusSwitch = true;
+
         // Sync active group to current channel's group if possible
         if (mCurrentChannelIndex >= 0 && mCurrentChannelIndex < mAllChannels.size()) {
-            String curGroup = mAllChannels.get(mCurrentChannelIndex).group;
-            int grpIdx = !TextUtils.isEmpty(curGroup) ? mGroupNames.indexOf(curGroup) : 0;
+            String rawGroup = mAllChannels.get(mCurrentChannelIndex).group;
+            String curGroup = !TextUtils.isEmpty(rawGroup) ? rawGroup.trim() : "默认分组";
+            int grpIdx = mGroupNames.indexOf(curGroup);
             if (grpIdx < 0) grpIdx = 0;
             updateChannelSelectorGroup(grpIdx);
         }
@@ -1058,25 +1149,21 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         mChannelSelectorOverlay.setVisibility(View.VISIBLE);
         scheduleChannelSelectorAutoHide();
 
-        // Scroll to and focus the currently playing channel in the right list
-        final String activeGrpName = mGroupNames.get(mActiveGroupIndex);
-        final List<Integer> indices = mGroupToChannelIndices.get(activeGrpName);
-        if (indices != null) {
-            final int posInGroup = indices.indexOf(mCurrentChannelIndex);
-            final int targetPos = Math.max(0, posInGroup);
-            mChannelListView.scrollToPosition(targetPos);
-            mChannelListView.post(new Runnable() {
-                @Override
-                public void run() {
-                    RecyclerView.ViewHolder vh = mChannelListView.findViewHolderForAdapterPosition(targetPos);
-                    if (vh != null && vh.itemView != null) {
-                        vh.itemView.requestFocus();
-                    } else {
-                        mChannelListView.requestFocus();
-                    }
-                }
-            });
+        // Ensure the active group is scrolled into view on the left column
+        if (mGroupListView != null && mActiveGroupIndex >= 0 && mActiveGroupIndex < mGroupNames.size()) {
+            mGroupListView.scrollToPosition(mActiveGroupIndex);
         }
+
+        // Scroll to and focus the currently playing channel in the right list
+        final int targetPos = getTargetChannelPositionInActiveGroup();
+        mChannelListView.scrollToPosition(targetPos);
+        mChannelListView.post(new Runnable() {
+            @Override
+            public void run() {
+                focusChannelListTarget();
+                mSuppressGroupFocusSwitch = false;
+            }
+        });
     }
 
     private void hideChannelSelector() {
@@ -2149,6 +2236,15 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
 
     private class GroupAdapter extends RecyclerView.Adapter<GroupAdapter.GroupVH> {
 
+        GroupAdapter() {
+            setHasStableIds(true);
+        }
+
+        @Override
+        public long getItemId(int position) {
+            return position;
+        }
+
         @NonNull
         @Override
         public GroupVH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
@@ -2158,6 +2254,8 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
             tv.setSingleLine(true);
             tv.setEllipsize(TextUtils.TruncateAt.END);
             tv.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            tv.setFocusable(true);
+            tv.setClickable(true);
             int padH = TvUiKit.dp(ctx, 12);
             int padV = TvUiKit.dp(ctx, 10);
             tv.setPadding(padH, padV, padH, padV);
@@ -2165,66 +2263,74 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.bottomMargin = TvUiKit.dp(ctx, 5);
             tv.setLayoutParams(lp);
-            return new GroupVH(tv);
-        }
+            final GroupVH holder = new GroupVH(tv);
 
-        @Override
-        public void onBindViewHolder(@NonNull final GroupVH holder, int position) {
-            final int grpIdx = position;
-            String grpName = mGroupNames.get(position);
-            boolean isActiveGroup = (position == mActiveGroupIndex);
-
-            holder.titleTv.setText(grpName);
-            holder.titleTv.setTextColor(isActiveGroup ? Color.WHITE : TvUiKit.COLOR_TEXT_SECONDARY);
-            holder.titleTv.setTypeface(isActiveGroup ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-
-            TvUiKit.bindTvFocusStyle(
-                    holder.titleTv,
-                    isActiveGroup ? Color.parseColor("#1D334D") : Color.parseColor("#141923"),
-                    TvUiKit.COLOR_ACCENT,
-                    isActiveGroup ? TvUiKit.COLOR_LIVE_CYAN : Color.parseColor("#242C3D"),
-                    Color.WHITE,
-                    8f,
-                    1.02f
-            );
-
-            // Moving focus across groups immediately previews that group's channels on the right!
-            final View.OnFocusChangeListener baseFocusListener = holder.titleTv.getOnFocusChangeListener();
-            holder.titleTv.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            // Single persistent focus listener: never replaced during active-state updates
+            tv.setOnFocusChangeListener(new View.OnFocusChangeListener() {
                 @Override
                 public void onFocusChange(View v, boolean hasFocus) {
-                    if (baseFocusListener != null) {
-                        baseFocusListener.onFocusChange(v, hasFocus);
-                    }
-                    if (hasFocus && mActiveGroupIndex != grpIdx) {
-                        updateChannelSelectorGroup(grpIdx);
+                    holder.applyStyle(hasFocus);
+                    if (hasFocus && !mSuppressGroupFocusSwitch) {
+                        final int pos = holder.getAdapterPosition();
+                        if (pos != RecyclerView.NO_POSITION && mActiveGroupIndex != pos) {
+                            if (mGroupListView != null && mGroupListView.isComputingLayout()) {
+                                mGroupListView.post(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        if (holder.titleTv.hasFocus()) {
+                                            updateChannelSelectorGroup(pos);
+                                        }
+                                    }
+                                });
+                            } else {
+                                updateChannelSelectorGroup(pos);
+                            }
+                        }
                     }
                 }
             });
 
-            holder.titleTv.setOnClickListener(new View.OnClickListener() {
+            tv.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    updateChannelSelectorGroup(grpIdx);
-                    mChannelListView.requestFocus();
+                    int pos = holder.getAdapterPosition();
+                    if (pos != RecyclerView.NO_POSITION) {
+                        updateChannelSelectorGroup(pos);
+                        focusChannelListTarget();
+                    }
                 }
             });
 
-            holder.titleTv.setOnKeyListener(new View.OnKeyListener() {
+            tv.setOnKeyListener(new View.OnKeyListener() {
                 @Override
                 public boolean onKey(View v, int keyCode, KeyEvent event) {
-                    if (event.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                        RecyclerView.ViewHolder vh = mChannelListView.findViewHolderForAdapterPosition(0);
-                        if (vh != null && vh.itemView != null) {
-                            vh.itemView.requestFocus();
-                        } else {
-                            mChannelListView.requestFocus();
-                        }
+                    if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+                    int pos = holder.getAdapterPosition();
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                        focusChannelListTarget();
+                        return true;
+                    }
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                        return true;
+                    }
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_UP && pos == 0) {
+                        return true;
+                    }
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && pos == getItemCount() - 1) {
                         return true;
                     }
                     return false;
                 }
             });
+
+            return holder;
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull final GroupVH holder, int position) {
+            String grpName = mGroupNames.get(position);
+            holder.titleTv.setText(grpName);
+            holder.setActive(position == mActiveGroupIndex);
         }
 
         @Override
@@ -2234,10 +2340,35 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
 
         class GroupVH extends RecyclerView.ViewHolder {
             final TextView titleTv;
+            boolean isActive;
 
             GroupVH(TextView itemView) {
                 super(itemView);
                 this.titleTv = itemView;
+            }
+
+            void setActive(boolean active) {
+                this.isActive = active;
+                applyStyle(titleTv.hasFocus());
+            }
+
+            void applyStyle(boolean hasFocus) {
+                Context ctx = titleTv.getContext();
+                int normalBg = isActive ? Color.parseColor("#1D334D") : Color.parseColor("#141923");
+                int normalStroke = isActive ? TvUiKit.COLOR_LIVE_CYAN : Color.parseColor("#242C3D");
+                titleTv.setTextColor((isActive || hasFocus) ? Color.WHITE : TvUiKit.COLOR_TEXT_SECONDARY);
+                titleTv.setTypeface((isActive || hasFocus) ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+                titleTv.setBackground(TvUiKit.roundedRect(
+                        hasFocus ? TvUiKit.COLOR_ACCENT : normalBg,
+                        TvUiKit.dp(ctx, 8f),
+                        hasFocus ? Color.WHITE : normalStroke,
+                        TvUiKit.dp(ctx, hasFocus ? 2f : 1f)
+                ));
+                float targetScale = hasFocus ? 1.02f : 1.0f;
+                titleTv.animate().scaleX(targetScale).scaleY(targetScale).setDuration(130).start();
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    titleTv.setTranslationZ(hasFocus ? TvUiKit.dp(ctx, 6) : 0f);
+                }
             }
         }
     }
@@ -2245,6 +2376,19 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
     // ==================== Right Column: Channel RecyclerView Adapter ====================
 
     private class ChannelAdapter extends RecyclerView.Adapter<ChannelAdapter.ChannelVH> {
+
+        ChannelAdapter() {
+            setHasStableIds(true);
+        }
+
+        @Override
+        public long getItemId(int position) {
+            List<Integer> indices = getActiveIndices();
+            if (position >= 0 && position < indices.size()) {
+                return indices.get(position);
+            }
+            return position;
+        }
 
         private List<Integer> getActiveIndices() {
             if (mActiveGroupIndex >= 0 && mActiveGroupIndex < mGroupNames.size()) {
@@ -2296,7 +2440,7 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         }
 
         @Override
-        public void onBindViewHolder(@NonNull ChannelVH holder, int position) {
+        public void onBindViewHolder(@NonNull final ChannelVH holder, int position) {
             List<Integer> indices = getActiveIndices();
             if (position < 0 || position >= indices.size()) return;
             final int globalChannelIdx = indices.get(position);
@@ -2333,13 +2477,19 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
             holder.itemView.setOnKeyListener(new View.OnKeyListener() {
                 @Override
                 public boolean onKey(View v, int keyCode, KeyEvent event) {
-                    if (event.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
-                        RecyclerView.ViewHolder gVh = mGroupListView.findViewHolderForAdapterPosition(mActiveGroupIndex);
-                        if (gVh != null && gVh.itemView != null) {
-                            gVh.itemView.requestFocus();
-                        } else {
-                            mGroupListView.requestFocus();
-                        }
+                    if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+                    int pos = holder.getAdapterPosition();
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                        focusActiveGroupItem();
+                        return true;
+                    }
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                        return true;
+                    }
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_UP && pos == 0) {
+                        return true;
+                    }
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && pos == getItemCount() - 1) {
                         return true;
                     }
                     return false;
