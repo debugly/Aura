@@ -23,7 +23,7 @@ IB_DESIGNABLE
     
     CGFloat _indicatorHeight;
     CGFloat _indicatorWidth;
-    CGFloat _progressHeight;
+    CGFloat _drawProgressHeight;
     void (^draggedIndicatorHandler)(double progress,MRProgressIndicator* indicator,BOOL isEndDrag);
     void (^hoveredBarHandler)(double progress, CGFloat hoverX, MRProgressIndicator* indicator);
     void (^exitHoveredBarHandler)(MRProgressIndicator* indicator);
@@ -202,12 +202,23 @@ IB_DESIGNABLE
 - (void)updateDrawHeight
 {
     CGFloat height = self.bounds.size.height;
-    _progressHeight = height * 0.4;
+    _drawProgressHeight = (_progressHeight > 0) ? MIN(_progressHeight, height) : (height * 0.4);
     _indicatorHeight = height;
     _indicatorWidth = _indicatorHeight / self.knobImg.size.height * self.knobImg.size.width;
     
     [self invalidateIntrinsicContentSize];
     [self setNeedsDisplay:YES];
+}
+
+- (void)setProgressHeight:(CGFloat)progressHeight
+{
+    if (progressHeight < 0) {
+        progressHeight = 0;
+    }
+    if (fabs(progressHeight - _progressHeight) > 1e-4) {
+        _progressHeight = progressHeight;
+        [self updateDrawHeight];
+    }
 }
 
 - (void)setRounded:(BOOL)rounded
@@ -242,9 +253,9 @@ IB_DESIGNABLE
     NSRect slideRect = viewBounds;
     
     {
-        slideRect.size.height = _progressHeight;
+        slideRect.size.height = _drawProgressHeight;
         //向上偏移，这样指示器可以浮在bottomBar上
-        slideRect.origin.y = (viewBounds.size.height - _progressHeight) / 2.0;
+        slideRect.origin.y = (viewBounds.size.height - _drawProgressHeight) / 2.0;
     }
    
     const CGFloat indicatorRadius = _indicatorWidth / 2.0;
@@ -253,15 +264,21 @@ IB_DESIGNABLE
     
     // stop state
     if (0 == _playedValue && 0 == _maxValue) {
-        [_unLoadColor set];
-        NSRectFill(slideRect);
+        if (_rounded) {
+            NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:slideRect xRadius:_drawProgressHeight / 2 yRadius:_drawProgressHeight / 2];
+            [_unLoadColor setFill];
+            [path fill];
+        } else {
+            [_unLoadColor set];
+            NSRectFill(slideRect);
+        }
         return;
     }
     
     // draw unload background color
     {
         if (_rounded) {
-            NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:slideRect xRadius:_progressHeight / 2 yRadius:_progressHeight / 2];
+            NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:slideRect xRadius:_drawProgressHeight / 2 yRadius:_drawProgressHeight / 2];
             [_unLoadColor setFill];
             [path fill];
         } else {
@@ -284,7 +301,7 @@ IB_DESIGNABLE
             width += indicatorRadius;
             rect.size.width = width;
             if (_rounded) {
-                NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:rect xRadius:_progressHeight/2 yRadius:_progressHeight/2];
+                NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:rect xRadius:_drawProgressHeight/2 yRadius:_drawProgressHeight/2];
                 [_preloadColor setFill];
                 [path fill];
             } else {
@@ -317,7 +334,7 @@ IB_DESIGNABLE
                                                              endingColor:_playedEndColor];
         
         if (_rounded) {
-            NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:rect xRadius:_progressHeight/2 yRadius:_progressHeight/2];
+            NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:rect xRadius:_drawProgressHeight/2 yRadius:_drawProgressHeight/2];
             [path closePath];
             if (![path isEmpty]) {
                 [gradient drawInBezierPath:path angle:0];

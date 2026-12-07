@@ -53,9 +53,23 @@
 
 - (void)loadView
 {
-    self.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 740, 520)];
+    NSVisualEffectView *bg = [[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0, 0, 740, 520)];
+    bg.material = NSVisualEffectMaterialHUDWindow;
+    bg.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+    bg.state = NSVisualEffectStateActive;
     if (@available(macOS 10.14, *)) {
-        self.view.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+        bg.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+    }
+    self.view = bg;
+}
+
+- (void)viewWillAppear
+{
+    [super viewWillAppear];
+    NSWindow *window = self.view.window;
+    if (window) {
+        window.opaque = NO;
+        window.backgroundColor = [NSColor clearColor];
     }
 }
 
@@ -102,9 +116,6 @@
 
 - (void)setupUI
 {
-    self.view.wantsLayer = YES;
-    self.view.layer.backgroundColor = [NSColor colorWithRed:0.09 green:0.10 blue:0.12 alpha:1.0].CGColor;
-
     // Top bar with Back / Close button
     NSButton *closeBtn = [NSButton buttonWithTitle:@"返回" target:self action:@selector(onCloseClicked:)];
     closeBtn.focusRingType = NSFocusRingTypeNone;
@@ -367,7 +378,7 @@
         sender.title = @"已收藏";
     }
     sender.emphasized = [MRLibrary contains:record[@"id"] section:MRFavorites];
-    sender.image = [NSImage imageWithSystemSymbolName:sender.emphasized ? @"bookmark.fill" : @"bookmark" accessibilityDescription:nil];
+    [sender setSymbol:sender.emphasized ? @"bookmark.fill" : @"bookmark"];
 }
 
 - (void)loadFullDetail

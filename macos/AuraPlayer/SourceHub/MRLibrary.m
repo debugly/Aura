@@ -172,6 +172,14 @@ NSString *const MRLibraryChanged = @"MRLibraryChanged";
     return self;
 }
 
+- (void)viewDidChangeEffectiveAppearance
+{
+    [super viewDidChangeEffectiveAppearance];
+    if (self.record) {
+        [self applyRecord:self.record];
+    }
+}
+
 - (void)applyRecord:(NSDictionary *)record
 {
     self.record = record;
@@ -187,7 +195,6 @@ NSString *const MRLibraryChanged = @"MRLibraryChanged";
     self.subtitleLabel.stringValue = site.length ? [NSString stringWithFormat:@"%@  ·  %@", site, statusText] : statusText;
 
     NSColor *emerald = [NSColor colorWithRed:0.20 green:0.82 blue:0.45 alpha:1.0];
-    NSColor *skyBlue = [NSColor colorWithRed:0.35 green:0.74 blue:1.00 alpha:1.0];
     NSColor *amber = [NSColor colorWithRed:1.00 green:0.65 blue:0.15 alpha:1.0];
     NSColor *crimson = [NSColor colorWithRed:1.00 green:0.32 blue:0.28 alpha:1.0];
 
@@ -197,6 +204,7 @@ NSString *const MRLibraryChanged = @"MRLibraryChanged";
         self.subtitleLabel.textColor = emerald;
         self.progressTrack.hidden = YES;
         [self.actionButton setSymbol:@"play.fill"];
+        self.actionButton.emphasized = NO;
         self.actionButton.accentColor = emerald;
         self.actionButton.toolTip = @"本地播放";
     } else {
@@ -205,21 +213,32 @@ NSString *const MRLibraryChanged = @"MRLibraryChanged";
         [self updateProgressFraction:clamped];
 
         if (state == MREpisodeDownloadStateQueued || state == MREpisodeDownloadStateDownloading) {
-            self.subtitleLabel.textColor = isRetrying ? amber : skyBlue;
-            self.progressFill.layer.backgroundColor = (isRetrying ? amber : skyBlue).CGColor;
+            NSColor *activeColor = isRetrying ? amber : [NSColor controlAccentColor];
+            self.subtitleLabel.textColor = activeColor;
+            dispatch_block_t applyProgressColor = ^{
+                self.progressFill.layer.backgroundColor = activeColor.CGColor;
+            };
+            if (@available(macOS 11.0, *)) {
+                [self.effectiveAppearance performAsCurrentDrawingAppearance:applyProgressColor];
+            } else {
+                applyProgressColor();
+            }
             [self.actionButton setSymbol:@"pause.fill"];
-            self.actionButton.accentColor = skyBlue;
+            self.actionButton.accentColor = isRetrying ? amber : nil;
+            self.actionButton.emphasized = !isRetrying;
             self.actionButton.toolTip = @"暂停下载";
         } else if (state == MREpisodeDownloadStatePaused) {
             self.subtitleLabel.textColor = amber;
             self.progressFill.layer.backgroundColor = amber.CGColor;
             [self.actionButton setSymbol:@"play.fill"];
+            self.actionButton.emphasized = NO;
             self.actionButton.accentColor = amber;
             self.actionButton.toolTip = @"继续下载";
         } else {
             self.subtitleLabel.textColor = crimson;
             self.progressFill.layer.backgroundColor = crimson.CGColor;
             [self.actionButton setSymbol:@"arrow.clockwise"];
+            self.actionButton.emphasized = NO;
             self.actionButton.accentColor = crimson;
             self.actionButton.toolTip = @"重试下载";
         }
@@ -270,16 +289,32 @@ NSString *const MRLibraryChanged = @"MRLibraryChanged";
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
+- (void)viewWillAppear
+{
+    [super viewWillAppear];
+    NSWindow *window = self.view.window;
+    if (window) {
+        window.opaque = NO;
+        window.backgroundColor = [NSColor clearColor];
+    }
+}
+
 - (void)loadView
 {
-    self.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 720, 400)];
-    self.view.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
-    self.view.wantsLayer = YES;
-    self.view.layer.backgroundColor = [NSColor colorWithRed:0.09 green:0.10 blue:0.12 alpha:1].CGColor;
+    NSVisualEffectView *bg = [[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0, 0, 720, 400)];
+    bg.material = NSVisualEffectMaterialHUDWindow;
+    bg.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+    bg.state = NSVisualEffectStateActive;
+    bg.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+    self.view = bg;
+
     NSView *rail = [[NSView alloc] init];
     rail.wantsLayer = YES;
-    rail.layer.backgroundColor = [NSColor colorWithRed:0.115 green:0.13 blue:0.16 alpha:1].CGColor;
-    NSTextField *libraryTitle = [NSTextField labelWithString:@"个人资料库"];
+    rail.layer.backgroundColor = [NSColor colorWithWhite:1.0 alpha:0.045].CGColor;
+    NSView *railDivider = [[NSView alloc] init];
+    railDivider.wantsLayer = YES;
+    railDivider.layer.backgroundColor = [NSColor colorWithWhite:1.0 alpha:0.10].CGColor;
+    NSTextField *libraryTitle = [NSTextField labelWithString:@"个人中心"];
     libraryTitle.font = [NSFont systemFontOfSize:16 weight:NSFontWeightBold];
     NSStackView *navigation = [[NSStackView alloc] init];
     navigation.alignment = NSLayoutAttributeLeading;
@@ -297,11 +332,21 @@ NSString *const MRLibraryChanged = @"MRLibraryChanged";
     self.section = MRFavorites;
     self.heading = [NSTextField labelWithString:self.section];
     self.heading.font = [NSFont systemFontOfSize:19 weight:NSFontWeightSemibold];
-    MRLibraryButton *done = [MRLibraryButton buttonWithTitle:@"" symbol:@"xmark" target:self action:@selector(close)];
-    done.toolTip = @"关闭资料库";
-    done.accessibilityLabel = done.toolTip;
+    NSButton *done = [NSButton buttonWithTitle:@"✕" target:self action:@selector(close)];
+    done.focusRingType = NSFocusRingTypeNone;
+    done.bordered = NO;
+    done.wantsLayer = YES;
+    done.layer.cornerRadius = 13.0;
+    done.layer.backgroundColor = [NSColor colorWithWhite:1.0 alpha:0.08].CGColor;
+    done.layer.borderWidth = 1.0;
+    done.layer.borderColor = [NSColor colorWithWhite:1.0 alpha:0.12].CGColor;
+    done.font = [NSFont systemFontOfSize:12 weight:NSFontWeightSemibold];
+    done.contentTintColor = [NSColor colorWithWhite:1.0 alpha:0.90];
+    done.toolTip = @"关闭个人中心 (Esc)";
+    done.accessibilityLabel = @"关闭个人中心";
     done.keyEquivalent = @"\e";
     self.table = [[NSTableView alloc] init];
+    self.table.focusRingType = NSFocusRingTypeNone;
     self.table.headerView = nil;
     self.table.backgroundColor = NSColor.clearColor;
     self.table.rowHeight = 68;
@@ -315,6 +360,8 @@ NSString *const MRLibraryChanged = @"MRLibraryChanged";
     self.table.target = self;
     self.table.doubleAction = @selector(open);
     NSScrollView *scroll = [[NSScrollView alloc] init];
+    scroll.borderType = NSNoBorder;
+    scroll.focusRingType = NSFocusRingTypeNone;
     scroll.hasVerticalScroller = YES;
     scroll.drawsBackground = NO;
     scroll.documentView = self.table;
@@ -322,7 +369,7 @@ NSString *const MRLibraryChanged = @"MRLibraryChanged";
     self.emptyLabel.textColor = NSColor.secondaryLabelColor;
     self.openButton = [MRLibraryButton buttonWithTitle:@"打开" symbol:@"arrow.up.forward" target:self action:@selector(open)];
     self.removeButton = [MRLibraryButton buttonWithTitle:@"移除" symbol:@"trash" target:self action:@selector(remove)];
-    for (NSView *v in @[rail, libraryTitle, navigation, self.heading, done, scroll, self.emptyLabel, self.openButton, self.removeButton]) {
+    for (NSView *v in @[rail, railDivider, libraryTitle, navigation, self.heading, done, scroll, self.emptyLabel, self.openButton, self.removeButton]) {
         v.translatesAutoresizingMaskIntoConstraints = NO;
         [self.view addSubview:v];
     }
@@ -331,6 +378,10 @@ NSString *const MRLibraryChanged = @"MRLibraryChanged";
         [rail.topAnchor constraintEqualToAnchor:self.view.topAnchor],
         [rail.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
         [rail.widthAnchor constraintEqualToConstant:152],
+        [railDivider.leadingAnchor constraintEqualToAnchor:rail.trailingAnchor],
+        [railDivider.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [railDivider.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+        [railDivider.widthAnchor constraintEqualToConstant:1],
         [libraryTitle.leadingAnchor constraintEqualToAnchor:rail.leadingAnchor constant:18],
         [libraryTitle.topAnchor constraintEqualToAnchor:rail.topAnchor constant:22],
         [navigation.leadingAnchor constraintEqualToAnchor:rail.leadingAnchor constant:16],
@@ -339,8 +390,8 @@ NSString *const MRLibraryChanged = @"MRLibraryChanged";
         [self.heading.centerYAnchor constraintEqualToAnchor:libraryTitle.centerYAnchor],
         [done.centerYAnchor constraintEqualToAnchor:self.heading.centerYAnchor],
         [done.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-18],
-        [done.widthAnchor constraintEqualToConstant:28],
-        [done.heightAnchor constraintEqualToConstant:28],
+        [done.widthAnchor constraintEqualToConstant:26],
+        [done.heightAnchor constraintEqualToConstant:26],
         [scroll.topAnchor constraintEqualToAnchor:self.heading.bottomAnchor constant:16],
         [scroll.leadingAnchor constraintEqualToAnchor:self.heading.leadingAnchor],
         [self.openButton.widthAnchor constraintEqualToConstant:96],
@@ -358,7 +409,21 @@ NSString *const MRLibraryChanged = @"MRLibraryChanged";
     ]];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(changed:) name:MRLibraryChanged object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(progressUpdated:) name:MREpisodeDownloadProgressNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(systemColorsChanged:) name:NSSystemColorsDidChangeNotification object:nil];
     [self reload];
+}
+
+- (void)systemColorsChanged:(NSNotification *)note
+{
+    if ([self.section isEqual:MRDownloads]) {
+        for (NSUInteger i = 0; i < self.rows.count; i++) {
+            NSView *view = [self.table viewAtColumn:0 row:(NSInteger)i makeIfNecessary:NO];
+            if ([view isKindOfClass:[MRDownloadRowView class]]) {
+                [(MRDownloadRowView *)view applyRecord:self.rows[i]];
+            }
+        }
+    }
+    [self updateActions];
 }
 
 - (void)selectSection:(MRLibraryButton *)button
@@ -509,6 +574,7 @@ NSString *const MRLibraryChanged = @"MRLibraryChanged";
     self.openButton.title = @"打开";
     [self.openButton setSymbol:@"arrow.up.forward"];
     self.openButton.accentColor = nil;
+    self.openButton.emphasized = YES;
 
     if (row >= 0 && row < (NSInteger)self.rows.count && [self.section isEqual:MRDownloads]) {
         NSDictionary *record = self.rows[row];
@@ -518,23 +584,27 @@ NSString *const MRLibraryChanged = @"MRLibraryChanged";
             case MREpisodeDownloadStateCompleted:
                 self.openButton.title = @"本地播放";
                 [self.openButton setSymbol:@"play.fill"];
+                self.openButton.emphasized = NO;
                 self.openButton.accentColor = [NSColor colorWithRed:0.20 green:0.82 blue:0.45 alpha:1.0];
                 break;
             case MREpisodeDownloadStateQueued:
             case MREpisodeDownloadStateDownloading:
                 self.openButton.title = @"暂停";
                 [self.openButton setSymbol:@"pause.fill"];
-                self.openButton.accentColor = [NSColor colorWithRed:0.35 green:0.74 blue:1.00 alpha:1.0];
+                self.openButton.accentColor = nil;
+                self.openButton.emphasized = YES;
                 break;
             case MREpisodeDownloadStatePaused:
                 self.openButton.title = @"继续";
                 [self.openButton setSymbol:@"play.fill"];
+                self.openButton.emphasized = NO;
                 self.openButton.accentColor = [NSColor colorWithRed:1.00 green:0.65 blue:0.15 alpha:1.0];
                 break;
             case MREpisodeDownloadStateFailed:
             default:
                 self.openButton.title = @"重试";
                 [self.openButton setSymbol:@"arrow.clockwise"];
+                self.openButton.emphasized = NO;
                 self.openButton.accentColor = [NSColor colorWithRed:1.00 green:0.32 blue:0.28 alpha:1.0];
                 break;
         }

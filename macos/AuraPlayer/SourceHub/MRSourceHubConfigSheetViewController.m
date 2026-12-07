@@ -21,7 +21,7 @@
 }
 @end
 
-@interface MRSourceHubDraggableBackgroundView : NSView
+@interface MRSourceHubDraggableBackgroundView : NSVisualEffectView
 @end
 
 @implementation MRSourceHubDraggableBackgroundView
@@ -42,19 +42,20 @@
 
 @property (nonatomic, strong) NSTextField *historyCountLabel;
 @property (nonatomic, strong) NSStackView *historyListStack;
-
-@property (nonatomic, strong) NSTextField *footerHintLabel;
-@property (nonatomic, assign) NSUInteger toastToken;
 @end
 
 @implementation MRSourceHubConfigSheetViewController
 
 - (void)loadView
 {
-    self.view = [[MRSourceHubDraggableBackgroundView alloc] initWithFrame:NSMakeRect(0, 0, 620, 540)];
+    MRSourceHubDraggableBackgroundView *bg = [[MRSourceHubDraggableBackgroundView alloc] initWithFrame:NSMakeRect(0, 0, 620, 540)];
+    bg.material = NSVisualEffectMaterialHUDWindow;
+    bg.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+    bg.state = NSVisualEffectStateActive;
     if (@available(macOS 10.14, *)) {
-        self.view.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+        bg.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
     }
+    self.view = bg;
 }
 
 - (void)dealloc
@@ -85,7 +86,8 @@
         if (@available(macOS 11.0, *)) {
             window.titlebarSeparatorStyle = NSTitlebarSeparatorStyleNone;
         }
-        window.backgroundColor = [NSColor colorWithRed:0.08 green:0.09 blue:0.115 alpha:1.0];
+        window.opaque = NO;
+        window.backgroundColor = [NSColor clearColor];
         window.movable = YES;
         window.movableByWindowBackground = YES;
         [[window standardWindowButton:NSWindowCloseButton] setHidden:YES];
@@ -242,9 +244,6 @@
 
 - (void)setupUI
 {
-    self.view.wantsLayer = YES;
-    self.view.layer.backgroundColor = [NSColor colorWithRed:0.08 green:0.09 blue:0.115 alpha:1.0].CGColor;
-
     // 1. Header (No big app icon — clean focused config header)
     NSTextField *titleLabel = [NSTextField labelWithString:@"配置影视库 JSON 源"];
     titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
@@ -386,23 +385,6 @@
     self.historyListStack = historyStack;
     [self.view addSubview:historyScroll];
 
-    // 5. Footer Bar
-    NSView *footerDivider = [[NSView alloc] init];
-    footerDivider.translatesAutoresizingMaskIntoConstraints = NO;
-    footerDivider.wantsLayer = YES;
-    footerDivider.layer.backgroundColor = [NSColor colorWithWhite:1.0 alpha:0.08].CGColor;
-    [self.view addSubview:footerDivider];
-
-    self.footerHintLabel = [NSTextField labelWithString:@"快捷键：⌘V 粘贴 · 回车加载 · Esc 关闭"];
-    self.footerHintLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    self.footerHintLabel.font = [NSFont systemFontOfSize:11.5 weight:NSFontWeightRegular];
-    self.footerHintLabel.textColor = [NSColor colorWithWhite:1.0 alpha:0.48];
-    self.footerHintLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-    [self.view addSubview:self.footerHintLabel];
-
-    NSButton *doneBtn = [self makeSecondaryButtonWithTitle:@"完成" action:@selector(onCloseClicked:)];
-    [self.view addSubview:doneBtn];
-
     // Layout Constraints
     [NSLayoutConstraint activateConstraints:@[
         // Header
@@ -482,22 +464,7 @@
         [historyScroll.topAnchor constraintEqualToAnchor:historyHeader.bottomAnchor constant:8],
         [historyScroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:22],
         [historyScroll.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-22],
-        [historyScroll.bottomAnchor constraintEqualToAnchor:footerDivider.topAnchor constant:-14],
-
-        // Footer
-        [footerDivider.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [footerDivider.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [footerDivider.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor constant:-46],
-        [footerDivider.heightAnchor constraintEqualToConstant:1],
-
-        [self.footerHintLabel.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:22],
-        [self.footerHintLabel.trailingAnchor constraintLessThanOrEqualToAnchor:doneBtn.leadingAnchor constant:-12],
-        [self.footerHintLabel.centerYAnchor constraintEqualToAnchor:doneBtn.centerYAnchor],
-
-        [doneBtn.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-22],
-        [doneBtn.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor constant:-10],
-        [doneBtn.widthAnchor constraintEqualToConstant:68],
-        [doneBtn.heightAnchor constraintEqualToConstant:26],
+        [historyScroll.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor constant:-20],
     ]];
 }
 
@@ -729,7 +696,7 @@
     }
 }
 
-#pragma mark - Helpers & Toast
+#pragma mark - Helpers
 
 - (BOOL)shouldAppend
 {
@@ -742,19 +709,6 @@
     BOOL enabled = (trimmed.length > 0);
     self.loadButton.enabled = enabled;
     self.loadButton.alphaValue = enabled ? 1.0 : 0.45;
-}
-
-- (void)showFooterToast:(NSString *)message
-{
-    NSUInteger token = ++self.toastToken;
-    self.footerHintLabel.stringValue = message;
-    self.footerHintLabel.textColor = [NSColor colorWithRed:0.45 green:0.85 blue:1.0 alpha:1.0];
-    __weak typeof(self) weakSelf = self;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        if (!weakSelf || weakSelf.toastToken != token) return;
-        weakSelf.footerHintLabel.stringValue = @"快捷键：⌘V 粘贴 · 回车加载 · Esc 关闭";
-        weakSelf.footerHintLabel.textColor = [NSColor colorWithWhite:1.0 alpha:0.48];
-    });
 }
 
 #pragma mark - NSTextFieldDelegate
@@ -781,9 +735,6 @@
         self.urlField.stringValue = trimmed;
         [self updateLoadButtonState];
         [self.view.window makeFirstResponder:self.urlField];
-        [self showFooterToast:@"已从剪贴板粘贴地址"];
-    } else {
-        [self showFooterToast:@"剪贴板为空"];
     }
 }
 
@@ -791,7 +742,6 @@
 {
     NSString *chosenURL = [self.urlField.stringValue stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     if (chosenURL.length == 0) {
-        [self showFooterToast:@"请先输入或粘贴 JSON 源地址"];
         return;
     }
     if (self.onLoadSource) {
@@ -821,7 +771,6 @@
     NSPasteboard *pb = [NSPasteboard generalPasteboard];
     [pb clearContents];
     [pb setString:url forType:NSPasteboardTypeString];
-    [self showFooterToast:@"已复制源地址到剪贴板"];
 }
 
 - (void)onRemoveActiveRow:(NSButton *)sender
@@ -830,7 +779,6 @@
     if (url.length == 0) return;
     [[MRTVBoxSourceManager sharedManager] removeActiveSubscriptionURL:url];
     [self reloadLists];
-    [self showFooterToast:@"已移除该启用源"];
     if (self.onActiveSourcesChanged) {
         self.onActiveSourcesChanged();
     }
@@ -840,7 +788,6 @@
 {
     [[MRTVBoxSourceManager sharedManager] clearActiveSubscriptions];
     [self reloadLists];
-    [self showFooterToast:@"已清空所有启用源"];
     if (self.onActiveSourcesChanged) {
         self.onActiveSourcesChanged();
     }
@@ -853,7 +800,6 @@
     self.urlField.stringValue = url;
     [self updateLoadButtonState];
     [self.view.window makeFirstResponder:self.urlField];
-    [self showFooterToast:@"已填入地址栏，可按回车加载"];
 }
 
 - (void)onLoadHistoryRow:(NSButton *)sender
@@ -871,7 +817,6 @@
     if (url.length == 0) return;
     [[MRTVBoxSourceManager sharedManager] removeSubscriptionWithURL:url];
     [self reloadLists];
-    [self showFooterToast:@"已从历史记录中删除"];
 }
 
 @end

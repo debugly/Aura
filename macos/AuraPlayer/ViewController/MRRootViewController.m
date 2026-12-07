@@ -422,8 +422,8 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
 - (void)_playerWindowWillClose:(NSNotification *)notifi
 {
     if (notifi.object == self.view.window) {
-        if (self.player && self.player.isPictureInPictureActive) {
-            [self.player stopPictureInPicture];
+        if (self.player) {
+            [self.player destroyPictureInPictureController];
         }
         [self dismissSettingsSidebar];
         [self onStop];
@@ -593,6 +593,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     self.playerSlider.preloadColor = [NSColor colorWithWhite:1.0 alpha:0.35];
     self.playerSlider.unLoadColor = [NSColor colorWithWhite:0.15 alpha:0.6];
     self.playerSlider.rounded = YES;
+    self.playerSlider.progressHeight = 6.0;
     [self.playerSlider.heightAnchor constraintEqualToConstant:20].active = YES;
     [self.playerSlider setContentHuggingPriority:50 forOrientation:NSLayoutConstraintOrientationHorizontal];
     [self.playerSlider setContentCompressionResistancePriority:50 forOrientation:NSLayoutConstraintOrientationHorizontal];
@@ -745,7 +746,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     screenshotBtn.imageScaling = NSImageScaleProportionallyUpOrDown;
     NSImage *cameraImg = nil;
     if (@available(macOS 11.0, *)) {
-        NSImageSymbolConfiguration *config = [NSImageSymbolConfiguration configurationWithPointSize:22 weight:NSFontWeightMedium];
+        NSImageSymbolConfiguration *config = [NSImageSymbolConfiguration configurationWithPointSize:15 weight:NSFontWeightMedium];
         cameraImg = [[NSImage imageWithSystemSymbolName:@"camera.fill" accessibilityDescription:nil] imageWithSymbolConfiguration:config];
     } else {
         cameraImg = [NSImage imageNamed:NSImageNameShareTemplate];
@@ -756,7 +757,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     screenshotBtn.action = @selector(onCaptureShot);
     self.screenshotBtn = screenshotBtn;
     
-    NSView *screenshotPill = [self wrapInPill:screenshotBtn withPaddingX:12 paddingY:12 cornerRadius:27];
+    NSView *screenshotPill = [self wrapInPill:screenshotBtn withPaddingX:8 paddingY:8 cornerRadius:18];
     
     MRHoverColorButton *recordBtn = [[MRHoverColorButton alloc] init];
     recordBtn.imageScaling = NSImageScaleProportionallyUpOrDown;
@@ -764,7 +765,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     recordBtn.action = @selector(onRecordBtnPressed:);
     self.recordBtn = recordBtn;
     
-    NSView *recordPill = [self wrapInPill:recordBtn withPaddingX:12 paddingY:12 cornerRadius:27];
+    NSView *recordPill = [self wrapInPill:recordBtn withPaddingX:8 paddingY:8 cornerRadius:18];
     self.recordPill = recordPill;
     [self updateRecordButtonUI];
     
@@ -776,7 +777,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     self.pipBtn = pipBtn;
     [self updatePictureInPictureButtonUI];
 
-    NSView *pipPill = [self wrapInPill:pipBtn withPaddingX:12 paddingY:12 cornerRadius:27];
+    NSView *pipPill = [self wrapInPill:pipBtn withPaddingX:8 paddingY:8 cornerRadius:18];
     self.pipPill = pipPill;
     // 此时播放器还没建，先在 updatePictureInPictureButtonUI 里按支持情况隐藏，
     // 播放器就绪（prepared）后再刷新一次显示出来。
@@ -796,12 +797,12 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     self.leftScreenshotPillView.alphaValue = self.playerCtrlPanel.alphaValue;
     
     [NSLayoutConstraint activateConstraints:@[
-        [screenshotPill.widthAnchor constraintEqualToConstant:54],
-        [screenshotPill.heightAnchor constraintEqualToConstant:54],
-        [recordPill.widthAnchor constraintEqualToConstant:54],
-        [recordPill.heightAnchor constraintEqualToConstant:54],
-        [pipPill.widthAnchor constraintEqualToConstant:54],
-        [pipPill.heightAnchor constraintEqualToConstant:54],
+        [screenshotPill.widthAnchor constraintEqualToConstant:36],
+        [screenshotPill.heightAnchor constraintEqualToConstant:36],
+        [recordPill.widthAnchor constraintEqualToConstant:36],
+        [recordPill.heightAnchor constraintEqualToConstant:36],
+        [pipPill.widthAnchor constraintEqualToConstant:36],
+        [pipPill.heightAnchor constraintEqualToConstant:36],
         [self.leftScreenshotPillView.leadingAnchor constraintEqualToAnchor:self.playerContainer.leadingAnchor constant:24],
         [self.leftScreenshotPillView.centerYAnchor constraintEqualToAnchor:self.playerContainer.centerYAnchor]
     ]];
@@ -1167,8 +1168,8 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
         self.sourceHubVC.onPlayBatch = ^(NSArray<NSString *> *urls, NSDictionary<NSString *, NSDictionary *> *metadata, NSInteger startIndex) {
             __strongSelf__
             if (urls.count == 0) return;
-            if (self.player && self.player.isPictureInPictureActive) {
-                [self.player stopPictureInPicture];
+            if (self.player) {
+                [self.player destroyPictureInPictureController];
             }
             [self.playList removeAllObjects];
             [self.playlistBookmarks removeAllObjects];
@@ -1187,8 +1188,8 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
         self.sourceHubVC.onOpenLive = ^(NSString *liveURL) {
             __strongSelf__
             if (liveURL.length == 0) return;
-            if (self.player && self.player.isPictureInPictureActive) {
-                [self.player stopPictureInPicture];
+            if (self.player) {
+                [self.player destroyPictureInPictureController];
             }
             [self.view.window makeKeyAndOrderFront:nil];
             NSDictionary *dic = @{@"links": @[liveURL], @"isLive": @(YES)};
@@ -1206,7 +1207,8 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
         if (@available(macOS 11.0, *)) {
             win.titlebarSeparatorStyle = NSTitlebarSeparatorStyleNone;
         }
-        win.backgroundColor = [NSColor colorWithRed:0.07 green:0.08 blue:0.10 alpha:1.0];
+        win.opaque = NO;
+        win.backgroundColor = [NSColor clearColor];
         win.minSize = NSMakeSize(760, 520);
         win.releasedWhenClosed = NO;
         if (@available(macOS 10.14, *)) {
@@ -1733,6 +1735,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     self.seeking = NO;
     
     FSOptions *options = [FSOptions optionsByDefault];
+    options.pictureInPictureEnabled = YES;
     
     //isLive表示是直播还是点播
     if (isLive) {
@@ -1981,6 +1984,18 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(fsPlayerVideoDecoderFatal:) name:FSPlayerVideoDecoderFatalNotification object:self.player];
     
+    __weakSelf__
+    self.player.pictureInPictureRestoreUIHandler = ^(void (^completionHandler)(BOOL restored)) {
+        __strongSelf__
+        if (self.view.window) {
+            [self.view.window makeKeyAndOrderFront:nil];
+            [NSApp activateIgnoringOtherApps:YES];
+        }
+        if (completionHandler) {
+            completionHandler(YES);
+        }
+    };
+
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(fsPlayerPictureInPictureStateDidChange:) name:FSPlayerPictureInPictureStateDidChangeNotification object:self.player];
 
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(fsPlayerRecvWarning:) name:FSPlayerRecvWarningNotification object:self.player];
@@ -2713,7 +2728,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     NSImage *recImg = nil;
     if (self.isRecording) {
         if (@available(macOS 11.0, *)) {
-            NSImageSymbolConfiguration *config = [NSImageSymbolConfiguration configurationWithPointSize:22 weight:NSFontWeightBold];
+            NSImageSymbolConfiguration *config = [NSImageSymbolConfiguration configurationWithPointSize:15 weight:NSFontWeightBold];
             if (@available(macOS 12.0, *)) {
                 NSImageSymbolConfiguration *colorConfig = [NSImageSymbolConfiguration configurationWithPaletteColors:@[[NSColor colorWithRed:229.0/255.0 green:9.0/255.0 blue:20.0/255.0 alpha:1.0]]];
                 config = [config configurationByApplyingConfiguration:colorConfig];
@@ -2733,7 +2748,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
         self.recordBtn.toolTip = @"停止录制";
     } else {
         if (@available(macOS 11.0, *)) {
-            NSImageSymbolConfiguration *config = [NSImageSymbolConfiguration configurationWithPointSize:22 weight:NSFontWeightMedium];
+            NSImageSymbolConfiguration *config = [NSImageSymbolConfiguration configurationWithPointSize:15 weight:NSFontWeightMedium];
             recImg = [[NSImage imageWithSystemSymbolName:@"record.circle" accessibilityDescription:nil] imageWithSymbolConfiguration:config];
         } else {
             recImg = [NSImage imageNamed:NSImageNameTouchBarRecordStartTemplate];
@@ -2852,9 +2867,18 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
 
 - (void)fsPlayerPictureInPictureStateDidChange:(NSNotification *)notification
 {
-    NSLog(@"[PiP] state changed active:%d", self.player.isPictureInPictureActive);
+    FSPlayer *player = notification.object;
+    if (!player.isPictureInPictureActive) {
+        [player destroyPictureInPictureController];
+    }
+    NSError *error = notification.userInfo[FSPlayerPictureInPictureErrorUserInfoKey];
+    if (error) {
+        NSLog(@"[PiP] state changed active:%d error:%@", self.player.isPictureInPictureActive, error);
+    } else {
+        NSLog(@"[PiP] state changed active:%d", self.player.isPictureInPictureActive);
+    }
     [self updatePictureInPictureButtonUI];
-    if (!self.player.isPictureInPictureActive && self.player) {
+    if (!self.player.isPictureInPictureActive && self.player && !error) {
         [self.view.window makeKeyAndOrderFront:nil];
     }
 }
@@ -2867,7 +2891,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     NSImage *img = nil;
     if (@available(macOS 11.0, *)) {
         NSString *name = active ? @"pip.exit" : @"pip.enter";
-        NSImageSymbolConfiguration *config = [NSImageSymbolConfiguration configurationWithPointSize:22 weight:NSFontWeightMedium];
+        NSImageSymbolConfiguration *config = [NSImageSymbolConfiguration configurationWithPointSize:15 weight:NSFontWeightMedium];
         img = [[NSImage imageWithSystemSymbolName:name accessibilityDescription:nil] imageWithSymbolConfiguration:config];
     }
     if (!img) {
@@ -2902,9 +2926,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
         if (self.playingLibraryRecord && self.player.isPreparedToPlay) [self saveCurrentPlayRecord];
         self.playingLibraryRecord = nil;
         NSLog(@"destroy play");
-        if (self.player.isPictureInPictureActive) {
-            [self.player stopPictureInPicture];
-        }
+        [self.player destroyPictureInPictureController];
         [[NSNotificationCenter defaultCenter] removeObserver:self name:nil object:self.player];
         [self.renderingView removeFromSuperview];
         [self.player pause];

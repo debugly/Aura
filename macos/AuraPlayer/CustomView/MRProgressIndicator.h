@@ -33,6 +33,8 @@ static const CGFloat kProgressIndicatorColorHeight = 6.0;
 @property (nonatomic, strong, nullable) NSArray <NSNumber *>* tags;
 //设置进度条是否是圆角，默认 NO
 @property (nonatomic, assign) IBInspectable BOOL rounded;
+//设置进度条绘制高度（默认 0，按视图高度的 0.4 自动计算）
+@property (nonatomic, assign) IBInspectable CGFloat progressHeight;
 //设置进库条在外侧容器内的水平 padding，默认 0
 @property (nonatomic, assign) IBInspectable CGFloat horizontalPadding;
 

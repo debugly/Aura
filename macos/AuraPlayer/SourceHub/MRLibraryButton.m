@@ -11,19 +11,67 @@
     }
     [super drawImage:image withFrame:frame inView:controlView];
 }
+
+- (void)drawFocusRingMaskWithFrame:(NSRect)cellFrame inView:(NSView *)controlView
+{
+    // Disabled: library buttons should not draw focus rings.
+}
 @end
 
 @interface MRLibraryButton ()
 @property (nonatomic, strong) NSTrackingArea *hoverArea;
 @property (nonatomic) BOOL hovered;
+@property (nonatomic) BOOL observingSystemColors;
 @end
 
 @implementation MRLibraryButton
 + (Class)cellClass { return MRLibraryButtonCell.class; }
 
+- (void)registerSystemColorObserverIfNeeded
+{
+    if (self.observingSystemColors) return;
+    self.observingSystemColors = YES;
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(refreshColors)
+                                                 name:NSSystemColorsDidChangeNotification
+                                               object:nil];
+}
+
+- (instancetype)initWithFrame:(NSRect)frameRect
+{
+    self = [super initWithFrame:frameRect];
+    if (self) {
+        self.focusRingType = NSFocusRingTypeNone;
+        [self registerSystemColorObserverIfNeeded];
+    }
+    return self;
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+    self = [super initWithCoder:coder];
+    if (self) {
+        self.focusRingType = NSFocusRingTypeNone;
+        [self registerSystemColorObserverIfNeeded];
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:NSSystemColorsDidChangeNotification object:nil];
+}
+
+- (NSFocusRingType)focusRingType
+{
+    return NSFocusRingTypeNone;
+}
+
 + (instancetype)buttonWithTitle:(NSString *)title symbol:(NSString *)symbol target:(id)target action:(SEL)action
 {
     MRLibraryButton *button = [self buttonWithTitle:title target:target action:action];
+    button.focusRingType = NSFocusRingTypeNone;
+    [button registerSystemColorObserverIfNeeded];
     button.translatesAutoresizingMaskIntoConstraints = NO;
     button.bordered = NO;
     button.wantsLayer = YES;
@@ -35,6 +83,20 @@
     button.imageHugsTitle = YES;
     [button refreshColors];
     return button;
+}
+
+- (void)viewDidChangeEffectiveAppearance
+{
+    [super viewDidChangeEffectiveAppearance];
+    [self refreshColors];
+}
+
+- (void)viewDidMoveToWindow
+{
+    [super viewDidMoveToWindow];
+    if (self.window) {
+        [self refreshColors];
+    }
 }
 
 - (void)setSymbol:(NSString *)symbol
@@ -67,12 +129,32 @@
 
 - (void)refreshColors
 {
-    NSColor *ink = self.accentColor ?: (self.emphasized ? [NSColor colorWithRed:0.56 green:0.80 blue:1 alpha:1] : [NSColor colorWithWhite:0.9 alpha:1]);
-    self.contentTintColor = ink;
-    BOOL tinted = (self.accentColor != nil || self.emphasized);
-    self.layer.backgroundColor = [ink colorWithAlphaComponent:(self.hovered ? 0.22 : (tinted ? 0.14 : 0.07))].CGColor;
-    self.layer.borderWidth = 0.75;
-    self.layer.borderColor = [ink colorWithAlphaComponent:(tinted ? 0.42 : 0.15)].CGColor;
+    dispatch_block_t apply = ^{
+        if (self.accentColor) {
+            NSColor *ink = self.accentColor;
+            self.contentTintColor = ink;
+            self.layer.backgroundColor = [ink colorWithAlphaComponent:(self.hovered ? 0.24 : 0.14)].CGColor;
+            self.layer.borderWidth = 0.75;
+            self.layer.borderColor = [ink colorWithAlphaComponent:0.42].CGColor;
+        } else if (self.emphasized) {
+            NSColor *accent = [NSColor controlAccentColor];
+            self.contentTintColor = [NSColor whiteColor];
+            self.layer.backgroundColor = [accent colorWithAlphaComponent:(self.hovered ? 1.0 : 0.88)].CGColor;
+            self.layer.borderWidth = 0.75;
+            self.layer.borderColor = [accent colorWithAlphaComponent:0.95].CGColor;
+        } else {
+            NSColor *ink = [NSColor colorWithWhite:0.9 alpha:1.0];
+            self.contentTintColor = ink;
+            self.layer.backgroundColor = [ink colorWithAlphaComponent:(self.hovered ? 0.18 : 0.07)].CGColor;
+            self.layer.borderWidth = 0.75;
+            self.layer.borderColor = [ink colorWithAlphaComponent:0.15].CGColor;
+        }
+    };
+    if (@available(macOS 11.0, *)) {
+        [self.effectiveAppearance performAsCurrentDrawingAppearance:apply];
+    } else {
+        apply();
+    }
 }
 
 - (void)updateTrackingAreas

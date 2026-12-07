@@ -155,10 +155,14 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
 
 - (void)loadView
 {
-    self.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 1020, 652)];
+    NSVisualEffectView *bg = [[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0, 0, 1020, 652)];
+    bg.material = NSVisualEffectMaterialHUDWindow;
+    bg.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+    bg.state = NSVisualEffectStateActive;
     if (@available(macOS 10.14, *)) {
-        self.view.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+        bg.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
     }
+    self.view = bg;
 }
 
 - (void)dealloc
@@ -185,6 +189,8 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
         window.styleMask |= NSWindowStyleMaskFullSizeContentView;
         window.titleVisibility = NSWindowTitleHidden;
         window.titlebarAppearsTransparent = YES;
+        window.opaque = NO;
+        window.backgroundColor = [NSColor clearColor];
         if (@available(macOS 11.0, *)) {
             window.titlebarSeparatorStyle = NSTitlebarSeparatorStyleNone;
         }
@@ -239,14 +245,11 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
 
 - (void)setupLayout
 {
-    self.view.wantsLayer = YES;
-    self.view.layer.backgroundColor = [NSColor colorWithRed:0.07 green:0.08 blue:0.10 alpha:1.0].CGColor;
-
     // 1. Top Header Bar (Merged into transparent window titlebar)
     MRSourceHubTopBarView *topBar = [[MRSourceHubTopBarView alloc] init];
     topBar.translatesAutoresizingMaskIntoConstraints = NO;
     topBar.wantsLayer = YES;
-    topBar.layer.backgroundColor = [NSColor colorWithRed:0.10 green:0.11 blue:0.14 alpha:1.0].CGColor;
+    topBar.layer.backgroundColor = [NSColor colorWithWhite:0.0 alpha:0.18].CGColor;
     [self.view addSubview:topBar];
 
     MRSourceHubPassThroughView *topBorder = [[MRSourceHubPassThroughView alloc] init];
@@ -255,9 +258,10 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
     topBorder.layer.backgroundColor = [NSColor colorWithWhite:1.0 alpha:0.09].CGColor;
     [topBar addSubview:topBorder];
 
-    MRLibraryButton *brandLabel = [MRLibraryButton buttonWithTitle:@"资料库" symbol:@"rectangle.stack" target:self action:@selector(showLibrary:)];
+    MRLibraryButton *brandLabel = [MRLibraryButton buttonWithTitle:@"个人中心" symbol:@"person.crop.circle" target:self action:@selector(showLibrary:)];
     brandLabel.toolTip = @"收藏、播放历史与离线下载";
-    [brandLabel.widthAnchor constraintEqualToConstant:78].active = YES;
+    brandLabel.emphasized = YES;
+    [brandLabel.widthAnchor constraintEqualToConstant:94].active = YES;
     [brandLabel.heightAnchor constraintEqualToConstant:28].active = YES;
     brandLabel.translatesAutoresizingMaskIntoConstraints = NO;
     [brandLabel setContentCompressionResistancePriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
@@ -280,29 +284,42 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
     self.sitePopUp.font = [NSFont systemFontOfSize:12 weight:NSFontWeightSemibold];
     self.sitePopUp.wantsLayer = YES;
     self.sitePopUp.layer.cornerRadius = 7;
-    self.sitePopUp.layer.backgroundColor = [NSColor colorWithRed:0.15 green:0.19 blue:0.25 alpha:1].CGColor;
+    self.sitePopUp.layer.backgroundColor = [NSColor clearColor].CGColor;
     self.sitePopUp.layer.borderWidth = 1;
-    self.sitePopUp.layer.borderColor = [NSColor colorWithRed:0.43 green:0.65 blue:0.90 alpha:0.35].CGColor;
+    self.sitePopUp.layer.borderColor = [NSColor colorWithWhite:1.0 alpha:0.16].CGColor;
     self.sitePopUp.accessibilityLabel = @"资源站点";
     self.sitePopUp.target = self;
     self.sitePopUp.action = @selector(onSiteChanged:);
     [self.sitePopUp addItemWithTitle:@"未配置站点"];
     [topBar addSubview:self.sitePopUp];
 
+    NSView *searchBox = [[NSView alloc] init];
+    searchBox.translatesAutoresizingMaskIntoConstraints = NO;
+    searchBox.wantsLayer = YES;
+    searchBox.layer.cornerRadius = 14.0;
+    searchBox.layer.backgroundColor = [NSColor clearColor].CGColor;
+    searchBox.layer.borderWidth = 1.0;
+    searchBox.layer.borderColor = [NSColor colorWithWhite:1.0 alpha:0.16].CGColor;
+    NSLayoutConstraint *searchWidth = [searchBox.widthAnchor constraintEqualToConstant:220];
+    searchWidth.priority = NSLayoutPriorityDefaultHigh;
+    searchWidth.active = YES;
+    [topBar addSubview:searchBox];
+
     self.searchField = [[NSSearchField alloc] init];
     self.searchField.focusRingType = NSFocusRingTypeNone;
     self.searchField.translatesAutoresizingMaskIntoConstraints = NO;
     self.searchField.placeholderString = @"搜索影片名…";
-    self.searchField.controlSize = NSControlSizeLarge;
-    self.searchField.font = [NSFont systemFontOfSize:14];
-    self.searchField.bezelStyle = NSTextFieldRoundedBezel;
-    NSLayoutConstraint *searchWidth = [self.searchField.widthAnchor constraintEqualToConstant:220];
-    searchWidth.priority = NSLayoutPriorityDefaultHigh;
-    searchWidth.active = YES;
+    self.searchField.controlSize = NSControlSizeRegular;
+    self.searchField.font = [NSFont systemFontOfSize:13];
+    self.searchField.textColor = [NSColor whiteColor];
+    self.searchField.bordered = NO;
+    self.searchField.bezeled = NO;
+    self.searchField.drawsBackground = NO;
+    self.searchField.backgroundColor = [NSColor clearColor];
     self.searchField.delegate = self;
     self.searchField.target = self;
     self.searchField.action = @selector(onSearchSubmitted:);
-    [topBar addSubview:self.searchField];
+    [searchBox addSubview:self.searchField];
 
     self.liveButton = [MRSourceHubActionButton buttonWithTitle:@"直播" target:self action:@selector(onLiveClicked:)];
     self.liveButton.focusRingType = NSFocusRingTypeNone;
@@ -360,7 +377,7 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
     NSView *catBar = [[NSView alloc] init];
     catBar.translatesAutoresizingMaskIntoConstraints = NO;
     catBar.wantsLayer = YES;
-    catBar.layer.backgroundColor = [NSColor colorWithWhite:1.0 alpha:0.03].CGColor;
+    catBar.layer.backgroundColor = [NSColor colorWithWhite:0.0 alpha:0.18].CGColor;
     [self.view addSubview:catBar];
 
     self.categoryScrollView = [[NSScrollView alloc] init];
@@ -446,8 +463,14 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
     NSView *bottomBar = [[NSView alloc] init];
     bottomBar.translatesAutoresizingMaskIntoConstraints = NO;
     bottomBar.wantsLayer = YES;
-    bottomBar.layer.backgroundColor = [NSColor colorWithRed:0.10 green:0.11 blue:0.14 alpha:1.0].CGColor;
+    bottomBar.layer.backgroundColor = [NSColor colorWithWhite:0.0 alpha:0.18].CGColor;
     [self.view addSubview:bottomBar];
+
+    MRSourceHubPassThroughView *bottomBorder = [[MRSourceHubPassThroughView alloc] init];
+    bottomBorder.translatesAutoresizingMaskIntoConstraints = NO;
+    bottomBorder.wantsLayer = YES;
+    bottomBorder.layer.backgroundColor = [NSColor colorWithWhite:1.0 alpha:0.09].CGColor;
+    [bottomBar addSubview:bottomBorder];
 
     self.statusLabel = [NSTextField labelWithString:@"就绪"];
     self.statusLabel.translatesAutoresizingMaskIntoConstraints = NO;
@@ -518,12 +541,16 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
         [self.liveButton.widthAnchor constraintEqualToConstant:68],
         [self.liveButton.heightAnchor constraintEqualToConstant:26],
 
-        [self.searchField.trailingAnchor constraintEqualToAnchor:self.liveButton.leadingAnchor constant:-10],
-        [self.searchField.centerYAnchor constraintEqualToAnchor:topBar.centerYAnchor],
-        [self.searchField.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.repoPopUp.trailingAnchor constant:8],
-        [self.searchField.heightAnchor constraintEqualToConstant:32],
-        [self.searchField.widthAnchor constraintLessThanOrEqualToConstant:220],
-        [self.searchField.widthAnchor constraintGreaterThanOrEqualToConstant:120],
+        [searchBox.trailingAnchor constraintEqualToAnchor:self.liveButton.leadingAnchor constant:-10],
+        [searchBox.centerYAnchor constraintEqualToAnchor:topBar.centerYAnchor],
+        [searchBox.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.repoPopUp.trailingAnchor constant:8],
+        [searchBox.heightAnchor constraintEqualToConstant:28],
+        [searchBox.widthAnchor constraintLessThanOrEqualToConstant:220],
+        [searchBox.widthAnchor constraintGreaterThanOrEqualToConstant:120],
+
+        [self.searchField.leadingAnchor constraintEqualToAnchor:searchBox.leadingAnchor constant:8],
+        [self.searchField.trailingAnchor constraintEqualToAnchor:searchBox.trailingAnchor constant:-6],
+        [self.searchField.centerYAnchor constraintEqualToAnchor:searchBox.centerYAnchor],
 
         // Category bar
         [catBar.topAnchor constraintEqualToAnchor:topBar.bottomAnchor],
@@ -571,6 +598,11 @@ static NSUserInterfaceItemIdentifier const kPosterItemIdentifier = @"MRSourceHub
         [bottomBar.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [bottomBar.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
         [bottomBar.heightAnchor constraintEqualToConstant:40],
+
+        [bottomBorder.topAnchor constraintEqualToAnchor:bottomBar.topAnchor],
+        [bottomBorder.leadingAnchor constraintEqualToAnchor:bottomBar.leadingAnchor],
+        [bottomBorder.trailingAnchor constraintEqualToAnchor:bottomBar.trailingAnchor],
+        [bottomBorder.heightAnchor constraintEqualToConstant:0.5],
 
         [self.statusLabel.leadingAnchor constraintEqualToAnchor:bottomBar.leadingAnchor constant:18],
         [self.statusLabel.centerYAnchor constraintEqualToAnchor:bottomBar.centerYAnchor],
