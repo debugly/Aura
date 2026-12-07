@@ -217,14 +217,17 @@ public class SourceHubTvActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(TvUiKit.COLOR_BG_PRIMARY);
+        root.setClipChildren(false);
 
         // ==================== 1. Top Navigation Bar ====================
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         topBar.setBackgroundColor(TvUiKit.COLOR_BG_TOPBAR);
-        int topPadH = TvUiKit.dp(this, 22);
-        int topPadV = TvUiKit.dp(this, 11);
+        topBar.setClipChildren(false);
+        topBar.setClipToPadding(false);
+        int topPadH = TvUiKit.dp(this, 24);
+        int topPadV = TvUiKit.dp(this, 12);
         topBar.setPadding(topPadH, topPadV, topPadH, topPadV);
 
         // Brand badge + title
@@ -423,14 +426,33 @@ public class SourceHubTvActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, TvUiKit.dp(this, 1)));
 
         // ==================== 2. Category Bar ====================
-        mCategoryScroll = new HorizontalScrollView(this);
+        final int catScrollMarginPx = TvUiKit.dp(this, 22);
+        mCategoryScroll = new HorizontalScrollView(this) {
+            @Override
+            protected int computeScrollDeltaToGetChildRectOnScreen(android.graphics.Rect rect) {
+                if (rect != null) {
+                    android.graphics.Rect expanded = new android.graphics.Rect(rect);
+                    expanded.left = Math.max(0, expanded.left - catScrollMarginPx);
+                    expanded.right = expanded.right + catScrollMarginPx;
+                    return super.computeScrollDeltaToGetChildRectOnScreen(expanded);
+                }
+                return super.computeScrollDeltaToGetChildRectOnScreen(rect);
+            }
+        };
         mCategoryScroll.setHorizontalScrollBarEnabled(false);
         mCategoryScroll.setBackgroundColor(Color.parseColor("#141720"));
-        mCategoryScroll.setPadding(TvUiKit.dp(this, 18), TvUiKit.dp(this, 7), TvUiKit.dp(this, 18), TvUiKit.dp(this, 7));
+        mCategoryScroll.setClipChildren(false);
+        mCategoryScroll.setClipToPadding(false);
 
         mCategoryContainer = new LinearLayout(this);
         mCategoryContainer.setOrientation(LinearLayout.HORIZONTAL);
         mCategoryContainer.setGravity(Gravity.CENTER_VERTICAL);
+        mCategoryContainer.setClipChildren(false);
+        mCategoryContainer.setClipToPadding(false);
+        mCategoryContainer.setPadding(
+                catScrollMarginPx, TvUiKit.dp(this, 9),
+                catScrollMarginPx, TvUiKit.dp(this, 9)
+        );
         mCategoryScroll.addView(mCategoryContainer);
         mCategoryScroll.setVisibility(View.GONE);
 
