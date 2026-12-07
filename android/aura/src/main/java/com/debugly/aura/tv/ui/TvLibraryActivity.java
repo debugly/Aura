@@ -39,6 +39,7 @@ import com.debugly.aura.tv.model.TVBoxModels.VodItem;
 import com.debugly.aura.tv.player.TvVodEpisode;
 import com.debugly.aura.tv.source.TVBoxSourceManager;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -54,10 +55,21 @@ public final class TvLibraryActivity extends Activity {
     public static final int SECTION_FAVORITES = 1;
     public static final int SECTION_DOWNLOADS = 2;
 
+    public static final String EXTRA_RESULT_ACTION = "extra_result_action";
+    public static final String EXTRA_RESULT_URL = "extra_result_url";
+    public static final String EXTRA_RESULT_APPEND = "extra_result_append";
+    public static final String ACTION_LOAD_SOURCE = "load_source";
+    public static final String ACTION_ACTIVE_CHANGED = "active_changed";
+
     private static final String STATE_SECTION = "state_section";
+    private static WeakReference<TvLibraryActivity> sActiveInstance;
 
     private MobileUserStore mUserStore;
     private MobileDownloadManager mDownloadManager;
+
+    private LinearLayout mSourceManageBtn;
+    private TextView mSourceManageLabel;
+    private SourceConfigDialog mActiveConfigDialog;
 
     private LinearLayout mTopScrollHeader;
     private final LinearLayout[] mMetricCards = new LinearLayout[3];
@@ -141,6 +153,7 @@ public final class TvLibraryActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        sActiveInstance = new WeakReference<>(this);
         mUserStore.addListener(mStoreListener);
         mDownloadManager.addListener(mDownloadListener);
         refreshData();
@@ -148,9 +161,39 @@ public final class TvLibraryActivity extends Activity {
 
     @Override
     protected void onStop() {
+        if (sActiveInstance != null && sActiveInstance.get() == this) {
+            sActiveInstance = null;
+        }
         mUserStore.removeListener(mStoreListener);
         mDownloadManager.removeListener(mDownloadListener);
         super.onStop();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (mActiveConfigDialog != null && mActiveConfigDialog.isShowing()) {
+            mActiveConfigDialog.dismiss();
+        }
+        mActiveConfigDialog = null;
+        super.onDestroy();
+    }
+
+    static void onRemoteSourceLoaded() {
+        TvLibraryActivity act = sActiveInstance != null ? sActiveInstance.get() : null;
+        if (act == null || act.isFinishing()) return;
+        if (act.mActiveConfigDialog != null && act.mActiveConfigDialog.isShowing()) {
+            act.mActiveConfigDialog.dismiss();
+        }
+        act.finish();
+    }
+
+    static void onRemoteActiveSourcesChanged() {
+        TvLibraryActivity act = sActiveInstance != null ? sActiveInstance.get() : null;
+        if (act == null || act.isFinishing()) return;
+        if (act.mActiveConfigDialog != null && act.mActiveConfigDialog.isShowing()) {
+            act.mActiveConfigDialog.refreshFromRemote();
+        }
+        act.updateSourceManageLabel();
     }
 
     @Override
@@ -180,12 +223,15 @@ public final class TvLibraryActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(TvUiKit.COLOR_BG_PRIMARY);
+        root.setClipChildren(false);
 
         // 1. Pinned Top Bar
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         topBar.setBackgroundColor(TvUiKit.COLOR_BG_TOPBAR);
+        topBar.setClipChildren(false);
+        topBar.setClipToPadding(false);
         topBar.setPadding(TvUiKit.dp(this, 24), TvUiKit.dp(this, 12),
                 TvUiKit.dp(this, 24), TvUiKit.dp(this, 12));
 
@@ -204,6 +250,52 @@ public final class TvLibraryActivity extends Activity {
         titleLp.leftMargin = TvUiKit.dp(this, 10);
         topBar.addView(titleTv, titleLp);
 
+        // Top-right Source Management button (源管理, matching mobile Personal Center)
+        mSourceManageBtn = new LinearLayout(this);
+        mSourceManageBtn.setOrientation(LinearLayout.HORIZONTAL);
+        mSourceManageBtn.setGravity(Gravity.CENTER_VERTICAL);
+        mSourceManageBtn.setContentDescription("源管理");
+        mSourceManageBtn.setPadding(TvUiKit.dp(this, 13), TvUiKit.dp(this, 7),
+                TvUiKit.dp(this, 14), TvUiKit.dp(this, 7));
+        TvUiKit.bindTvFocusStyle(
+                mSourceManageBtn,
+                Color.parseColor("#232836"),
+                Color.parseColor("#30384C"),
+                Color.parseColor("#363F54"),
+                Color.WHITE,
+                16f,
+                1.04f
+        );
+
+        MobileUiKit.PlayerIconView srcIcon = new MobileUiKit.PlayerIconView(
+                this, MobileUiKit.PlayerIconView.ICON_SOURCES, 16f);
+        srcIcon.setIconColor(TvUiKit.COLOR_ACCENT_BRIGHT);
+        srcIcon.setClickable(false);
+        srcIcon.setFocusable(false);
+        srcIcon.setBackground(null);
+        mSourceManageBtn.addView(srcIcon, new LinearLayout.LayoutParams(
+                TvUiKit.dp(this, 18), TvUiKit.dp(this, 18)));
+
+        mSourceManageLabel = new TextView(this);
+        mSourceManageLabel.setText("源管理");
+        mSourceManageLabel.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
+        mSourceManageLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        mSourceManageLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        mSourceManageLabel.setSingleLine(true);
+        LinearLayout.LayoutParams smLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        smLp.leftMargin = TvUiKit.dp(this, 6);
+        mSourceManageBtn.addView(mSourceManageLabel, smLp);
+
+        mSourceManageBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openConfigDialog();
+            }
+        });
+        topBar.addView(mSourceManageBtn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
         root.addView(topBar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -215,11 +307,15 @@ public final class TvLibraryActivity extends Activity {
         // 2. Scrollable Header (3 Metric Cards + Section Header Row)
         mTopScrollHeader = new LinearLayout(this);
         mTopScrollHeader.setOrientation(LinearLayout.VERTICAL);
+        mTopScrollHeader.setClipChildren(false);
+        mTopScrollHeader.setClipToPadding(false);
 
         LinearLayout metricsRow = new LinearLayout(this);
         metricsRow.setOrientation(LinearLayout.HORIZONTAL);
-        metricsRow.setPadding(TvUiKit.dp(this, 6), TvUiKit.dp(this, 14),
-                TvUiKit.dp(this, 6), TvUiKit.dp(this, 6));
+        metricsRow.setClipChildren(false);
+        metricsRow.setClipToPadding(false);
+        metricsRow.setPadding(TvUiKit.dp(this, 16), TvUiKit.dp(this, 14),
+                TvUiKit.dp(this, 16), TvUiKit.dp(this, 10));
 
         int[] iconTypes = new int[]{
                 MobileUiKit.PlayerIconView.ICON_HISTORY,
@@ -236,6 +332,7 @@ public final class TvLibraryActivity extends Activity {
         for (int i = 0; i < 3; i++) {
             final int section = i;
             LinearLayout card = new LinearLayout(this);
+            card.setId(View.generateViewId());
             card.setOrientation(LinearLayout.HORIZONTAL);
             card.setGravity(Gravity.CENTER);
             card.setPadding(TvUiKit.dp(this, 16), TvUiKit.dp(this, 14),
@@ -280,7 +377,7 @@ public final class TvLibraryActivity extends Activity {
             LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             if (i > 0) {
-                cardLp.leftMargin = TvUiKit.dp(this, 12);
+                cardLp.leftMargin = TvUiKit.dp(this, 16);
             }
             metricsRow.addView(card, cardLp);
         }
@@ -291,6 +388,8 @@ public final class TvLibraryActivity extends Activity {
         LinearLayout secRow = new LinearLayout(this);
         secRow.setOrientation(LinearLayout.HORIZONTAL);
         secRow.setGravity(Gravity.CENTER_VERTICAL);
+        secRow.setClipChildren(false);
+        secRow.setClipToPadding(false);
         secRow.setPadding(TvUiKit.dp(this, 6), TvUiKit.dp(this, 12),
                 TvUiKit.dp(this, 6), TvUiKit.dp(this, 8));
 
@@ -384,6 +483,7 @@ public final class TvLibraryActivity extends Activity {
 
         // 4. Unified Scrollable RecyclerView (Header + 2-column TV Grid)
         mRecyclerView = new RecyclerView(this);
+        mRecyclerView.setClipChildren(false);
         mRecyclerView.setClipToPadding(false);
         mRecyclerView.setItemAnimator(null);
         mRecyclerView.setPadding(TvUiKit.dp(this, 18), 0,
@@ -429,9 +529,40 @@ public final class TvLibraryActivity extends Activity {
         mMetricCounts[SECTION_HISTORY].setText(String.valueOf(mHistoryItems.size()));
         mMetricCounts[SECTION_FAVORITES].setText(String.valueOf(mFavoriteItems.size()));
         mMetricCounts[SECTION_DOWNLOADS].setText(String.valueOf(mDownloadItems.size()));
+        updateSourceManageLabel();
 
         updateMetricCardStyles();
         refreshSectionView();
+    }
+
+    private void updateSourceManageLabel() {
+        if (mSourceManageLabel != null) {
+            int activeSources = TVBoxSourceManager.getInstance(this).getActiveSubscriptionUrls().size();
+            mSourceManageLabel.setText(activeSources > 0 ? ("源管理 (" + activeSources + ")") : "源管理");
+        }
+    }
+
+    private void openConfigDialog() {
+        mActiveConfigDialog = new SourceConfigDialog(this, new SourceConfigDialog.Listener() {
+            @Override
+            public void onLoadSource(String urlOrPath, boolean append) {
+                Intent data = new Intent();
+                data.putExtra(EXTRA_RESULT_ACTION, ACTION_LOAD_SOURCE);
+                data.putExtra(EXTRA_RESULT_URL, urlOrPath);
+                data.putExtra(EXTRA_RESULT_APPEND, append);
+                setResult(RESULT_OK, data);
+                finish();
+            }
+
+            @Override
+            public void onActiveSourcesChanged() {
+                updateSourceManageLabel();
+                Intent data = new Intent();
+                data.putExtra(EXTRA_RESULT_ACTION, ACTION_ACTIVE_CHANGED);
+                setResult(RESULT_OK, data);
+            }
+        });
+        mActiveConfigDialog.show();
     }
 
     private void updateMetricCardStyles() {
@@ -487,6 +618,9 @@ public final class TvLibraryActivity extends Activity {
             mMetricLabels[i].setTextColor(sel ? activeColors[i] : TvUiKit.COLOR_TEXT_SECONDARY);
             mMetricLabels[i].setTypeface(sel ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
             mMetricCounts[i].setTextColor(sel ? Color.WHITE : TvUiKit.COLOR_TEXT_PRIMARY);
+        }
+        if (mSourceManageBtn != null && mMetricCards[mActiveSection] != null) {
+            mSourceManageBtn.setNextFocusDownId(mMetricCards[mActiveSection].getId());
         }
     }
 
@@ -1588,6 +1722,8 @@ public final class TvLibraryActivity extends Activity {
         @Override
         public SingleVH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
             FrameLayout container = new FrameLayout(parent.getContext());
+            container.setClipChildren(false);
+            container.setClipToPadding(false);
             container.setLayoutParams(new RecyclerView.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             return new SingleVH(container);

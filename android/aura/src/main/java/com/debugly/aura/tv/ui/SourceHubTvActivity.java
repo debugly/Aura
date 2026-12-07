@@ -57,12 +57,13 @@ public class SourceHubTvActivity extends Activity {
     // Top bar controls
     private LinearLayout mLibraryBtn;
     private View mLibraryDownloadDot;
+    private static final int REQ_LIBRARY = 1001;
+
     private TextView mRepoBtn;
     private TextView mSiteBtn;
     private EditText mSearchEdit;
     private TextView mSearchBtn;
     private TextView mLiveBtn;
-    private TextView mConfigBtn;
 
     // Category bar
     private HorizontalScrollView mCategoryScroll;
@@ -161,6 +162,7 @@ public class SourceHubTvActivity extends Activity {
                 if (mActiveConfigDialog != null && mActiveConfigDialog.isShowing()) {
                     mActiveConfigDialog.dismiss();
                 }
+                TvLibraryActivity.onRemoteSourceLoaded();
                 Toast.makeText(SourceHubTvActivity.this,
                         (append ? "手机推送追加源：" : "手机推送覆盖源：") + urlOrPath,
                         Toast.LENGTH_SHORT).show();
@@ -172,6 +174,7 @@ public class SourceHubTvActivity extends Activity {
                 if (mActiveConfigDialog != null && mActiveConfigDialog.isShowing()) {
                     mActiveConfigDialog.refreshFromRemote();
                 }
+                TvLibraryActivity.onRemoteActiveSourcesChanged();
                 List<String> remaining = TVBoxSourceManager.getInstance(SourceHubTvActivity.this).getActiveSubscriptionUrls();
                 if (remaining.isEmpty()) {
                     resetToEmptySourceState();
@@ -185,6 +188,7 @@ public class SourceHubTvActivity extends Activity {
                 if (mActiveConfigDialog != null && mActiveConfigDialog.isShowing()) {
                     mActiveConfigDialog.dismiss();
                 }
+                TvLibraryActivity.onRemoteSourceLoaded();
                 if (M3UParser.isM3UUrl(url)) {
                     setLoading(true, "正在解析手机推送的播放列表…");
                     M3UParser.parseM3UUrl(SourceHubTvActivity.this, url, isLive, new M3UParser.Callback() {
@@ -291,7 +295,10 @@ public class SourceHubTvActivity extends Activity {
         mLibraryBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                startActivity(new android.content.Intent(SourceHubTvActivity.this, TvLibraryActivity.class));
+                startActivityForResult(
+                        new android.content.Intent(SourceHubTvActivity.this, TvLibraryActivity.class),
+                        REQ_LIBRARY
+                );
             }
         });
         LinearLayout.LayoutParams libLp = new LinearLayout.LayoutParams(
@@ -405,19 +412,6 @@ public class SourceHubTvActivity extends Activity {
         liveLp.leftMargin = TvUiKit.dp(this, 10);
         topBar.addView(mLiveBtn, liveLp);
         setLiveButtonEnabled(false);
-
-        // Config Source button
-        mConfigBtn = TvUiKit.makeActionButton(this, "配置 JSON 源", true);
-        mConfigBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                openConfigDialog();
-            }
-        });
-        LinearLayout.LayoutParams cfgLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cfgLp.leftMargin = TvUiKit.dp(this, 8);
-        topBar.addView(mConfigBtn, cfgLp);
 
         root.addView(topBar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -593,7 +587,28 @@ public class SourceHubTvActivity extends Activity {
         if (mSearchEdit != null) mSearchEdit.setVisibility(v);
         if (mSearchBtn != null) mSearchBtn.setVisibility(v);
         if (mLiveBtn != null) mLiveBtn.setVisibility(v);
-        if (mConfigBtn != null) mConfigBtn.setVisibility(v);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_LIBRARY && resultCode == RESULT_OK && data != null) {
+            String action = data.getStringExtra(TvLibraryActivity.EXTRA_RESULT_ACTION);
+            if (TvLibraryActivity.ACTION_LOAD_SOURCE.equals(action)) {
+                String url = data.getStringExtra(TvLibraryActivity.EXTRA_RESULT_URL);
+                boolean append = data.getBooleanExtra(TvLibraryActivity.EXTRA_RESULT_APPEND, true);
+                if (!TextUtils.isEmpty(url)) {
+                    loadConfigFromUrl(url, false, append);
+                }
+            } else if (TvLibraryActivity.ACTION_ACTIVE_CHANGED.equals(action)) {
+                List<String> remaining = TVBoxSourceManager.getInstance(this).getActiveSubscriptionUrls();
+                if (remaining.isEmpty()) {
+                    resetToEmptySourceState();
+                } else {
+                    autoLoadLastSubscription();
+                }
+            }
+        }
     }
 
     private void clearDisplayedContent() {
