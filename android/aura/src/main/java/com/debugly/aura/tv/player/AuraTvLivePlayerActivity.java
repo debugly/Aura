@@ -110,7 +110,6 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
     private TextView mBannerGroupBadge;
     private TextView mBannerDecoderBadge;
     private TextView mBannerClockLabel;
-    private TextView mBannerHintLabel;
 
     // Left Dual-Column Channel Selector Drawer (OK / Single Tap)
     private LinearLayout mChannelSelectorOverlay;
@@ -465,15 +464,12 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         mBannerChannelLogo.setVisibility(View.GONE);
         mChannelInfoBanner.addView(mBannerChannelLogo, logoLp);
 
-        // Center Badges + Hint
-        LinearLayout centerCol = new LinearLayout(this);
-        centerCol.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams centerLp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-
+        // Center Badges
         LinearLayout titleRow = new LinearLayout(this);
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams centerLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
 
         mBannerGroupBadge = TvUiKit.makeBadge(this, "直播", TvUiKit.COLOR_LIVE_CYAN);
         titleRow.addView(mBannerGroupBadge);
@@ -484,18 +480,7 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         decLp.leftMargin = TvUiKit.dp(this, 8);
         titleRow.addView(mBannerDecoderBadge, decLp);
 
-        centerCol.addView(titleRow);
-
-        mBannerHintLabel = new TextView(this);
-        mBannerHintLabel.setText("上下键/数字键/滑动: 换台   ·   OK键/单击: 频道列表   ·   菜单键/长按OK/双击: 设置");
-        mBannerHintLabel.setTextColor(TvUiKit.COLOR_TEXT_SECONDARY);
-        mBannerHintLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hintLp.topMargin = TvUiKit.dp(this, 5);
-        centerCol.addView(mBannerHintLabel, hintLp);
-
-        mChannelInfoBanner.addView(centerCol, centerLp);
+        mChannelInfoBanner.addView(titleRow, centerLp);
 
         // Right Clock
         mBannerClockLabel = new TextView(this);
@@ -528,23 +513,30 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         ));
         mChannelSelectorOverlay.setVisibility(View.GONE);
         mChannelSelectorOverlay.setClickable(true);
+        mChannelSelectorOverlay.setClipChildren(false);
 
         // Left Column: Channel Categories / Groups (168dp)
         LinearLayout groupCol = new LinearLayout(this);
         groupCol.setOrientation(LinearLayout.VERTICAL);
         groupCol.setBackgroundColor(Color.parseColor("#E60A0D14"));
-        int colPad = TvUiKit.dp(this, 12);
-        groupCol.setPadding(colPad, TvUiKit.dp(this, 18), colPad, TvUiKit.dp(this, 18));
+        groupCol.setClipChildren(false);
+        groupCol.setClipToPadding(false);
+        int groupColPadH = TvUiKit.dp(this, 6);
+        groupCol.setPadding(groupColPadH, TvUiKit.dp(this, 18), groupColPadH, TvUiKit.dp(this, 12));
 
         TextView groupHeader = new TextView(this);
         groupHeader.setText("频道分类");
         groupHeader.setTextColor(TvUiKit.COLOR_TEXT_SECONDARY);
         groupHeader.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         groupHeader.setTypeface(Typeface.DEFAULT_BOLD);
-        groupHeader.setPadding(TvUiKit.dp(this, 8), 0, 0, TvUiKit.dp(this, 10));
+        groupHeader.setPadding(TvUiKit.dp(this, 14), 0, 0, TvUiKit.dp(this, 4));
         groupCol.addView(groupHeader);
 
         mGroupListView = new RecyclerView(this);
+        mGroupListView.setClipChildren(false);
+        mGroupListView.setClipToPadding(false);
+        int groupListPad = TvUiKit.dp(this, 6);
+        mGroupListView.setPadding(groupListPad, groupListPad, groupListPad, groupListPad);
         mGroupListView.setLayoutManager(new LinearLayoutManager(this));
         mGroupAdapter = new GroupAdapter();
         mGroupListView.setAdapter(mGroupAdapter);
@@ -560,15 +552,18 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         mChannelSelectorOverlay.addView(vDiv, new LinearLayout.LayoutParams(
                 TvUiKit.dp(this, 1), ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Right Column: Channels in Selected Group (295dp)
+        // Right Column: Channels in Selected Group (305dp)
         LinearLayout channelCol = new LinearLayout(this);
         channelCol.setOrientation(LinearLayout.VERTICAL);
-        channelCol.setPadding(TvUiKit.dp(this, 14), TvUiKit.dp(this, 18), TvUiKit.dp(this, 14), TvUiKit.dp(this, 14));
+        channelCol.setClipChildren(false);
+        channelCol.setClipToPadding(false);
+        int chColPadH = TvUiKit.dp(this, 6);
+        channelCol.setPadding(chColPadH, TvUiKit.dp(this, 18), chColPadH, TvUiKit.dp(this, 12));
 
         LinearLayout chHeaderRow = new LinearLayout(this);
         chHeaderRow.setOrientation(LinearLayout.HORIZONTAL);
         chHeaderRow.setGravity(Gravity.CENTER_VERTICAL);
-        chHeaderRow.setPadding(TvUiKit.dp(this, 4), 0, TvUiKit.dp(this, 4), TvUiKit.dp(this, 10));
+        chHeaderRow.setPadding(TvUiKit.dp(this, 12), 0, TvUiKit.dp(this, 12), TvUiKit.dp(this, 4));
 
         mSelectorGroupTitleLabel = new TextView(this);
         mSelectorGroupTitleLabel.setText("全部频道");
@@ -587,19 +582,16 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         channelCol.addView(chHeaderRow);
 
         mChannelListView = new RecyclerView(this);
+        mChannelListView.setClipChildren(false);
+        mChannelListView.setClipToPadding(false);
+        int chListPadH = TvUiKit.dp(this, 8);
+        int chListPadV = TvUiKit.dp(this, 6);
+        mChannelListView.setPadding(chListPadH, chListPadV, chListPadH, chListPadV);
         mChannelListView.setLayoutManager(new LinearLayoutManager(this));
         mChannelAdapter = new ChannelAdapter();
         mChannelListView.setAdapter(mChannelAdapter);
         channelCol.addView(mChannelListView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-
-        TextView footerHint = new TextView(this);
-        footerHint.setText("←/→ 切换分类与频道  ·  OK 选台  ·  返回 关闭");
-        footerHint.setTextColor(TvUiKit.COLOR_TEXT_MUTED);
-        footerHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
-        footerHint.setGravity(Gravity.CENTER);
-        footerHint.setPadding(0, TvUiKit.dp(this, 6), 0, 0);
-        channelCol.addView(footerHint);
 
         mChannelSelectorOverlay.addView(channelCol, new LinearLayout.LayoutParams(
                 TvUiKit.dp(this, 305), ViewGroup.LayoutParams.MATCH_PARENT));
