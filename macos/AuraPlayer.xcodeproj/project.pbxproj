@@ -34,12 +34,12 @@
 		DA0200012F69490000EDBE7F /* MRTVBoxModels.m in Sources */ = {isa = PBXBuildFile; fileRef = DA0200072F69490000EDBE7F /* MRTVBoxModels.m */; };
 		DA0200022F69490000EDBE7F /* MRTVBoxSourceManager.m in Sources */ = {isa = PBXBuildFile; fileRef = DA0200092F69490000EDBE7F /* MRTVBoxSourceManager.m */; };
 		DA0200032F69490000EDBE7F /* MRSourceHubPosterItem.m in Sources */ = {isa = PBXBuildFile; fileRef = DA02000B2F69490000EDBE7F /* MRSourceHubPosterItem.m */; };
-		DA0500032F69490000EDBE7F /* MRLibraryButton.m in Sources */ = {isa = PBXBuildFile; fileRef = DA05000B2F69490000EDBE7F /* MRLibraryButton.m */; };
-		DA0400032F69490000EDBE7F /* MREpisodeDownload.m in Sources */ = {isa = PBXBuildFile; fileRef = DA04000B2F69490000EDBE7F /* MREpisodeDownload.m */; };
-		DA0300032F69490000EDBE7F /* MRLibrary.m in Sources */ = {isa = PBXBuildFile; fileRef = DA03000B2F69490000EDBE7F /* MRLibrary.m */; };
 		DA0200042F69490000EDBE7F /* MRSourceHubDetailViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = DA02000D2F69490000EDBE7F /* MRSourceHubDetailViewController.m */; };
 		DA0200052F69490000EDBE7F /* MRSourceHubViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = DA02000F2F69490000EDBE7F /* MRSourceHubViewController.m */; };
 		DA0200132F69490000EDBE7F /* MRSourceHubConfigSheetViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = DA0200122F69490000EDBE7F /* MRSourceHubConfigSheetViewController.m */; };
+		DA0300032F69490000EDBE7F /* MRLibrary.m in Sources */ = {isa = PBXBuildFile; fileRef = DA03000B2F69490000EDBE7F /* MRLibrary.m */; };
+		DA0400032F69490000EDBE7F /* MREpisodeDownload.m in Sources */ = {isa = PBXBuildFile; fileRef = DA04000B2F69490000EDBE7F /* MREpisodeDownload.m */; };
+		DA0500032F69490000EDBE7F /* MRLibraryButton.m in Sources */ = {isa = PBXBuildFile; fileRef = DA05000B2F69490000EDBE7F /* MRLibraryButton.m */; };
 		DD0443E627E7749800CB946B /* MRActionProcessor+Private.m in Sources */ = {isa = PBXBuildFile; fileRef = DD0443DE27E7749800CB946B /* MRActionProcessor+Private.m */; };
 		DD0443E727E7749800CB946B /* MRActionProcessor.m in Sources */ = {isa = PBXBuildFile; fileRef = DD0443E027E7749800CB946B /* MRActionProcessor.m */; };
 		DD0443E827E7749800CB946B /* MRActionManager.m in Sources */ = {isa = PBXBuildFile; fileRef = DD0443E227E7749800CB946B /* MRActionManager.m */; };
@@ -118,19 +118,19 @@
 		DA0200082F69490000EDBE7F /* MRTVBoxSourceManager.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MRTVBoxSourceManager.h; sourceTree = "<group>"; };
 		DA0200092F69490000EDBE7F /* MRTVBoxSourceManager.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MRTVBoxSourceManager.m; sourceTree = "<group>"; };
 		DA02000A2F69490000EDBE7F /* MRSourceHubPosterItem.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MRSourceHubPosterItem.h; sourceTree = "<group>"; };
-		DA05000A2F69490000EDBE7F /* MRLibraryButton.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MRLibraryButton.h; sourceTree = "<group>"; };
-		DA04000A2F69490000EDBE7F /* MREpisodeDownload.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MREpisodeDownload.h; sourceTree = "<group>"; };
-		DA03000A2F69490000EDBE7F /* MRLibrary.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MRLibrary.h; sourceTree = "<group>"; };
 		DA02000B2F69490000EDBE7F /* MRSourceHubPosterItem.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MRSourceHubPosterItem.m; sourceTree = "<group>"; };
-		DA05000B2F69490000EDBE7F /* MRLibraryButton.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MRLibraryButton.m; sourceTree = "<group>"; };
-		DA04000B2F69490000EDBE7F /* MREpisodeDownload.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MREpisodeDownload.m; sourceTree = "<group>"; };
-		DA03000B2F69490000EDBE7F /* MRLibrary.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MRLibrary.m; sourceTree = "<group>"; };
 		DA02000C2F69490000EDBE7F /* MRSourceHubDetailViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MRSourceHubDetailViewController.h; sourceTree = "<group>"; };
 		DA02000D2F69490000EDBE7F /* MRSourceHubDetailViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MRSourceHubDetailViewController.m; sourceTree = "<group>"; };
 		DA02000E2F69490000EDBE7F /* MRSourceHubViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MRSourceHubViewController.h; sourceTree = "<group>"; };
 		DA02000F2F69490000EDBE7F /* MRSourceHubViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MRSourceHubViewController.m; sourceTree = "<group>"; };
 		DA0200112F69490000EDBE7F /* MRSourceHubConfigSheetViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MRSourceHubConfigSheetViewController.h; sourceTree = "<group>"; };
 		DA0200122F69490000EDBE7F /* MRSourceHubConfigSheetViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MRSourceHubConfigSheetViewController.m; sourceTree = "<group>"; };
+		DA03000A2F69490000EDBE7F /* MRLibrary.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MRLibrary.h; sourceTree = "<group>"; };
+		DA03000B2F69490000EDBE7F /* MRLibrary.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MRLibrary.m; sourceTree = "<group>"; };
+		DA04000A2F69490000EDBE7F /* MREpisodeDownload.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MREpisodeDownload.h; sourceTree = "<group>"; };
+		DA04000B2F69490000EDBE7F /* MREpisodeDownload.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MREpisodeDownload.m; sourceTree = "<group>"; };
+		DA05000A2F69490000EDBE7F /* MRLibraryButton.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MRLibraryButton.h; sourceTree = "<group>"; };
+		DA05000B2F69490000EDBE7F /* MRLibraryButton.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MRLibraryButton.m; sourceTree = "<group>"; };
 		DD0443DC27E7749800CB946B /* MRActionManager.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MRActionManager.h; sourceTree = "<group>"; };
 		DD0443DD27E7749800CB946B /* MRActionItem.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MRActionItem.h; sourceTree = "<group>"; };
 		DD0443DE27E7749800CB946B /* MRActionProcessor+Private.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = "MRActionProcessor+Private.m"; sourceTree = "<group>"; };
@@ -296,6 +296,10 @@
 		DD050F9425A43A1300F01E2F /* MRUtil */ = {
 			isa = PBXGroup;
 			children = (
+				DA0100032F69490000EDBE7F /* MRMediaItem.h */,
+				DA0100042F69490000EDBE7F /* MRMediaItem.m */,
+				DA0100052F69490000EDBE7F /* MRM3UParser.h */,
+				DA0100062F69490000EDBE7F /* MRM3UParser.m */,
 				C969BE4D27BDD34E008BC2AD /* MRUtil+SystemPanel.h */,
 				C969BE4C27BDD34E008BC2AD /* MRUtil+SystemPanel.m */,
 				C969BE4A27BDCD27008BC2AD /* MRGlobalNotification.h */,
@@ -341,10 +345,6 @@
 			children = (
 				DD9B138B22C23A79002D1D79 /* AppDelegate.h */,
 				DD9B138C22C23A79002D1D79 /* AppDelegate.m */,
-				DA0100032F69490000EDBE7F /* MRMediaItem.h */,
-				DA0100042F69490000EDBE7F /* MRMediaItem.m */,
-				DA0100052F69490000EDBE7F /* MRM3UParser.h */,
-				DA0100062F69490000EDBE7F /* MRM3UParser.m */,
 				C92F1A1F2DAE239C00540BD5 /* CustomView */,
 				C98E41692D9A281A0076F2F8 /* ViewController */,
 				DA0200102F69490000EDBE7F /* SourceHub */,
