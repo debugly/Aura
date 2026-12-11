@@ -10,6 +10,7 @@ import android.util.Log;
 import android.widget.Toast;
 
 import com.debugly.aura.tv.model.TVBoxModels.PlaylistItemMeta;
+import com.debugly.aura.tv.player.AuraTvLivePlayerActivity;
 import com.debugly.aura.tv.player.AuraTvPlayerActivity;
 import com.debugly.aura.tv.player.TvImageViewerActivity;
 
@@ -263,6 +264,7 @@ public final class RemoteCastReceiver {
                                  int start, String phoneName) {
         if (RemoteProtocol.MEDIA_IMAGE.equals(type)) {
             AuraTvPlayerActivity.finishActiveInstance();
+            AuraTvLivePlayerActivity.finishActiveInstance();
             Intent intent = new Intent(context, TvImageViewerActivity.class);
             intent.putStringArrayListExtra(TvImageViewerActivity.EXTRA_URLS, urls);
             intent.putStringArrayListExtra(TvImageViewerActivity.EXTRA_TITLES, titles);
@@ -275,6 +277,7 @@ public final class RemoteCastReceiver {
         }
         TvImageViewerActivity.finishActiveInstance();
         AuraTvPlayerActivity.finishActiveInstance();
+        AuraTvLivePlayerActivity.finishActiveInstance();
         List<PlaylistItemMeta> playlist = new ArrayList<>();
         for (int i = 0; i < urls.size(); i++) {
             String title = titles.get(i);

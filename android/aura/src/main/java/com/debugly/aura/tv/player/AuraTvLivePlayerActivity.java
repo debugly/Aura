@@ -83,7 +83,21 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         sPendingLivePlaylist = channels != null ? new ArrayList<>(channels) : new ArrayList<PlaylistItemMeta>();
         sPendingStartIndex = startIndex;
         Intent intent = new Intent(context, AuraTvLivePlayerActivity.class);
+        if (!(context instanceof Activity)) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        }
         context.startActivity(intent);
+    }
+
+    private static java.lang.ref.WeakReference<AuraTvLivePlayerActivity> sActiveInstance;
+
+    /** Closes the currently open live player (used before a remote cast replaces it). */
+    public static void finishActiveInstance() {
+        AuraTvLivePlayerActivity act = sActiveInstance != null ? sActiveInstance.get() : null;
+        if (act != null && !act.isFinishing()) {
+            act.finish();
+        }
+        sActiveInstance = null;
     }
 
     // Core Player & Surface
@@ -216,6 +230,7 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        sActiveInstance = new java.lang.ref.WeakReference<>(this);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         getWindow().setFlags(
                 WindowManager.LayoutParams.FLAG_FULLSCREEN | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
@@ -2226,6 +2241,9 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
 
     @Override
     protected void onDestroy() {
+        if (sActiveInstance != null && sActiveInstance.get() == this) {
+            sActiveInstance = null;
+        }
         unregisterPredictiveBackHandler();
         releasePlayer();
         super.onDestroy();
