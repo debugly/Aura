@@ -1941,6 +1941,10 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         updateTopBarTitle(item);
         updateVodActionButtons();
         mPlaylistAdapter.notifyDataSetChanged();
+        mCurrentTimeLabel.setText("00:00");
+        mTotalTimeLabel.setText("00:00");
+        mSeekBar.setProgress(0);
+        mSeekBar.setEnabled(false);
         mBufferingSpinner.setVisibility(View.VISIBLE);
 
         final int request = ++mPlaybackRequest;
@@ -2709,8 +2713,8 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
                 }
             }
         } else {
-            mTotalTimeLabel.setText("直播");
-            mSeekBar.setProgress(1000);
+            mTotalTimeLabel.setText("00:00");
+            mSeekBar.setProgress(0);
             mSeekBar.setEnabled(false);
         }
     }

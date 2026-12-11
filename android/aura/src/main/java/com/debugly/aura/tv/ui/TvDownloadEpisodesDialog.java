@@ -94,12 +94,16 @@ public final class TvDownloadEpisodesDialog extends Dialog {
 
         Context ctx = getContext();
         FrameLayout overlay = new FrameLayout(ctx);
+        overlay.setClipChildren(false);
+        overlay.setClipToPadding(false);
         overlay.setBackgroundColor(Color.parseColor("#CC07090D"));
         overlay.setPadding(TvUiKit.dp(ctx, 88), TvUiKit.dp(ctx, 36),
                 TvUiKit.dp(ctx, 88), TvUiKit.dp(ctx, 36));
 
         LinearLayout card = new LinearLayout(ctx);
         card.setOrientation(LinearLayout.VERTICAL);
+        card.setClipChildren(false);
+        card.setClipToPadding(false);
         card.setBackground(TvUiKit.roundedRect(
                 Color.parseColor("#161922"),
                 TvUiKit.dp(ctx, 14),
@@ -113,6 +117,8 @@ public final class TvDownloadEpisodesDialog extends Dialog {
         LinearLayout header = new LinearLayout(ctx);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setClipChildren(false);
+        header.setClipToPadding(false);
 
         LinearLayout titleCol = new LinearLayout(ctx);
         titleCol.setOrientation(LinearLayout.VERTICAL);
@@ -177,12 +183,18 @@ public final class TvDownloadEpisodesDialog extends Dialog {
         card.addView(divider, divLp);
 
         // 3-column TV Episode Download Grid
+        FrameLayout gridWrap = new FrameLayout(ctx);
         mEpisodeGrid = new RecyclerView(ctx);
+        mEpisodeGrid.setClipToPadding(false);
+        int dlGridPad = TvUiKit.dp(ctx, 6);
+        mEpisodeGrid.setPadding(dlGridPad, dlGridPad, dlGridPad, dlGridPad);
         mEpisodeGrid.setItemAnimator(null);
         mEpisodeGrid.setLayoutManager(new GridLayoutManager(ctx, 3));
         mAdapter = new DownloadEpisodeAdapter();
         mEpisodeGrid.setAdapter(mAdapter);
-        card.addView(mEpisodeGrid, new LinearLayout.LayoutParams(
+        gridWrap.addView(mEpisodeGrid, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        card.addView(gridWrap, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         overlay.addView(card, new FrameLayout.LayoutParams(

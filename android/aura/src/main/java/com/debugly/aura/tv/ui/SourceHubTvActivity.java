@@ -461,8 +461,6 @@ public class SourceHubTvActivity extends Activity {
 
         // ==================== 3. Main Content Area (Poster Wall + Empty State + Spinner) ====================
         FrameLayout contentFrame = new FrameLayout(this);
-        contentFrame.setClipChildren(false);
-        contentFrame.setClipToPadding(false);
 
         mPosterGrid = new RecyclerView(this);
         mPosterGrid.setFocusable(false);

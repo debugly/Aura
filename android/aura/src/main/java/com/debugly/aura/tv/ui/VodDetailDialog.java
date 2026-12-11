@@ -96,6 +96,8 @@ public class VodDetailDialog extends Dialog {
 
         Context ctx = getContext();
         FrameLayout overlay = new FrameLayout(ctx);
+        overlay.setClipChildren(false);
+        overlay.setClipToPadding(false);
         overlay.setBackgroundColor(Color.parseColor("#BF07090D"));
         int padH = TvUiKit.dp(ctx, 72);
         int padV = TvUiKit.dp(ctx, 28);
@@ -103,6 +105,8 @@ public class VodDetailDialog extends Dialog {
 
         LinearLayout card = new LinearLayout(ctx);
         card.setOrientation(LinearLayout.VERTICAL);
+        card.setClipChildren(false);
+        card.setClipToPadding(false);
         card.setBackground(TvUiKit.roundedRect(
                 Color.parseColor("#161922"),
                 TvUiKit.dp(ctx, 14),
@@ -115,6 +119,8 @@ public class VodDetailDialog extends Dialog {
         // 1. Top Info Area: Poster on Left + Meta & Play button on Right
         LinearLayout topSection = new LinearLayout(ctx);
         topSection.setOrientation(LinearLayout.HORIZONTAL);
+        topSection.setClipChildren(false);
+        topSection.setClipToPadding(false);
 
         FrameLayout posterWrap = new FrameLayout(ctx);
         posterWrap.setBackground(TvUiKit.roundedRect(
@@ -133,12 +139,16 @@ public class VodDetailDialog extends Dialog {
         // Right metadata column
         LinearLayout infoCol = new LinearLayout(ctx);
         infoCol.setOrientation(LinearLayout.VERTICAL);
+        infoCol.setClipChildren(false);
+        infoCol.setClipToPadding(false);
         LinearLayout.LayoutParams infoColLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         infoColLp.leftMargin = TvUiKit.dp(ctx, 20);
 
         LinearLayout titleBar = new LinearLayout(ctx);
         titleBar.setOrientation(LinearLayout.HORIZONTAL);
         titleBar.setGravity(Gravity.CENTER_VERTICAL);
+        titleBar.setClipChildren(false);
+        titleBar.setClipToPadding(false);
 
         mTitleLabel = new TextView(ctx);
         mTitleLabel.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
@@ -201,6 +211,8 @@ public class VodDetailDialog extends Dialog {
         LinearLayout actionRow = new LinearLayout(ctx);
         actionRow.setOrientation(LinearLayout.HORIZONTAL);
         actionRow.setGravity(Gravity.CENTER_VERTICAL);
+        actionRow.setClipChildren(false);
+        actionRow.setClipToPadding(false);
 
         mPlayFirstBtn = TvUiKit.makeActionButton(ctx, "▶  立即播放", true);
         mPlayFirstBtn.setPadding(TvUiKit.dp(ctx, 20), TvUiKit.dp(ctx, 9), TvUiKit.dp(ctx, 20), TvUiKit.dp(ctx, 9));
@@ -271,16 +283,33 @@ public class VodDetailDialog extends Dialog {
         epHeader.setTypeface(Typeface.DEFAULT_BOLD);
         sourceHeaderRow.addView(epHeader);
 
-        HorizontalScrollView sourceScroll = new HorizontalScrollView(ctx);
+        final int srcScrollMarginPx = TvUiKit.dp(ctx, 12);
+        HorizontalScrollView sourceScroll = new HorizontalScrollView(ctx) {
+            @Override
+            protected int computeScrollDeltaToGetChildRectOnScreen(android.graphics.Rect rect) {
+                if (rect != null) {
+                    android.graphics.Rect expanded = new android.graphics.Rect(rect);
+                    expanded.left = Math.max(0, expanded.left - srcScrollMarginPx);
+                    expanded.right = expanded.right + srcScrollMarginPx;
+                    return super.computeScrollDeltaToGetChildRectOnScreen(expanded);
+                }
+                return super.computeScrollDeltaToGetChildRectOnScreen(rect);
+            }
+        };
         sourceScroll.setHorizontalScrollBarEnabled(false);
+        sourceScroll.setClipToPadding(false);
         mSourceTabContainer = new LinearLayout(ctx);
         mSourceTabContainer.setOrientation(LinearLayout.HORIZONTAL);
         mSourceTabContainer.setGravity(Gravity.CENTER_VERTICAL);
+        mSourceTabContainer.setClipChildren(false);
+        mSourceTabContainer.setClipToPadding(false);
+        int tabPad = TvUiKit.dp(ctx, 6);
+        mSourceTabContainer.setPadding(tabPad, tabPad, tabPad, tabPad);
         sourceScroll.addView(mSourceTabContainer);
 
         LinearLayout.LayoutParams srcScrollLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        srcScrollLp.leftMargin = TvUiKit.dp(ctx, 14);
+        srcScrollLp.leftMargin = TvUiKit.dp(ctx, 8);
         sourceHeaderRow.addView(sourceScroll, srcScrollLp);
         card.addView(sourceHeaderRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -292,6 +321,9 @@ public class VodDetailDialog extends Dialog {
         gridLp.topMargin = TvUiKit.dp(ctx, 10);
 
         mEpisodeGrid = new RecyclerView(ctx);
+        mEpisodeGrid.setClipToPadding(false);
+        int epGridPad = TvUiKit.dp(ctx, 4);
+        mEpisodeGrid.setPadding(epGridPad, epGridPad, epGridPad, epGridPad);
         mEpisodeGrid.setItemAnimator(null);
         mEpisodeGrid.setLayoutManager(new GridLayoutManager(ctx, 6));
         mEpisodeAdapter = new EpisodeAdapter();
