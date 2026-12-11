@@ -1343,9 +1343,10 @@ public class TVBoxSourceManager {
         }
         String lower = urlString.toLowerCase(Locale.US);
         String[] exts = new String[]{
-                ".m3u8", ".mp4", ".flv", ".mkv", ".ts", ".mov",
+                ".m3u8", ".mp4", ".flv", ".mkv", ".ts", ".mov", ".webm", ".avi", ".wmv",
+                ".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".opus", ".ape", ".wma", ".amr",
                 "rtmp://", "rtsp://", "rtp://", "udp://", "mms://",
-                "/rtp/", "/udp/"
+                "/rtp/", "/udp/", "/aura-share/"
         };
         for (String ext : exts) {
             if (lower.contains(ext)) {

@@ -573,6 +573,8 @@ public final class MobileUiKit {
         public static final int ICON_TRASH = 19;
         public static final int ICON_CHEVRON_RIGHT = 20;
         public static final int ICON_REFRESH = 21;
+        public static final int ICON_CAST = 22;
+        public static final int ICON_SCAN = 23;
 
         private int mIconType;
         private final float mIconSizePx;
@@ -976,6 +978,56 @@ public final class MobileUiKit {
                     mPath.moveTo(ox + 18.9f * scale, oy + 5.4f * scale);
                     mPath.lineTo(ox + 18.5f * scale, oy + 8.9f * scale);
                     mPath.lineTo(ox + 15.0f * scale, oy + 8.5f * scale);
+                    break;
+                }
+
+                case ICON_CAST: {
+                    // Screen frame (top-left, top-right, right, bottom-right)
+                    mPath.moveTo(ox + 3.5f * scale, oy + 9.2f * scale);
+                    mPath.lineTo(ox + 3.5f * scale, oy + 7.0f * scale);
+                    mPath.quadTo(ox + 3.5f * scale, oy + 5.2f * scale, ox + 5.3f * scale, oy + 5.2f * scale);
+                    mPath.lineTo(ox + 18.7f * scale, oy + 5.2f * scale);
+                    mPath.quadTo(ox + 20.5f * scale, oy + 5.2f * scale, ox + 20.5f * scale, oy + 7.0f * scale);
+                    mPath.lineTo(ox + 20.5f * scale, oy + 17.0f * scale);
+                    mPath.quadTo(ox + 20.5f * scale, oy + 18.8f * scale, ox + 18.7f * scale, oy + 18.8f * scale);
+                    mPath.lineTo(ox + 13.8f * scale, oy + 18.8f * scale);
+
+                    // Cast signal arcs from bottom-left corner
+                    float ax = ox + 3.5f * scale;
+                    float ay = oy + 18.8f * scale;
+                    mTmpRect.set(ax - 3.6f * scale, ay - 3.6f * scale, ax + 3.6f * scale, ay + 3.6f * scale);
+                    mPath.addArc(mTmpRect, 270f, 90f);
+                    mTmpRect.set(ax - 7.0f * scale, ay - 7.0f * scale, ax + 7.0f * scale, ay + 7.0f * scale);
+                    mPath.addArc(mTmpRect, 270f, 90f);
+                    mPath.addCircle(ax + 0.6f * scale, ay - 0.6f * scale, 0.7f * scale, Path.Direction.CW);
+                    break;
+                }
+
+                case ICON_SCAN: {
+                    // Four corner brackets
+                    mPath.moveTo(ox + 4.2f * scale, oy + 8.4f * scale);
+                    mPath.lineTo(ox + 4.2f * scale, oy + 5.8f * scale);
+                    mPath.quadTo(ox + 4.2f * scale, oy + 4.2f * scale, ox + 5.8f * scale, oy + 4.2f * scale);
+                    mPath.lineTo(ox + 8.4f * scale, oy + 4.2f * scale);
+
+                    mPath.moveTo(ox + 15.6f * scale, oy + 4.2f * scale);
+                    mPath.lineTo(ox + 18.2f * scale, oy + 4.2f * scale);
+                    mPath.quadTo(ox + 19.8f * scale, oy + 4.2f * scale, ox + 19.8f * scale, oy + 5.8f * scale);
+                    mPath.lineTo(ox + 19.8f * scale, oy + 8.4f * scale);
+
+                    mPath.moveTo(ox + 19.8f * scale, oy + 15.6f * scale);
+                    mPath.lineTo(ox + 19.8f * scale, oy + 18.2f * scale);
+                    mPath.quadTo(ox + 19.8f * scale, oy + 19.8f * scale, ox + 18.2f * scale, oy + 19.8f * scale);
+                    mPath.lineTo(ox + 15.6f * scale, oy + 19.8f * scale);
+
+                    mPath.moveTo(ox + 8.4f * scale, oy + 19.8f * scale);
+                    mPath.lineTo(ox + 5.8f * scale, oy + 19.8f * scale);
+                    mPath.quadTo(ox + 4.2f * scale, oy + 19.8f * scale, ox + 4.2f * scale, oy + 18.2f * scale);
+                    mPath.lineTo(ox + 4.2f * scale, oy + 15.6f * scale);
+
+                    // Center scan line
+                    mPath.moveTo(ox + 6.2f * scale, oy + 12.0f * scale);
+                    mPath.lineTo(ox + 17.8f * scale, oy + 12.0f * scale);
                     break;
                 }
 

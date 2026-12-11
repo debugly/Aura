@@ -107,7 +107,21 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         sPendingStartIndex = startIndex;
         sPendingDefaultLive = false;
         Intent intent = new Intent(context, AuraTvPlayerActivity.class);
+        if (!(context instanceof Activity)) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        }
         context.startActivity(intent);
+    }
+
+    private static java.lang.ref.WeakReference<AuraTvPlayerActivity> sActiveInstance;
+
+    /** Closes the currently open VOD player (used before a remote cast replaces it). */
+    public static void finishActiveInstance() {
+        AuraTvPlayerActivity act = sActiveInstance != null ? sActiveInstance.get() : null;
+        if (act != null && !act.isFinishing()) {
+            act.finish();
+        }
+        sActiveInstance = null;
     }
 
     // Core Player & Surface
@@ -293,6 +307,7 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        sActiveInstance = new java.lang.ref.WeakReference<>(this);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         getWindow().setFlags(
                 WindowManager.LayoutParams.FLAG_FULLSCREEN | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
@@ -3248,6 +3263,9 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
 
     @Override
     protected void onDestroy() {
+        if (sActiveInstance != null && sActiveInstance.get() == this) {
+            sActiveInstance = null;
+        }
         unregisterPredictiveBackHandler();
         releasePlayer();
         super.onDestroy();

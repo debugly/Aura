@@ -6,6 +6,7 @@ import android.os.Looper;
 import android.text.TextUtils;
 import android.util.Log;
 
+import com.debugly.aura.remote.RemoteCastReceiver;
 import com.debugly.aura.tv.model.TVBoxModels.Site;
 import com.debugly.aura.tv.model.TVBoxModels.SubscriptionEntry;
 import com.debugly.aura.tv.model.TVBoxModels.TVBoxConfig;
@@ -239,7 +240,11 @@ public class AuraConfigHttpServer {
                 bodyStr = new String(bodyBytes, 0, readTotal, StandardCharsets.UTF_8);
             }
 
-            if ("OPTIONS".equals(method)) {
+            RemoteCastReceiver.Response remoteResp = "OPTIONS".equals(method)
+                    ? null : RemoteCastReceiver.handle(mAppContext, method, path, bodyStr);
+            if (remoteResp != null) {
+                sendResponse(out, remoteResp.status, remoteResp.contentType, remoteResp.body);
+            } else if ("OPTIONS".equals(method)) {
                 sendResponse(out, 200, "text/plain; charset=utf-8", "OK");
             } else if ("GET".equals(method) && ("/".equals(path) || "/index.html".equals(path))) {
                 sendResponse(out, 200, "text/html; charset=utf-8", buildWebPageHtml());
@@ -425,7 +430,13 @@ public class AuraConfigHttpServer {
 
     private void sendResponse(OutputStream out, int statusCode, String contentType, String body) throws Exception {
         byte[] bytes = body != null ? body.getBytes(StandardCharsets.UTF_8) : new byte[0];
-        String statusText = (statusCode == 200) ? "OK" : ((statusCode == 400) ? "Bad Request" : "Not Found");
+        String statusText;
+        switch (statusCode) {
+            case 200: statusText = "OK"; break;
+            case 400: statusText = "Bad Request"; break;
+            case 403: statusText = "Forbidden"; break;
+            default: statusText = "Not Found"; break;
+        }
         String headers = "HTTP/1.1 " + statusCode + " " + statusText + "\r\n"
                 + "Content-Type: " + contentType + "\r\n"
                 + "Content-Length: " + bytes.length + "\r\n"
