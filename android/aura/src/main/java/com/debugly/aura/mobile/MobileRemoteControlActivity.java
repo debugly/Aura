@@ -1,0 +1,1111 @@
+package com.debugly.aura.mobile;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.content.ClipData;
+import android.content.ContentResolver;
+import android.content.Intent;
+import android.database.Cursor;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.media.ExifInterface;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.MediaStore;
+import android.provider.OpenableColumns;
+import android.text.TextUtils;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import com.debugly.aura.mobile.MobileDownloadManager.DownloadAlbumGroup;
+import com.debugly.aura.mobile.MobileDownloadManager.DownloadTask;
+import com.debugly.aura.remote.PairedDeviceStore;
+import com.debugly.aura.remote.PairedDeviceStore.PairedDevice;
+import com.debugly.aura.remote.QrScanActivity;
+import com.debugly.aura.remote.RemoteCastClient;
+import com.debugly.aura.remote.RemoteCastClient.CastItem;
+import com.debugly.aura.remote.RemoteMediaShareServer;
+import com.debugly.aura.remote.RemoteProtocol;
+import com.debugly.aura.tv.source.TVBoxSourceManager;
+
+import java.io.File;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * Mobile Remote Control hub:
+ * - Top-right QR scanner to pair with one or more Android TV / macOS Aura receivers
+ * - Manage paired devices (multiple devices supported; chooser appears on push when > 1)
+ * - Push phone's completed offline downloaded episodes (grouped by album) directly to receiver
+ * - Push gallery videos & photos, local music, and phone storage videos/photos/audio
+ */
+public final class MobileRemoteControlActivity extends Activity {
+
+    private static final int REQ_SCAN_QR = 5101;
+    private static final int REQ_PICK_GALLERY_VIDEO = 5102;
+    private static final int REQ_PICK_GALLERY_PHOTO = 5103;
+    private static final int REQ_PICK_LOCAL_AUDIO = 5104;
+    private static final int REQ_PICK_STORAGE_MEDIA = 5105;
+
+    private interface DeviceTargetCallback {
+        void onDeviceChosen(PairedDevice device);
+    }
+
+    private LinearLayout mHeaderBar;
+    private TextView mPairedSectionTitle;
+    private LinearLayout mPairedDevicesContainer;
+    private TextView mDownloadsSectionTitle;
+    private LinearLayout mDownloadsContainer;
+
+    private final Set<String> mExpandedAlbums = new HashSet<>();
+    private boolean mInitialExpandDone = false;
+
+    private final MobileDownloadManager.DownloadListener mDownloadListener =
+            new MobileDownloadManager.DownloadListener() {
+                @Override
+                public void onDownloadsChanged() {
+                    refreshDownloadsSection();
+                }
+            };
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        MobileUiKit.setupEdgeToEdgeBars(this, false);
+        buildUI();
+        refreshAll();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        MobileDownloadManager.getInstance(this).addListener(mDownloadListener);
+        refreshAll();
+    }
+
+    @Override
+    protected void onStop() {
+        MobileDownloadManager.getInstance(this).removeListener(mDownloadListener);
+        super.onStop();
+    }
+
+    private void buildUI() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(MobileUiKit.COLOR_BG_CANVAS);
+
+        // 1. Top Navigation Bar (Back + Title + Top-Right Scan QR button)
+        mHeaderBar = new LinearLayout(this);
+        mHeaderBar.setOrientation(LinearLayout.HORIZONTAL);
+        mHeaderBar.setGravity(Gravity.CENTER_VERTICAL);
+        mHeaderBar.setBackgroundColor(MobileUiKit.COLOR_BG_SURFACE);
+        int statusH = MobileUiKit.getStatusBarHeight(this);
+        mHeaderBar.setPadding(
+                MobileUiKit.dp(this, 10),
+                statusH + MobileUiKit.dp(this, 8),
+                MobileUiKit.dp(this, 14),
+                MobileUiKit.dp(this, 10)
+        );
+
+        MobileUiKit.PlayerIconView backBtn = MobileUiKit.makeIosBackButton(this);
+        backBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                finish();
+            }
+        });
+        mHeaderBar.addView(backBtn, new LinearLayout.LayoutParams(
+                MobileUiKit.dp(this, 36), MobileUiKit.dp(this, 36)));
+
+        TextView titleTv = new TextView(this);
+        titleTv.setText("远程控制");
+        titleTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
+        titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        titleLp.leftMargin = MobileUiKit.dp(this, 6);
+        mHeaderBar.addView(titleTv, titleLp);
+
+        LinearLayout scanBtn = new LinearLayout(this);
+        scanBtn.setOrientation(LinearLayout.HORIZONTAL);
+        scanBtn.setGravity(Gravity.CENTER_VERTICAL);
+        scanBtn.setClickable(true);
+        scanBtn.setContentDescription("扫码配对");
+        scanBtn.setPadding(MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 7),
+                MobileUiKit.dp(this, 13), MobileUiKit.dp(this, 7));
+        scanBtn.setBackground(MobileUiKit.rippleRounded(
+                MobileUiKit.COLOR_ACCENT,
+                MobileUiKit.dp(this, 18),
+                MobileUiKit.COLOR_ACCENT_BRIGHT,
+                MobileUiKit.dp(this, 1)
+        ));
+
+        MobileUiKit.PlayerIconView scanIcon = new MobileUiKit.PlayerIconView(
+                this, MobileUiKit.PlayerIconView.ICON_SCAN, 16f);
+        scanIcon.setIconColor(Color.WHITE);
+        scanIcon.setClickable(false);
+        scanIcon.setFocusable(false);
+        scanIcon.setBackground(null);
+        scanBtn.addView(scanIcon, new LinearLayout.LayoutParams(
+                MobileUiKit.dp(this, 18), MobileUiKit.dp(this, 18)));
+
+        TextView scanLabel = new TextView(this);
+        scanLabel.setText("扫码");
+        scanLabel.setTextColor(Color.WHITE);
+        scanLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        scanLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout.LayoutParams slLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slLp.leftMargin = MobileUiKit.dp(this, 5);
+        scanBtn.addView(scanLabel, slLp);
+
+        scanBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                launchQrScanner();
+            }
+        });
+        mHeaderBar.addView(scanBtn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, MobileUiKit.dp(this, 36)));
+
+        root.addView(mHeaderBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        View div = new View(this);
+        div.setBackgroundColor(MobileUiKit.COLOR_DIVIDER);
+        root.addView(div, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, MobileUiKit.dp(this, 1)));
+
+        // 2. Scrollable Body
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        int padH = MobileUiKit.dp(this, 14);
+        int navH = MobileUiKit.getNavBarHeight(this);
+        content.setPadding(padH, MobileUiKit.dp(this, 14), padH, navH + MobileUiKit.dp(this, 28));
+
+        // Section A: Paired Devices
+        mPairedSectionTitle = makeSectionTitle("已配对设备");
+        content.addView(mPairedSectionTitle);
+
+        mPairedDevicesContainer = new LinearLayout(this);
+        mPairedDevicesContainer.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams pdLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pdLp.topMargin = MobileUiKit.dp(this, 8);
+        content.addView(mPairedDevicesContainer, pdLp);
+
+        // Section B: Push Phone Gallery & Local Storage Media
+        TextView mediaTitle = makeSectionTitle("推送手机相册与本地文件");
+        LinearLayout.LayoutParams mtLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mtLp.topMargin = MobileUiKit.dp(this, 18);
+        content.addView(mediaTitle, mtLp);
+
+        content.addView(buildLocalMediaGrid(), makeTopMarginLp(8));
+
+        // Section C: Offline Downloaded Episodes (Push to play)
+        mDownloadsSectionTitle = makeSectionTitle("手机已下载剧集 · 点击推送播放");
+        LinearLayout.LayoutParams dtLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dtLp.topMargin = MobileUiKit.dp(this, 20);
+        content.addView(mDownloadsSectionTitle, dtLp);
+
+        mDownloadsContainer = new LinearLayout(this);
+        mDownloadsContainer.setOrientation(LinearLayout.VERTICAL);
+        content.addView(mDownloadsContainer, makeTopMarginLp(8));
+
+        scroll.addView(content, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        setContentView(root);
+    }
+
+    private LinearLayout buildLocalMediaGrid() {
+        LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout row1 = new LinearLayout(this);
+        row1.setOrientation(LinearLayout.HORIZONTAL);
+        row1.addView(makeMediaPickCard("🎬", "相册视频", "推送相册视频",
+                MobileUiKit.COLOR_ACCENT_BRIGHT, new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        openMediaPicker(REQ_PICK_GALLERY_VIDEO, "video/*", null, "选择相册视频");
+                    }
+                }), makeGridCellLp(false));
+        row1.addView(makeMediaPickCard("🖼️", "相册照片", "多选照片投屏",
+                MobileUiKit.COLOR_SUCCESS, new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        openMediaPicker(REQ_PICK_GALLERY_PHOTO, "image/*", null, "选择相册照片");
+                    }
+                }), makeGridCellLp(true));
+        grid.addView(row1);
+
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        row2.addView(makeMediaPickCard("🎵", "本地音乐", "推送本地音频",
+                MobileUiKit.COLOR_WARNING, new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        openMediaPicker(REQ_PICK_LOCAL_AUDIO, "audio/*", null, "选择本地音乐");
+                    }
+                }), makeGridCellLp(false));
+        row2.addView(makeMediaPickCard("📁", "手机存储", "视频/图片/音乐",
+                MobileUiKit.COLOR_LIVE_CYAN, new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        openMediaPicker(REQ_PICK_STORAGE_MEDIA, "*/*",
+                                new String[]{"video/*", "image/*", "audio/*"}, "选择存储中的媒体文件");
+                    }
+                }), makeGridCellLp(true));
+        LinearLayout.LayoutParams r2Lp = makeTopMarginLp(9);
+        grid.addView(row2, r2Lp);
+
+        return grid;
+    }
+
+    private LinearLayout makeMediaPickCard(String emoji, String title, String subtitle,
+                                           int tintColor, View.OnClickListener onClick) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setClickable(true);
+        int pad = MobileUiKit.dp(this, 12);
+        card.setPadding(pad, MobileUiKit.dp(this, 12), pad, MobileUiKit.dp(this, 12));
+        card.setBackground(MobileUiKit.rippleRounded(
+                MobileUiKit.COLOR_BG_SURFACE,
+                MobileUiKit.dp(this, 12),
+                MobileUiKit.COLOR_BORDER_SUBTLE,
+                MobileUiKit.dp(this, 1)
+        ));
+
+        TextView iconBadge = new TextView(this);
+        iconBadge.setText(emoji);
+        iconBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
+        iconBadge.setGravity(Gravity.CENTER);
+        iconBadge.setBackground(MobileUiKit.roundedRect(
+                Color.argb(36, Color.red(tintColor), Color.green(tintColor), Color.blue(tintColor)),
+                MobileUiKit.dp(this, 10),
+                Color.argb(72, Color.red(tintColor), Color.green(tintColor), Color.blue(tintColor)),
+                MobileUiKit.dp(this, 1)
+        ));
+        card.addView(iconBadge, new LinearLayout.LayoutParams(
+                MobileUiKit.dp(this, 38), MobileUiKit.dp(this, 38)));
+
+        LinearLayout textCol = new LinearLayout(this);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams tcLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tcLp.leftMargin = MobileUiKit.dp(this, 10);
+
+        TextView tTv = new TextView(this);
+        tTv.setText(title);
+        tTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+        tTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        tTv.setTypeface(Typeface.DEFAULT_BOLD);
+        tTv.setSingleLine(true);
+        textCol.addView(tTv);
+
+        TextView sTv = new TextView(this);
+        sTv.setText(subtitle);
+        sTv.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
+        sTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        sTv.setSingleLine(true);
+        sTv.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sLp.topMargin = MobileUiKit.dp(this, 2);
+        textCol.addView(sTv, sLp);
+
+        card.addView(textCol, tcLp);
+        card.setOnClickListener(onClick);
+        return card;
+    }
+
+    private void refreshAll() {
+        refreshPairedDevicesSection();
+        refreshDownloadsSection();
+    }
+
+    private void refreshPairedDevicesSection() {
+        List<PairedDevice> devices = PairedDeviceStore.getInstance(this).getDevices();
+        mPairedSectionTitle.setText(devices.isEmpty()
+                ? "已配对设备" : ("已配对设备 (" + devices.size() + ")"));
+        mPairedDevicesContainer.removeAllViews();
+
+        if (devices.isEmpty()) {
+            LinearLayout emptyCard = new LinearLayout(this);
+            emptyCard.setOrientation(LinearLayout.VERTICAL);
+            emptyCard.setGravity(Gravity.CENTER_HORIZONTAL);
+            int pad = MobileUiKit.dp(this, 18);
+            emptyCard.setPadding(pad, MobileUiKit.dp(this, 18), pad, MobileUiKit.dp(this, 18));
+            emptyCard.setBackground(MobileUiKit.roundedRect(
+                    MobileUiKit.COLOR_BG_SURFACE,
+                    MobileUiKit.dp(this, 13),
+                    MobileUiKit.COLOR_BORDER_SUBTLE,
+                    MobileUiKit.dp(this, 1)
+            ));
+
+            TextView emptyTitle = new TextView(this);
+            emptyTitle.setText("尚未配对任何播放设备");
+            emptyTitle.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+            emptyTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+            emptyTitle.setTypeface(Typeface.DEFAULT_BOLD);
+            emptyCard.addView(emptyTitle);
+
+            TextView emptySub = new TextView(this);
+            emptySub.setText("在电视或 Mac 端打开「个人中心 → 远程控制」，使用右上角扫码配对（支持同时保存多个设备）");
+            emptySub.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+            emptySub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            emptySub.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams esLp = makeTopMarginLp(6);
+            emptyCard.addView(emptySub, esLp);
+
+            TextView quickScanBtn = MobileUiKit.makePillButton(this, "立即扫码配对", true);
+            quickScanBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    launchQrScanner();
+                }
+            });
+            LinearLayout.LayoutParams qsLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            qsLp.topMargin = MobileUiKit.dp(this, 12);
+            emptyCard.addView(quickScanBtn, qsLp);
+
+            mPairedDevicesContainer.addView(emptyCard);
+            return;
+        }
+
+        for (int i = 0; i < devices.size(); i++) {
+            final PairedDevice dev = devices.get(i);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            int pad = MobileUiKit.dp(this, 12);
+            row.setPadding(pad, MobileUiKit.dp(this, 11), pad, MobileUiKit.dp(this, 11));
+            row.setBackground(MobileUiKit.roundedRect(
+                    MobileUiKit.COLOR_BG_SURFACE,
+                    MobileUiKit.dp(this, 12),
+                    i == 0 ? Color.parseColor("#5522D3EE") : MobileUiKit.COLOR_BORDER_SUBTLE,
+                    MobileUiKit.dp(this, 1)
+            ));
+
+            boolean isMac = RemoteProtocol.PLATFORM_MACOS.equals(dev.platform);
+            TextView badge = MobileUiKit.makeTag(this, isMac ? "Mac" : "TV",
+                    isMac ? MobileUiKit.COLOR_ACCENT_BRIGHT : MobileUiKit.COLOR_LIVE_CYAN);
+            row.addView(badge);
+
+            LinearLayout infoCol = new LinearLayout(this);
+            infoCol.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            icLp.leftMargin = MobileUiKit.dp(this, 10);
+
+            TextView nameTv = new TextView(this);
+            nameTv.setText(dev.name);
+            nameTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+            nameTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+            nameTv.setTypeface(Typeface.DEFAULT_BOLD);
+            nameTv.setSingleLine(true);
+            nameTv.setEllipsize(TextUtils.TruncateAt.END);
+            infoCol.addView(nameTv);
+
+            TextView addrTv = new TextView(this);
+            addrTv.setText(dev.addressLabel() + " · " + dev.platformLabel());
+            addrTv.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
+            addrTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            addrTv.setSingleLine(true);
+            LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            aLp.topMargin = MobileUiKit.dp(this, 2);
+            infoCol.addView(addrTv, aLp);
+            row.addView(infoCol, icLp);
+
+            TextView removeBtn = MobileUiKit.makeIconChip(this, "移除",
+                    MobileUiKit.COLOR_DANGER, Color.parseColor("#1AFF453A"), Color.parseColor("#44FF453A"));
+            removeBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    confirmRemoveDevice(dev);
+                }
+            });
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rLp.leftMargin = MobileUiKit.dp(this, 8);
+            row.addView(removeBtn, rLp);
+
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i > 0) rowLp.topMargin = MobileUiKit.dp(this, 8);
+            mPairedDevicesContainer.addView(row, rowLp);
+        }
+    }
+
+    private void refreshDownloadsSection() {
+        List<DownloadTask> all = MobileDownloadManager.getInstance(this).getAllTasks();
+        List<DownloadTask> ready = new ArrayList<>();
+        for (DownloadTask t : all) {
+            if (t != null && t.isLocalFileReady()) {
+                ready.add(t);
+            }
+        }
+        List<DownloadAlbumGroup> albums = MobileDownloadManager.groupTasksByAlbum(ready);
+        if (!mInitialExpandDone && !albums.isEmpty()) {
+            mInitialExpandDone = true;
+            if (albums.size() <= 3) {
+                for (DownloadAlbumGroup g : albums) {
+                    mExpandedAlbums.add(g.albumKey);
+                }
+            } else {
+                mExpandedAlbums.add(albums.get(0).albumKey);
+            }
+        }
+
+        mDownloadsSectionTitle.setText(ready.isEmpty()
+                ? "手机已下载剧集"
+                : ("手机已下载剧集 (" + albums.size() + "部 · " + ready.size() + "集) · 点击推送播放"));
+        mDownloadsContainer.removeAllViews();
+
+        if (albums.isEmpty()) {
+            LinearLayout empty = new LinearLayout(this);
+            empty.setOrientation(LinearLayout.VERTICAL);
+            empty.setGravity(Gravity.CENTER_HORIZONTAL);
+            int pad = MobileUiKit.dp(this, 22);
+            empty.setPadding(pad, pad, pad, pad);
+            empty.setBackground(MobileUiKit.roundedRect(
+                    MobileUiKit.COLOR_BG_SURFACE,
+                    MobileUiKit.dp(this, 12),
+                    MobileUiKit.COLOR_BORDER_SUBTLE,
+                    MobileUiKit.dp(this, 1)
+            ));
+            TextView t = new TextView(this);
+            t.setText("手机上暂无已完成的离线下载剧集");
+            t.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+            empty.addView(t);
+
+            TextView s = new TextView(this);
+            s.setText("离线下载完成后会显示在这里，点击任意剧集即可通过局域网推送到配对的电视或 Mac 播放");
+            s.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
+            s.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            s.setGravity(Gravity.CENTER);
+            empty.addView(s, makeTopMarginLp(5));
+            mDownloadsContainer.addView(empty);
+            return;
+        }
+
+        for (int aIdx = 0; aIdx < albums.size(); aIdx++) {
+            final DownloadAlbumGroup album = albums.get(aIdx);
+            final boolean expanded = mExpandedAlbums.contains(album.albumKey);
+
+            LinearLayout albumBlock = new LinearLayout(this);
+            albumBlock.setOrientation(LinearLayout.VERTICAL);
+            albumBlock.setBackground(MobileUiKit.roundedRect(
+                    MobileUiKit.COLOR_BG_SURFACE,
+                    MobileUiKit.dp(this, 13),
+                    MobileUiKit.COLOR_BORDER_SUBTLE,
+                    MobileUiKit.dp(this, 1)
+            ));
+
+            // Album header row
+            LinearLayout header = new LinearLayout(this);
+            header.setOrientation(LinearLayout.HORIZONTAL);
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            header.setClickable(true);
+            int hPad = MobileUiKit.dp(this, 12);
+            header.setPadding(hPad, MobileUiKit.dp(this, 11), hPad, MobileUiKit.dp(this, 11));
+            header.setBackground(MobileUiKit.rippleRounded(
+                    Color.TRANSPARENT, MobileUiKit.dp(this, 13), 0, 0));
+
+            ImageView poster = new ImageView(this);
+            poster.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            poster.setBackgroundColor(MobileUiKit.COLOR_BG_ELEVATED);
+            MobileUiKit.clipToRoundedRect(poster, MobileUiKit.dp(this, 6));
+            String posterSource = album.posterPathOrUrl;
+            if (!TextUtils.isEmpty(posterSource)) {
+                TVBoxSourceManager.getInstance(this).loadImage(posterSource, poster);
+            }
+            header.addView(poster, new LinearLayout.LayoutParams(
+                    MobileUiKit.dp(this, 42), MobileUiKit.dp(this, 56)));
+
+            LinearLayout metaCol = new LinearLayout(this);
+            metaCol.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            mLp.leftMargin = MobileUiKit.dp(this, 11);
+
+            TextView albumTitle = new TextView(this);
+            albumTitle.setText(album.title);
+            albumTitle.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+            albumTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+            albumTitle.setTypeface(Typeface.DEFAULT_BOLD);
+            albumTitle.setSingleLine(true);
+            albumTitle.setEllipsize(TextUtils.TruncateAt.END);
+            metaCol.addView(albumTitle);
+
+            TextView albumSub = new TextView(this);
+            albumSub.setText("已离线 " + album.tasks.size() + " 集 · "
+                    + MobileDownloadManager.formatFileSize(album.totalDownloadedBytes));
+            albumSub.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+            albumSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            albumSub.setSingleLine(true);
+            metaCol.addView(albumSub, makeTopMarginLp(3));
+            header.addView(metaCol, mLp);
+
+            TextView chevron = new TextView(this);
+            chevron.setText(expanded ? "收起 ▾" : "展开 ▸");
+            chevron.setTextColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
+            chevron.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            chevron.setTypeface(Typeface.DEFAULT_BOLD);
+            header.addView(chevron);
+
+            header.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (mExpandedAlbums.contains(album.albumKey)) {
+                        mExpandedAlbums.remove(album.albumKey);
+                    } else {
+                        mExpandedAlbums.add(album.albumKey);
+                    }
+                    refreshDownloadsSection();
+                }
+            });
+            albumBlock.addView(header);
+
+            if (expanded) {
+                View dLine = new View(this);
+                dLine.setBackgroundColor(MobileUiKit.COLOR_DIVIDER);
+                albumBlock.addView(dLine, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, MobileUiKit.dp(this, 1)));
+
+                LinearLayout epList = new LinearLayout(this);
+                epList.setOrientation(LinearLayout.VERTICAL);
+                epList.setPadding(MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 8),
+                        MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 10));
+
+                for (int eIdx = 0; eIdx < album.tasks.size(); eIdx++) {
+                    final int clickedIdx = eIdx;
+                    final DownloadTask task = album.tasks.get(eIdx);
+                    String epLabel = MobileProfilePanel.extractShortEpisodeLabel(task.episodeTitle, task.episodeIndex);
+
+                    LinearLayout epRow = new LinearLayout(this);
+                    epRow.setOrientation(LinearLayout.HORIZONTAL);
+                    epRow.setGravity(Gravity.CENTER_VERTICAL);
+                    epRow.setClickable(true);
+                    epRow.setPadding(MobileUiKit.dp(this, 11), MobileUiKit.dp(this, 9),
+                            MobileUiKit.dp(this, 11), MobileUiKit.dp(this, 9));
+                    epRow.setBackground(MobileUiKit.rippleRounded(
+                            MobileUiKit.COLOR_BG_ELEVATED,
+                            MobileUiKit.dp(this, 9),
+                            MobileUiKit.COLOR_BORDER_SUBTLE,
+                            MobileUiKit.dp(this, 1)
+                    ));
+
+                    LinearLayout epInfo = new LinearLayout(this);
+                    epInfo.setOrientation(LinearLayout.VERTICAL);
+                    TextView epTitleTv = new TextView(this);
+                    epTitleTv.setText(epLabel);
+                    epTitleTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+                    epTitleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+                    epTitleTv.setTypeface(Typeface.DEFAULT_BOLD);
+                    epTitleTv.setSingleLine(true);
+                    epInfo.addView(epTitleTv);
+
+                    TextView epSizeTv = new TextView(this);
+                    epSizeTv.setText((task.isHls ? "HLS 离线缓存" : "本地视频") + " · "
+                            + MobileDownloadManager.formatFileSize(task.downloadedBytes));
+                    epSizeTv.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
+                    epSizeTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+                    epSizeTv.setSingleLine(true);
+                    epInfo.addView(epSizeTv, makeTopMarginLp(2));
+                    epRow.addView(epInfo, new LinearLayout.LayoutParams(
+                            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                    TextView pushTag = MobileUiKit.makeIconChip(
+                            this, "▶ 推送播放", Color.WHITE, MobileUiKit.COLOR_ACCENT, MobileUiKit.COLOR_ACCENT_BRIGHT);
+                    epRow.addView(pushTag);
+
+                    epRow.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            pushDownloadedAlbumEpisode(album, clickedIdx);
+                        }
+                    });
+
+                    LinearLayout.LayoutParams epLp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    if (eIdx > 0) epLp.topMargin = MobileUiKit.dp(this, 7);
+                    epList.addView(epRow, epLp);
+                }
+                albumBlock.addView(epList);
+            }
+
+            LinearLayout.LayoutParams abLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (aIdx > 0) abLp.topMargin = MobileUiKit.dp(this, 10);
+            mDownloadsContainer.addView(albumBlock, abLp);
+        }
+    }
+
+    // ==================== QR Scanning & Pairing ====================
+
+    private void launchQrScanner() {
+        Intent intent = new Intent(this, QrScanActivity.class);
+        startActivityForResult(intent, REQ_SCAN_QR);
+    }
+
+    private void handleScannedQr(String qrText) {
+        final RemoteProtocol.PairInfo info = RemoteProtocol.parsePairUrl(qrText);
+        if (info == null) {
+            Toast.makeText(this, "未识别到有效的 Aura 远程控制配对二维码", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Toast.makeText(this, "正在配对「" + info.name + "」(" + info.host + ":" + info.port + ")…",
+                Toast.LENGTH_SHORT).show();
+        RemoteCastClient.pair(this, info, new RemoteCastClient.PairCallback() {
+            @Override
+            public void onResult(PairedDevice device, String errorMessage) {
+                if (isFinishing()) return;
+                if (device != null) {
+                    refreshPairedDevicesSection();
+                    Toast.makeText(MobileRemoteControlActivity.this,
+                            "已配对「" + device.name + "」", Toast.LENGTH_SHORT).show();
+                } else {
+                    Toast.makeText(MobileRemoteControlActivity.this,
+                            !TextUtils.isEmpty(errorMessage) ? errorMessage : "配对失败",
+                            Toast.LENGTH_LONG).show();
+                }
+            }
+        });
+    }
+
+    private void confirmRemoveDevice(final PairedDevice dev) {
+        showActionSheet(
+                "移除配对设备",
+                "确定要移除已配对设备「" + dev.name + "」(" + dev.addressLabel() + ") 吗？",
+                "移除",
+                true,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        PairedDeviceStore.getInstance(MobileRemoteControlActivity.this).remove(dev.deviceId);
+                        refreshPairedDevicesSection();
+                        Toast.makeText(MobileRemoteControlActivity.this, "已移除设备", Toast.LENGTH_SHORT).show();
+                    }
+                }
+        );
+    }
+
+    // ==================== Target Device Resolution ====================
+
+    private void resolveTargetDevice(final DeviceTargetCallback callback) {
+        final List<PairedDevice> devices = PairedDeviceStore.getInstance(this).getDevices();
+        if (devices.isEmpty()) {
+            showActionSheet(
+                    "尚未配对设备",
+                    "请先扫描电视或 Mac 个人中心里的远程控制二维码完成配对。",
+                    "去扫码",
+                    false,
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            launchQrScanner();
+                        }
+                    }
+            );
+            return;
+        }
+        if (devices.size() == 1) {
+            callback.onDeviceChosen(devices.get(0));
+            return;
+        }
+        showDevicePickerSheet(devices, callback);
+    }
+
+    private void showActionSheet(String titleText, String descText, String confirmText,
+                                 boolean danger, final Runnable onConfirm) {
+        LinearLayout sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        int pad = MobileUiKit.dp(this, 18);
+        sheet.setPadding(pad, MobileUiKit.dp(this, 18), pad, MobileUiKit.dp(this, 24));
+
+        TextView titleTv = new TextView(this);
+        titleTv.setText(titleText);
+        titleTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f);
+        titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        sheet.addView(titleTv);
+
+        TextView descTv = new TextView(this);
+        descTv.setText(descText);
+        descTv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+        descTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        sheet.addView(descTv, makeTopMarginLp(8));
+
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams brLp = makeTopMarginLp(18);
+
+        final Dialog[] dlgRef = new Dialog[1];
+
+        TextView cancelBtn = MobileUiKit.makePillButton(this, "取消", false);
+        cancelBtn.setGravity(Gravity.CENTER);
+        cancelBtn.setPadding(0, MobileUiKit.dp(this, 11), 0, MobileUiKit.dp(this, 11));
+        cancelBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (dlgRef[0] != null) dlgRef[0].dismiss();
+            }
+        });
+        btnRow.addView(cancelBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView okBtn = MobileUiKit.makePillButton(this, confirmText, true);
+        okBtn.setGravity(Gravity.CENTER);
+        okBtn.setPadding(0, MobileUiKit.dp(this, 11), 0, MobileUiKit.dp(this, 11));
+        if (danger) {
+            okBtn.setBackground(MobileUiKit.rippleRounded(
+                    MobileUiKit.COLOR_DANGER, MobileUiKit.dp(this, 20),
+                    Color.parseColor("#FFFF6961"), MobileUiKit.dp(this, 1)));
+        }
+        okBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (dlgRef[0] != null) dlgRef[0].dismiss();
+                if (onConfirm != null) onConfirm.run();
+            }
+        });
+        LinearLayout.LayoutParams okLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        okLp.leftMargin = MobileUiKit.dp(this, 10);
+        btnRow.addView(okBtn, okLp);
+
+        sheet.addView(btnRow, brLp);
+        dlgRef[0] = MobileUiKit.createBottomSheetDialog(this, sheet, 0.45f);
+        dlgRef[0].show();
+    }
+
+    private void showDevicePickerSheet(List<PairedDevice> devices, final DeviceTargetCallback callback) {
+        LinearLayout sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        int pad = MobileUiKit.dp(this, 16);
+        sheet.setPadding(pad, MobileUiKit.dp(this, 16), pad, MobileUiKit.dp(this, 22));
+
+        TextView title = new TextView(this);
+        title.setText("选择目标播放设备");
+        title.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        sheet.addView(title);
+
+        TextView sub = new TextView(this);
+        sub.setText("当前已配对 " + devices.size() + " 台设备，请选择推送目标");
+        sub.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        sheet.addView(sub, makeTopMarginLp(3));
+
+        final Dialog dialog = MobileUiKit.createBottomSheetDialog(this, sheet, 0.7f);
+
+        for (int i = 0; i < devices.size(); i++) {
+            final PairedDevice dev = devices.get(i);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setClickable(true);
+            row.setPadding(MobileUiKit.dp(this, 13), MobileUiKit.dp(this, 12),
+                    MobileUiKit.dp(this, 13), MobileUiKit.dp(this, 12));
+            row.setBackground(MobileUiKit.rippleRounded(
+                    MobileUiKit.COLOR_BG_ELEVATED,
+                    MobileUiKit.dp(this, 11),
+                    i == 0 ? Color.parseColor("#6622D3EE") : MobileUiKit.COLOR_BORDER_SUBTLE,
+                    MobileUiKit.dp(this, 1)
+            ));
+
+            boolean isMac = RemoteProtocol.PLATFORM_MACOS.equals(dev.platform);
+            row.addView(MobileUiKit.makeTag(this, isMac ? "Mac" : "TV",
+                    isMac ? MobileUiKit.COLOR_ACCENT_BRIGHT : MobileUiKit.COLOR_LIVE_CYAN));
+
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            cLp.leftMargin = MobileUiKit.dp(this, 10);
+
+            TextView nTv = new TextView(this);
+            nTv.setText(dev.name);
+            nTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+            nTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+            nTv.setTypeface(Typeface.DEFAULT_BOLD);
+            col.addView(nTv);
+
+            TextView aTv = new TextView(this);
+            aTv.setText(dev.addressLabel() + " · " + dev.platformLabel());
+            aTv.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
+            aTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            col.addView(aTv, makeTopMarginLp(2));
+            row.addView(col, cLp);
+
+            TextView arrow = new TextView(this);
+            arrow.setText("推送 ›");
+            arrow.setTextColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
+            arrow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+            arrow.setTypeface(Typeface.DEFAULT_BOLD);
+            row.addView(arrow);
+
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    dialog.dismiss();
+                    callback.onDeviceChosen(dev);
+                }
+            });
+
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rLp.topMargin = MobileUiKit.dp(this, i == 0 ? 14 : 9);
+            sheet.addView(row, rLp);
+        }
+
+        dialog.show();
+    }
+
+    // ==================== Push Downloaded Episodes ====================
+
+    private void pushDownloadedAlbumEpisode(final DownloadAlbumGroup album, final int clickedIdx) {
+        if (album == null || album.tasks.isEmpty()) return;
+        resolveTargetDevice(new DeviceTargetCallback() {
+            @Override
+            public void onDeviceChosen(PairedDevice device) {
+                RemoteMediaShareServer share = RemoteMediaShareServer.getInstance(MobileRemoteControlActivity.this);
+                List<CastItem> items = new ArrayList<>();
+                int startIndex = 0;
+                for (int i = 0; i < album.tasks.size(); i++) {
+                    DownloadTask t = album.tasks.get(i);
+                    if (!t.isLocalFileReady()) continue;
+                    String shareUrl = share.registerLocalFile(new File(t.localPath));
+                    if (TextUtils.isEmpty(shareUrl)) continue;
+                    if (i == clickedIdx) startIndex = items.size();
+                    String epShort = MobileProfilePanel.extractShortEpisodeLabel(t.episodeTitle, t.episodeIndex);
+                    String fullTitle = TextUtils.isEmpty(album.title)
+                            ? epShort : (album.title + " · " + epShort);
+                    items.add(new CastItem(shareUrl, fullTitle, RemoteProtocol.MEDIA_VIDEO, 0));
+                }
+                if (items.isEmpty()) {
+                    Toast.makeText(MobileRemoteControlActivity.this, "本地缓存文件不可用", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                sendCast(device, items, startIndex);
+            }
+        });
+    }
+
+    // ==================== Pick & Push Gallery / Local Storage Media ====================
+
+    private void openMediaPicker(int requestCode, String primaryMime, String[] extraMimes, String chooserTitle) {
+        if (PairedDeviceStore.getInstance(this).count() == 0) {
+            resolveTargetDevice(new DeviceTargetCallback() {
+                @Override
+                public void onDeviceChosen(PairedDevice device) {
+                }
+            });
+            return;
+        }
+        boolean useOpenDoc = (requestCode == REQ_PICK_STORAGE_MEDIA || requestCode == REQ_PICK_LOCAL_AUDIO);
+        Intent intent = new Intent(useOpenDoc ? Intent.ACTION_OPEN_DOCUMENT : Intent.ACTION_GET_CONTENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType(primaryMime);
+        if (extraMimes != null && extraMimes.length > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
+            intent.putExtra(Intent.EXTRA_MIME_TYPES, extraMimes);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR2) {
+            intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        }
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivityForResult(Intent.createChooser(intent, chooserTitle), requestCode);
+        } catch (Exception e) {
+            Toast.makeText(this, "无法打开系统文件选择器", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != RESULT_OK || data == null) return;
+
+        if (requestCode == REQ_SCAN_QR) {
+            String qr = data.getStringExtra(QrScanActivity.EXTRA_QR_TEXT);
+            if (!TextUtils.isEmpty(qr)) {
+                handleScannedQr(qr);
+            }
+            return;
+        }
+
+        if (requestCode == REQ_PICK_GALLERY_VIDEO
+                || requestCode == REQ_PICK_GALLERY_PHOTO
+                || requestCode == REQ_PICK_LOCAL_AUDIO
+                || requestCode == REQ_PICK_STORAGE_MEDIA) {
+            final List<Uri> uris = extractSelectedUris(data);
+            if (uris.isEmpty()) return;
+            final String defaultType;
+            if (requestCode == REQ_PICK_GALLERY_PHOTO) defaultType = RemoteProtocol.MEDIA_IMAGE;
+            else if (requestCode == REQ_PICK_LOCAL_AUDIO) defaultType = RemoteProtocol.MEDIA_AUDIO;
+            else if (requestCode == REQ_PICK_GALLERY_VIDEO) defaultType = RemoteProtocol.MEDIA_VIDEO;
+            else defaultType = null;
+
+            resolveTargetDevice(new DeviceTargetCallback() {
+                @Override
+                public void onDeviceChosen(PairedDevice device) {
+                    pushSelectedUris(device, uris, defaultType);
+                }
+            });
+        }
+    }
+
+    private void pushSelectedUris(PairedDevice device, List<Uri> uris, String forcedType) {
+        RemoteMediaShareServer share = RemoteMediaShareServer.getInstance(this);
+        ContentResolver cr = getContentResolver();
+        List<CastItem> items = new ArrayList<>();
+        for (Uri uri : uris) {
+            String name = queryDisplayName(uri);
+            String mime = cr.getType(uri);
+            String mediaType = detectMediaType(forcedType, mime, name);
+            String shareUrl = share.registerContentUri(uri, name, mime);
+            if (TextUtils.isEmpty(shareUrl)) continue;
+            int rotation = RemoteProtocol.MEDIA_IMAGE.equals(mediaType) ? queryImageRotation(uri) : 0;
+            String title = !TextUtils.isEmpty(name) ? name : "本地媒体";
+            items.add(new CastItem(shareUrl, title, mediaType, rotation));
+        }
+        if (items.isEmpty()) {
+            Toast.makeText(this, "无法读取所选媒体文件", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        sendCast(device, items, 0);
+    }
+
+    private void sendCast(final PairedDevice device, List<CastItem> items, int startIndex) {
+        Toast.makeText(this, "正在推送至「" + device.name + "」…", Toast.LENGTH_SHORT).show();
+        RemoteCastClient.cast(this, device, items, startIndex, new RemoteCastClient.CastCallback() {
+            @Override
+            public void onResult(boolean ok, String message) {
+                if (isFinishing()) return;
+                refreshPairedDevicesSection();
+                Toast.makeText(MobileRemoteControlActivity.this,
+                        !TextUtils.isEmpty(message) ? message : (ok ? "推送成功" : "推送失败"),
+                        ok ? Toast.LENGTH_SHORT : Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    private static List<Uri> extractSelectedUris(Intent data) {
+        List<Uri> out = new ArrayList<>();
+        ClipData clip = data.getClipData();
+        if (clip != null && clip.getItemCount() > 0) {
+            for (int i = 0; i < clip.getItemCount(); i++) {
+                Uri u = clip.getItemAt(i).getUri();
+                if (u != null) out.add(u);
+            }
+        } else if (data.getData() != null) {
+            out.add(data.getData());
+        }
+        return out;
+    }
+
+    private String queryDisplayName(Uri uri) {
+        try (Cursor c = getContentResolver().query(
+                uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (idx >= 0) return c.getString(idx);
+            }
+        } catch (Exception ignored) {
+        }
+        String last = uri.getLastPathSegment();
+        return last != null ? last : "";
+    }
+
+    private int queryImageRotation(Uri uri) {
+        try (Cursor c = getContentResolver().query(
+                uri, new String[]{MediaStore.Images.ImageColumns.ORIENTATION}, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int idx = c.getColumnIndex(MediaStore.Images.ImageColumns.ORIENTATION);
+                if (idx >= 0 && !c.isNull(idx)) {
+                    int deg = c.getInt(idx);
+                    if (deg != 0) return deg;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                if (in != null) {
+                    ExifInterface exif = new ExifInterface(in);
+                    int o = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+                    if (o == ExifInterface.ORIENTATION_ROTATE_90) return 90;
+                    if (o == ExifInterface.ORIENTATION_ROTATE_180) return 180;
+                    if (o == ExifInterface.ORIENTATION_ROTATE_270) return 270;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return 0;
+    }
+
+    private static String detectMediaType(String forcedType, String mime, String name) {
+        if (!TextUtils.isEmpty(forcedType)) return forcedType;
+        if (!TextUtils.isEmpty(mime)) {
+            String lower = mime.toLowerCase(Locale.US);
+            if (lower.startsWith("image/")) return RemoteProtocol.MEDIA_IMAGE;
+            if (lower.startsWith("audio/")) return RemoteProtocol.MEDIA_AUDIO;
+            if (lower.startsWith("video/")) return RemoteProtocol.MEDIA_VIDEO;
+        }
+        return RemoteProtocol.guessMediaType(name);
+    }
+
+    // ==================== Layout Helpers ====================
+
+    private TextView makeSectionTitle(String text) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        return tv;
+    }
+
+    private LinearLayout.LayoutParams makeTopMarginLp(int dp) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = MobileUiKit.dp(this, dp);
+        return lp;
+    }
+
+    private LinearLayout.LayoutParams makeGridCellLp(boolean secondCol) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        if (secondCol) {
+            lp.leftMargin = MobileUiKit.dp(this, 9);
+        }
+        return lp;
+    }
+}

@@ -797,6 +797,11 @@ public class MobileSourceHubActivity extends Activity {
             public void onOpenConfigScreen() {
                 openConfigScreen();
             }
+
+            @Override
+            public void onOpenRemoteControl() {
+                startActivity(new Intent(MobileSourceHubActivity.this, MobileRemoteControlActivity.class));
+            }
         });
         mProfilePanel.setVisibility(View.GONE);
         mTabPageContainer.addView(mProfilePanel, new FrameLayout.LayoutParams(

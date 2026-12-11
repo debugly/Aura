@@ -25,6 +25,7 @@ import com.debugly.aura.mobile.MobileDownloadManager.DownloadAlbumGroup;
 import com.debugly.aura.mobile.MobileDownloadManager.DownloadTask;
 import com.debugly.aura.mobile.MobileUserStore.FavoriteEntry;
 import com.debugly.aura.mobile.MobileUserStore.WatchHistoryEntry;
+import com.debugly.aura.remote.PairedDeviceStore;
 import com.debugly.aura.tv.source.TVBoxSourceManager;
 
 import java.util.ArrayList;
@@ -49,12 +50,14 @@ public final class MobileProfilePanel extends LinearLayout {
         void onOpenFavorite(FavoriteEntry entry);
         void onOpenDownload(DownloadTask task);
         void onOpenConfigScreen();
+        void onOpenRemoteControl();
     }
 
     private final Activity mActivity;
     private final ActionListener mListener;
 
     private LinearLayout mHeaderContainer;
+    private TextView mRemoteControlLabel;
     private TextView mSourceManageLabel;
     private LinearLayout mTopScrollHeader;
     private LinearLayout mMetricsRow;
@@ -168,6 +171,10 @@ public final class MobileProfilePanel extends LinearLayout {
         mMetricCounts[SECTION_HISTORY].setText(String.valueOf(mHistoryItems.size()));
         mMetricCounts[SECTION_FAVORITES].setText(String.valueOf(mFavoriteItems.size()));
         mMetricCounts[SECTION_DOWNLOADS].setText(String.valueOf(mDownloadItems.size()));
+        if (mRemoteControlLabel != null) {
+            int paired = PairedDeviceStore.getInstance(mActivity).count();
+            mRemoteControlLabel.setText(paired > 0 ? ("远程控制 (" + paired + ")") : "远程控制");
+        }
         if (mSourceManageLabel != null) {
             int activeSources = TVBoxSourceManager.getInstance(mActivity).getActiveSubscriptionUrls().size();
             mSourceManageLabel.setText(activeSources > 0 ? ("源管理 (" + activeSources + ")") : "源管理");
@@ -234,6 +241,54 @@ public final class MobileProfilePanel extends LinearLayout {
 
         mHeaderContainer.addView(titleCol, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        // Remote Control entry button
+        LinearLayout remoteBtn = new LinearLayout(ctx);
+        remoteBtn.setOrientation(HORIZONTAL);
+        remoteBtn.setGravity(Gravity.CENTER_VERTICAL);
+        remoteBtn.setClickable(true);
+        remoteBtn.setContentDescription("远程控制");
+        remoteBtn.setPadding(MobileUiKit.dp(ctx, 10), MobileUiKit.dp(ctx, 7),
+                MobileUiKit.dp(ctx, 11), MobileUiKit.dp(ctx, 7));
+        remoteBtn.setBackground(MobileUiKit.rippleRounded(
+                MobileUiKit.COLOR_BG_ELEVATED,
+                MobileUiKit.dp(ctx, 18),
+                Color.parseColor("#4422D3EE"),
+                MobileUiKit.dp(ctx, 1)
+        ));
+
+        MobileUiKit.PlayerIconView castIcon = new MobileUiKit.PlayerIconView(
+                ctx, MobileUiKit.PlayerIconView.ICON_CAST, 16f);
+        castIcon.setIconColor(MobileUiKit.COLOR_LIVE_CYAN);
+        castIcon.setClickable(false);
+        castIcon.setFocusable(false);
+        castIcon.setBackground(null);
+        remoteBtn.addView(castIcon, new LinearLayout.LayoutParams(
+                MobileUiKit.dp(ctx, 18), MobileUiKit.dp(ctx, 18)));
+
+        mRemoteControlLabel = new TextView(ctx);
+        mRemoteControlLabel.setText("远程控制");
+        mRemoteControlLabel.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+        mRemoteControlLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        mRemoteControlLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        mRemoteControlLabel.setSingleLine(true);
+        LinearLayout.LayoutParams rcLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rcLp.leftMargin = MobileUiKit.dp(ctx, 5);
+        remoteBtn.addView(mRemoteControlLabel, rcLp);
+
+        remoteBtn.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (mListener != null) {
+                    mListener.onOpenRemoteControl();
+                }
+            }
+        });
+        LinearLayout.LayoutParams remoteBtnLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, MobileUiKit.dp(ctx, 36));
+        remoteBtnLp.rightMargin = MobileUiKit.dp(ctx, 8);
+        mHeaderContainer.addView(remoteBtn, remoteBtnLp);
 
         LinearLayout sourceManageBtn = new LinearLayout(ctx);
         sourceManageBtn.setOrientation(HORIZONTAL);
