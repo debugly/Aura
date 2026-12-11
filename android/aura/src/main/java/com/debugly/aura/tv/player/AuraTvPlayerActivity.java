@@ -21,7 +21,9 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.text.TextUtils;
+import android.util.Log;
 import android.util.Rational;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -80,9 +82,13 @@ import java.util.Locale;
  */
 public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Callback {
 
+    private static final String TAG = "AuraTvPlayer";
     private static final String PREFS_PLAYER = "aura_tv_player_prefs_v1";
     private static final String PREFS_HISTORY = "aura_tv_playback_history_v1";
     private static final int OSD_AUTO_HIDE_MS = 5500;
+    private static final long DPAD_TAP_COMMIT_DELAY_MS = 650L;
+    private static final long SEEK_IN_FLIGHT_TIMEOUT_MS = 12_000L;
+    private static final long SEEK_COMPLETE_GRACE_MS = 1_800L;
 
     // Static in-memory playlist transfer so 130+ IPTV channels don't hit Intent binder size limits
     private static List<PlaylistItemMeta> sPendingPlaylist;
@@ -156,7 +162,16 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
     private long mLastPeriodicHistorySaveMs = 0L;
     private String mPlayingUrl = "";
     private boolean mAlphabeticalSort = false;
-    private boolean mIsSeeking = false;
+    private boolean mIsTouchSeeking = false;
+    private boolean mIsDpadSeeking = false;
+    private boolean mDpadSeekHadRepeat = false;
+    private long mPendingSeekTargetMs = -1L;
+    private boolean mSeekInFlight = false;
+    private long mInFlightSeekTargetMs = -1L;
+    private long mInFlightSeekOriginMs = -1L;
+    private long mInFlightSeekStartedMs = 0L;
+    private long mSeekCompletedAtMs = 0L;
+    private long mSeekRenderedAtMs = 0L;
     private boolean mIsRecording = false;
     private boolean mIsPrepared = false;
     private boolean mIsActivityStarted = false;
@@ -234,9 +249,17 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
     private final Runnable mAutoHideOsdRunnable = new Runnable() {
         @Override
         public void run() {
-            if (mPlayer != null && mPlayer.isPlaying() && mSidebarContainer.getVisibility() != View.VISIBLE) {
+            if (mPlayer != null && mPlayer.isPlaying()
+                    && !mIsTouchSeeking && !mIsDpadSeeking
+                    && mSidebarContainer.getVisibility() != View.VISIBLE) {
                 setOsdVisible(false);
             }
+        }
+    };
+    private final Runnable mCommitDpadSeekRunnable = new Runnable() {
+        @Override
+        public void run() {
+            commitPendingDpadSeek();
         }
     };
     private final Runnable mHideCenterBadgeRunnable = new Runnable() {
@@ -575,21 +598,35 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         mSeekBar.setOnKeyListener(new View.OnKeyListener() {
             @Override
             public boolean onKey(View v, int keyCode, KeyEvent event) {
-                if (event.getAction() == KeyEvent.ACTION_DOWN) {
-                    if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
-                        seekByDeltaMs(-10000);
+                if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                        stepDpadSeek(keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1, event.getRepeatCount());
                         return true;
                     }
-                    if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                        seekByDeltaMs(10000);
+                    if (event.getAction() == KeyEvent.ACTION_UP) {
+                        onDpadSeekKeyUp();
                         return true;
                     }
-                    if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
+                    return true;
+                }
+                if (event.getAction() == KeyEvent.ACTION_DOWN
+                        && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER)) {
+                    if (mIsDpadSeeking) {
+                        commitPendingDpadSeek();
+                    } else {
                         togglePlayPause();
-                        return true;
                     }
+                    return true;
                 }
                 return false;
+            }
+        });
+        mSeekBar.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            @Override
+            public void onFocusChange(View v, boolean hasFocus) {
+                if (!hasFocus && mIsDpadSeeking) {
+                    commitPendingDpadSeek();
+                }
             }
         });
         mSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -600,27 +637,33 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
                     if (dur > 0) {
                         long pos = dur * progress / 1000L;
                         mCurrentTimeLabel.setText(formatTime(pos));
+                        showCenterBadge(formatTime(pos) + " / " + formatTime(dur));
                     }
                 }
             }
 
             @Override
             public void onStartTrackingTouch(SeekBar seekBar) {
-                mIsSeeking = true;
-                scheduleOsdAutoHide();
+                if (mIsDpadSeeking) {
+                    mHandler.removeCallbacks(mCommitDpadSeekRunnable);
+                    mIsDpadSeeking = false;
+                    mDpadSeekHadRepeat = false;
+                    mPendingSeekTargetMs = -1L;
+                }
+                mIsTouchSeeking = true;
+                mHandler.removeCallbacks(mAutoHideOsdRunnable);
             }
 
             @Override
             public void onStopTrackingTouch(SeekBar seekBar) {
+                mIsTouchSeeking = false;
                 if (mPlayer != null) {
                     long dur = mPlayer.getDuration();
                     if (dur > 0) {
                         long target = dur * seekBar.getProgress() / 1000L;
-                        mPlayer.seekTo(target);
-                        showCenterBadge("跳转至 " + formatTime(target));
+                        performSeekTo(target);
                     }
                 }
-                mIsSeeking = false;
                 scheduleOsdAutoHide();
             }
         });
@@ -1928,6 +1971,7 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
             return;
         }
         saveCurrentPlaybackHistory();
+        resetSeekState();
         mCurrentIndex = rawIndex;
         final PlaylistItemMeta item = mRawPlaylist.get(rawIndex);
         final TvVodEpisode episode = item instanceof TvVodEpisode ? (TvVodEpisode) item : null;
@@ -2205,6 +2249,14 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
                 }
 
                 long dur = mp.getDuration();
+                if (dur > 0) {
+                    mTotalTimeLabel.setText(formatTime(dur));
+                    mSeekBar.setEnabled(true);
+                    if (mBottomBar.getVisibility() == View.VISIBLE
+                            && mSidebarContainer.getVisibility() != View.VISIBLE) {
+                        mSeekBar.requestFocus();
+                    }
+                }
                 long savedPos = mHistoryPrefs.getLong(
                         mPlayingEpisode != null ? mPlayingEpisode.rawUrl : urlStr,
                         mHistoryPrefs.getLong(urlStr, 0L));
@@ -2221,8 +2273,7 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
 
                 if (!isLive && mPlayFromHistory) {
                     if (savedPos > 5000 && dur > 0 && savedPos < dur - 8000) {
-                        mp.seekTo(savedPos);
-                        showCenterBadge("已从上次位置续播 " + formatTime(savedPos));
+                        performSeekTo(savedPos, "已从上次位置续播 " + formatTime(savedPos));
                     }
                 }
                 if (mSidebarContainer.getVisibility() == View.VISIBLE && mSettingsPanel.getVisibility() == View.VISIBLE) {
@@ -2241,14 +2292,47 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
             }
         });
 
+        mPlayer.setOnSeekCompleteListener(new IMediaPlayer.OnSeekCompleteListener() {
+            @Override
+            public void onSeekComplete(IMediaPlayer mp) {
+                if (mp != mPlayer) return;
+                Log.d(TAG, "onSeekComplete: pos=" + mp.getCurrentPosition()
+                        + "ms target=" + mInFlightSeekTargetMs + "ms");
+                if (mSeekInFlight) {
+                    mSeekCompletedAtMs = SystemClock.elapsedRealtime();
+                }
+            }
+        });
+
         mPlayer.setOnInfoListener(new IMediaPlayer.OnInfoListener() {
             @Override
             public boolean onInfo(IMediaPlayer mp, int what, int extra) {
+                if (mp != mPlayer) return false;
                 if (what == IMediaPlayer.MEDIA_INFO_BUFFERING_START) {
                     mBufferingSpinner.setVisibility(View.VISIBLE);
                 } else if (what == IMediaPlayer.MEDIA_INFO_BUFFERING_END
-                        || what == IMediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
+                        || what == IMediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START
+                        || what == IMediaPlayer.MEDIA_INFO_VIDEO_SEEK_RENDERING_START
+                        || what == IMediaPlayer.MEDIA_INFO_AFTER_SEEK_FIRST_FRAME
+                        || what == IMediaPlayer.MEDIA_INFO_MEDIA_ACCURATE_SEEK_COMPLETE) {
                     mBufferingSpinner.setVisibility(View.GONE);
+                    if (mSeekInFlight && (what == IMediaPlayer.MEDIA_INFO_VIDEO_SEEK_RENDERING_START
+                            || what == IMediaPlayer.MEDIA_INFO_AFTER_SEEK_FIRST_FRAME
+                            || what == IMediaPlayer.MEDIA_INFO_MEDIA_ACCURATE_SEEK_COMPLETE)) {
+                        long now = SystemClock.elapsedRealtime();
+                        if (mSeekCompletedAtMs == 0L) {
+                            mSeekCompletedAtMs = now;
+                        }
+                        mSeekRenderedAtMs = now;
+                        Log.d(TAG, "onInfo seek what=" + what + " pos=" + mp.getCurrentPosition()
+                                + "ms target=" + mInFlightSeekTargetMs + "ms");
+                    }
+                } else if (what == IMediaPlayer.MEDIA_INFO_NOT_SEEKABLE) {
+                    if (mSeekInFlight) {
+                        clearInFlightSeek();
+                        mBufferingSpinner.setVisibility(View.GONE);
+                        showCenterBadge("当前视频不支持拖动进度");
+                    }
                 }
                 return false;
             }
@@ -2360,20 +2444,123 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         scheduleOsdAutoHide();
     }
 
-    private void seekByDeltaMs(long deltaMs) {
+    private void stepDpadSeek(int direction, int repeatCount) {
         if (mPlayer == null) return;
         long dur = mPlayer.getDuration();
         if (dur <= 0) {
             showCenterBadge("当前直播流不支持快进/快退");
             return;
         }
-        long cur = mPlayer.getCurrentPosition();
-        long target = Math.max(0L, Math.min(dur, cur + deltaMs));
-        mPlayer.seekTo(target);
-        mCurrentTimeLabel.setText(formatTime(target));
-        mSeekBar.setProgress((int) Math.max(0, Math.min(1000, target * 1000L / dur)));
-        showCenterBadge((deltaMs > 0 ? "快进 ⏩ " : "快退 ⏪ ") + formatTime(target) + " / " + formatTime(dur));
+        if (mBottomBar.getVisibility() != View.VISIBLE) {
+            setOsdVisible(true);
+        }
+        mHandler.removeCallbacks(mAutoHideOsdRunnable);
+        mHandler.removeCallbacks(mCommitDpadSeekRunnable);
+
+        long baseMs;
+        if (mIsDpadSeeking && mPendingSeekTargetMs >= 0L) {
+            baseMs = mPendingSeekTargetMs;
+        } else if (mSeekInFlight && mInFlightSeekTargetMs >= 0L) {
+            baseMs = mInFlightSeekTargetMs;
+        } else {
+            baseMs = Math.max(0L, mPlayer.getCurrentPosition());
+        }
+
+        long stepMs;
+        if (repeatCount >= 15) {
+            stepMs = 30_000L;
+        } else if (repeatCount >= 5) {
+            stepMs = 20_000L;
+        } else {
+            stepMs = 10_000L;
+        }
+        if (dur < 100_000L) {
+            stepMs = Math.min(stepMs, Math.max(3_000L, dur / 20L));
+        }
+
+        if (repeatCount > 0) {
+            mDpadSeekHadRepeat = true;
+        }
+        mIsDpadSeeking = true;
+        mPendingSeekTargetMs = Math.max(0L, Math.min(dur, baseMs + direction * stepMs));
+
+        mCurrentTimeLabel.setText(formatTime(mPendingSeekTargetMs));
+        mTotalTimeLabel.setText(formatTime(dur));
+        mSeekBar.setEnabled(true);
+        mSeekBar.setProgress((int) Math.max(0, Math.min(1000, mPendingSeekTargetMs * 1000L / dur)));
+        showCenterBadge((direction > 0 ? "⏩ " : "⏪ ")
+                + formatTime(mPendingSeekTargetMs) + " / " + formatTime(dur));
+    }
+
+    private void onDpadSeekKeyUp() {
+        if (!mIsDpadSeeking) return;
+        mHandler.removeCallbacks(mCommitDpadSeekRunnable);
+        if (mDpadSeekHadRepeat) {
+            commitPendingDpadSeek();
+        } else {
+            mHandler.postDelayed(mCommitDpadSeekRunnable, DPAD_TAP_COMMIT_DELAY_MS);
+        }
+    }
+
+    private void commitPendingDpadSeek() {
+        mHandler.removeCallbacks(mCommitDpadSeekRunnable);
+        if (!mIsDpadSeeking) return;
+        long target = mPendingSeekTargetMs;
+        mIsDpadSeeking = false;
+        mDpadSeekHadRepeat = false;
+        mPendingSeekTargetMs = -1L;
+        if (target >= 0L) {
+            performSeekTo(target);
+        }
         scheduleOsdAutoHide();
+    }
+
+    private void performSeekTo(long targetMs) {
+        performSeekTo(targetMs, null);
+    }
+
+    private void performSeekTo(long targetMs, String customBadge) {
+        if (mPlayer == null) return;
+        long dur = mPlayer.getDuration();
+        if (dur <= 0) return;
+        long clamped = Math.max(0L, Math.min(dur, targetMs));
+        long origin = Math.max(0L, mPlayer.getCurrentPosition());
+
+        mSeekInFlight = true;
+        mInFlightSeekOriginMs = origin;
+        mInFlightSeekTargetMs = clamped;
+        mInFlightSeekStartedMs = SystemClock.elapsedRealtime();
+        mSeekCompletedAtMs = 0L;
+        mSeekRenderedAtMs = 0L;
+
+        mCurrentTimeLabel.setText(formatTime(clamped));
+        mTotalTimeLabel.setText(formatTime(dur));
+        mSeekBar.setEnabled(true);
+        mSeekBar.setProgress((int) Math.max(0, Math.min(1000, clamped * 1000L / dur)));
+        mBufferingSpinner.setVisibility(View.VISIBLE);
+        showCenterBadge(!TextUtils.isEmpty(customBadge)
+                ? customBadge
+                : ("跳转至 " + formatTime(clamped) + " / " + formatTime(dur)));
+        Log.d(TAG, "performSeekTo: origin=" + origin + "ms target=" + clamped + "ms dur=" + dur + "ms");
+        mPlayer.seekTo(clamped);
+    }
+
+    private void clearInFlightSeek() {
+        mSeekInFlight = false;
+        mInFlightSeekTargetMs = -1L;
+        mInFlightSeekOriginMs = -1L;
+        mInFlightSeekStartedMs = 0L;
+        mSeekCompletedAtMs = 0L;
+        mSeekRenderedAtMs = 0L;
+    }
+
+    private void resetSeekState() {
+        mHandler.removeCallbacks(mCommitDpadSeekRunnable);
+        mIsTouchSeeking = false;
+        mIsDpadSeeking = false;
+        mDpadSeekHadRepeat = false;
+        mPendingSeekTargetMs = -1L;
+        clearInFlightSeek();
     }
 
     private void playPrevious() {
@@ -2696,9 +2883,39 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
     }
 
     private void updateProgressUI() {
-        if (mPlayer == null || mIsSeeking) return;
+        if (mPlayer == null || mIsTouchSeeking || mIsDpadSeeking) return;
         long pos = mPlayer.getCurrentPosition();
         long dur = mPlayer.getDuration();
+        if (mSeekInFlight && dur > 0) {
+            long now = SystemClock.elapsedRealtime();
+            long elapsed = now - mInFlightSeekStartedMs;
+            long delta = Math.abs(mInFlightSeekTargetMs - mInFlightSeekOriginMs);
+            long distToTarget = Math.abs(pos - mInFlightSeekTargetMs);
+            long distToOrigin = Math.abs(pos - mInFlightSeekOriginMs);
+            long nearThreshold = Math.min(8_000L, Math.max(2_500L, delta / 2L));
+            boolean clockMovedNearTarget = mSeekCompletedAtMs > 0L
+                    && distToTarget <= nearThreshold
+                    && (delta < 4_000L || distToTarget < distToOrigin)
+                    && (mSeekRenderedAtMs > 0L || pos != mInFlightSeekTargetMs || (now - mSeekCompletedAtMs) >= 600L);
+            boolean renderedAndSettled = mSeekRenderedAtMs > 0L
+                    && (now - mSeekRenderedAtMs) >= 600L;
+            boolean completedGraceDone = mSeekCompletedAtMs > 0L
+                    && (now - mSeekCompletedAtMs) >= SEEK_COMPLETE_GRACE_MS;
+            boolean timedOut = elapsed >= SEEK_IN_FLIGHT_TIMEOUT_MS;
+            if (!clockMovedNearTarget && !renderedAndSettled && !completedGraceDone && !timedOut) {
+                mCurrentTimeLabel.setText(formatTime(mInFlightSeekTargetMs));
+                mTotalTimeLabel.setText(formatTime(dur));
+                int targetProgress = (int) (mInFlightSeekTargetMs * 1000L / dur);
+                mSeekBar.setProgress(Math.max(0, Math.min(1000, targetProgress)));
+                mSeekBar.setEnabled(true);
+                return;
+            }
+            Log.d(TAG, "inFlightSeek cleared: pos=" + pos + "ms target=" + mInFlightSeekTargetMs
+                    + "ms near=" + clockMovedNearTarget + " rendered=" + renderedAndSettled
+                    + " grace=" + completedGraceDone + " timeout=" + timedOut);
+            clearInFlightSeek();
+            mBufferingSpinner.setVisibility(View.GONE);
+        }
         mCurrentTimeLabel.setText(formatTime(pos));
         if (dur > 0) {
             mTotalTimeLabel.setText(formatTime(dur));
@@ -2706,7 +2923,7 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
             mSeekBar.setProgress(Math.max(0, Math.min(1000, progress)));
             mSeekBar.setEnabled(true);
             if (mIsPrepared && mPlayingEpisode != null && mPlayer.isPlaying() && pos > 3000) {
-                long nowMs = android.os.SystemClock.elapsedRealtime();
+                long nowMs = SystemClock.elapsedRealtime();
                 if (nowMs - mLastPeriodicHistorySaveMs >= 10000L) {
                     mLastPeriodicHistorySaveMs = nowMs;
                     mPlayingEpisode.save(this, pos, dur);
@@ -2778,6 +2995,14 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
             playPrevious();
             return true;
         }
+        if (keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) {
+            stepDpadSeek(-1, event.getRepeatCount());
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
+            stepDpadSeek(1, event.getRepeatCount());
+            return true;
+        }
 
         if (keyCode == KeyEvent.KEYCODE_BACK && mBackInvokedCallback == null) {
             handleBackAction();
@@ -2791,18 +3016,34 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
                 return true;
             }
             if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
-                seekByDeltaMs(-10000);
+                stepDpadSeek(-1, event.getRepeatCount());
                 return true;
             }
             if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                seekByDeltaMs(10000);
+                stepDpadSeek(1, event.getRepeatCount());
                 return true;
             }
         } else {
+            if (mIsDpadSeeking && (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+                stepDpadSeek(keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1, event.getRepeatCount());
+                return true;
+            }
             scheduleOsdAutoHide();
         }
 
         return super.onKeyDown(keyCode, event);
+    }
+
+    @Override
+    public boolean onKeyUp(int keyCode, KeyEvent event) {
+        if (mIsDpadSeeking && (keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+                || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                || keyCode == KeyEvent.KEYCODE_MEDIA_REWIND
+                || keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD)) {
+            onDpadSeekKeyUp();
+            return true;
+        }
+        return super.onKeyUp(keyCode, event);
     }
 
     // ==================== Picture-in-Picture & Lifecycle ====================
@@ -2835,7 +3076,9 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
     private void saveCurrentPlaybackHistory() {
         if (mPlayer == null || TextUtils.isEmpty(mPlayingUrl)) return;
         try {
-            long pos = mPlayer.getCurrentPosition();
+            long pos = (mSeekInFlight && mInFlightSeekTargetMs >= 0L)
+                    ? mInFlightSeekTargetMs
+                    : mPlayer.getCurrentPosition();
             long dur = mPlayer.getDuration();
             if (mIsPrepared && mPlayingEpisode != null && pos > 0) {
                 mPlayingEpisode.save(this, pos, dur);
@@ -2849,6 +3092,7 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
     }
 
     private void releasePlayer() {
+        resetSeekState();
         final FSPlayer old = mPlayer;
         final boolean wasRecording = mIsRecording;
         final int recordMethod = mRecordMethod;
@@ -2859,6 +3103,7 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
             try {
                 old.setOnPreparedListener(null);
                 old.setOnVideoSizeChangedListener(null);
+                old.setOnSeekCompleteListener(null);
                 old.setOnInfoListener(null);
                 old.setOnCompletionListener(null);
                 old.setOnErrorListener(null);
@@ -2924,6 +3169,11 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         mHandler.removeCallbacks(mAutoHideOsdRunnable);
         mHandler.removeCallbacks(mHideCenterBadgeRunnable);
         mHandler.removeCallbacks(mHideCenterPlayPauseRunnable);
+        mHandler.removeCallbacks(mCommitDpadSeekRunnable);
+        mIsTouchSeeking = false;
+        mIsDpadSeeking = false;
+        mDpadSeekHadRepeat = false;
+        mPendingSeekTargetMs = -1L;
         if (isFinishing()) {
             releasePlayer();
         } else if (mPlayer != null) {

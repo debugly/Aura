@@ -83,6 +83,8 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
 
     private static final String PREFS_PLAYER = "aura_tv_player_prefs_v1";
     private static final int CONTROLS_AUTO_HIDE_MS = 4000;
+    private static final long SEEK_IN_FLIGHT_TIMEOUT_MS = 12_000L;
+    private static final long SEEK_COMPLETE_GRACE_MS = 1_800L;
 
     private static VodItem sPendingVodItem;
     private static Site sPendingSite;
@@ -219,6 +221,12 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
     private TextView mLongPressBadge;
     private boolean mIsPrepared = false;
     private boolean mIsSeekingByBar = false;
+    private boolean mSeekInFlight = false;
+    private long mInFlightSeekTargetMs = -1L;
+    private long mInFlightSeekOriginMs = -1L;
+    private long mInFlightSeekStartedMs = 0L;
+    private long mSeekCompletedAtMs = 0L;
+    private long mSeekRenderedAtMs = 0L;
     private boolean mIsLocked = false;
     private boolean mControlsVisible = true;
     private boolean mIsInPip = false;
@@ -747,11 +755,8 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                 if (mPlayer != null) {
                     long dur = mPlayer.getDuration();
                     if (dur > 0) {
-                        long target = (dur * seekBar.getProgress()) / 1000;
-                        mPlayer.seekTo(target);
-                        mLastKnownPositionMs = target;
-                        mLastKnownDurationMs = dur;
-                        saveCurrentWatchHistory(true);
+                        long target = (dur * seekBar.getProgress()) / 1000L;
+                        performSeekTo(target, true);
                     }
                 }
                 scheduleControlsAutoHide();
@@ -1327,7 +1332,9 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
             mTouchDownY = event.getY();
             mActiveGesture = GESTURE_NONE;
             if (mPlayer != null) {
-                mGestureStartPos = mPlayer.getCurrentPosition();
+                mGestureStartPos = (mSeekInFlight && mInFlightSeekTargetMs >= 0L)
+                        ? mInFlightSeekTargetMs
+                        : mPlayer.getCurrentPosition();
             }
             float curBright = getWindow().getAttributes().screenBrightness;
             mGestureStartBrightness = curBright < 0 ? 0.5f : curBright;
@@ -1357,6 +1364,8 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                     mGestureTargetPos = Math.max(0, Math.min(dur, mGestureStartPos + deltaMs));
                     long diffSec = (mGestureTargetPos - mGestureStartPos) / 1000L;
                     String sign = diffSec >= 0 ? "+" : "";
+                    mCurrentTimeTv.setText(formatTime(mGestureTargetPos));
+                    mSeekBar.setProgress((int) Math.max(0, Math.min(1000, mGestureTargetPos * 1000L / dur)));
                     showGestureToast(formatTime(mGestureTargetPos) + " / " + formatTime(dur)
                             + "  (" + sign + diffSec + "s)");
                 }
@@ -1384,10 +1393,8 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                     mPlayer.setSpeed(mPreLongPressSpeed);
                 }
             }
-            if (mActiveGesture == GESTURE_SEEK && mPlayer != null && mIsPrepared) {
-                mPlayer.seekTo(mGestureTargetPos);
-                mLastKnownPositionMs = mGestureTargetPos;
-                saveCurrentWatchHistory(true);
+            if (action == MotionEvent.ACTION_UP && mActiveGesture == GESTURE_SEEK && mPlayer != null && mIsPrepared) {
+                performSeekTo(mGestureTargetPos, true);
             }
             mActiveGesture = GESTURE_NONE;
         }
@@ -2229,8 +2236,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                     }
                     mPendingResumeSeekMs = 0L;
                     if (seekTarget > 0L) {
-                        mPlayer.seekTo(seekTarget);
-                        mLastKnownPositionMs = seekTarget;
+                        performSeekTo(seekTarget, false);
                         showGestureToast("已续播至 " + formatTime(seekTarget));
                     }
                 } else {
@@ -2252,6 +2258,16 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
             }
         });
 
+        mPlayer.setOnSeekCompleteListener(new IMediaPlayer.OnSeekCompleteListener() {
+            @Override
+            public void onSeekComplete(IMediaPlayer mp) {
+                if (mp != mPlayer) return;
+                if (mSeekInFlight) {
+                    mSeekCompletedAtMs = SystemClock.elapsedRealtime();
+                }
+            }
+        });
+
         mPlayer.setOnInfoListener(new IMediaPlayer.OnInfoListener() {
             @Override
             public boolean onInfo(IMediaPlayer mp, int what, int extra) {
@@ -2259,8 +2275,26 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                 if (what == IMediaPlayer.MEDIA_INFO_BUFFERING_START) {
                     mBufferingSpinner.setVisibility(View.VISIBLE);
                 } else if (what == IMediaPlayer.MEDIA_INFO_BUFFERING_END
-                        || what == IMediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
+                        || what == IMediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START
+                        || what == IMediaPlayer.MEDIA_INFO_VIDEO_SEEK_RENDERING_START
+                        || what == IMediaPlayer.MEDIA_INFO_AFTER_SEEK_FIRST_FRAME
+                        || what == IMediaPlayer.MEDIA_INFO_MEDIA_ACCURATE_SEEK_COMPLETE) {
                     mBufferingSpinner.setVisibility(View.GONE);
+                    if (mSeekInFlight && (what == IMediaPlayer.MEDIA_INFO_VIDEO_SEEK_RENDERING_START
+                            || what == IMediaPlayer.MEDIA_INFO_AFTER_SEEK_FIRST_FRAME
+                            || what == IMediaPlayer.MEDIA_INFO_MEDIA_ACCURATE_SEEK_COMPLETE)) {
+                        long now = SystemClock.elapsedRealtime();
+                        if (mSeekCompletedAtMs == 0L) {
+                            mSeekCompletedAtMs = now;
+                        }
+                        mSeekRenderedAtMs = now;
+                    }
+                } else if (what == IMediaPlayer.MEDIA_INFO_NOT_SEEKABLE) {
+                    if (mSeekInFlight) {
+                        clearInFlightSeek();
+                        mBufferingSpinner.setVisibility(View.GONE);
+                        showGestureToast("当前视频不支持拖动进度");
+                    }
                 }
                 return false;
             }
@@ -2314,9 +2348,12 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         mIsPrepared = false;
         mIsPlayingState = false;
         mAutoPausedOnStop = false;
+        mIsSeekingByBar = false;
+        clearInFlightSeek();
         if (old != null) {
             try {
                 old.setOnPreparedListener(null);
+                old.setOnSeekCompleteListener(null);
                 old.setOnInfoListener(null);
                 old.setOnCompletionListener(null);
                 old.setOnErrorListener(null);
@@ -2381,6 +2418,41 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         }
     }
 
+    private void performSeekTo(long targetMs, boolean saveHistory) {
+        if (mPlayer == null) return;
+        long dur = mPlayer.getDuration();
+        if (dur <= 0) return;
+        long clamped = Math.max(0L, Math.min(dur, targetMs));
+        long origin = Math.max(0L, mPlayer.getCurrentPosition());
+
+        mSeekInFlight = true;
+        mInFlightSeekOriginMs = origin;
+        mInFlightSeekTargetMs = clamped;
+        mInFlightSeekStartedMs = SystemClock.elapsedRealtime();
+        mSeekCompletedAtMs = 0L;
+        mSeekRenderedAtMs = 0L;
+
+        mLastKnownPositionMs = clamped;
+        mLastKnownDurationMs = dur;
+        mCurrentTimeTv.setText(formatTime(clamped));
+        mTotalTimeTv.setText(formatTime(dur));
+        mSeekBar.setProgress((int) Math.max(0, Math.min(1000, clamped * 1000L / dur)));
+        mBufferingSpinner.setVisibility(View.VISIBLE);
+        mPlayer.seekTo(clamped);
+        if (saveHistory) {
+            saveCurrentWatchHistory(true);
+        }
+    }
+
+    private void clearInFlightSeek() {
+        mSeekInFlight = false;
+        mInFlightSeekTargetMs = -1L;
+        mInFlightSeekOriginMs = -1L;
+        mInFlightSeekStartedMs = 0L;
+        mSeekCompletedAtMs = 0L;
+        mSeekRenderedAtMs = 0L;
+    }
+
     private void updatePlaybackProgress() {
         if (mPlayer == null || !mIsPrepared) return;
         if (SystemClock.elapsedRealtime() - mLastPlayStateChangeMs > 600L) {
@@ -2390,9 +2462,35 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                 updatePlayPauseIcon(actualPlaying);
             }
         }
-        if (mIsSeekingByBar) return;
+        if (mIsSeekingByBar || mActiveGesture == GESTURE_SEEK) return;
         long pos = mPlayer.getCurrentPosition();
         long dur = mPlayer.getDuration();
+        if (mSeekInFlight && dur > 0) {
+            long now = SystemClock.elapsedRealtime();
+            long elapsed = now - mInFlightSeekStartedMs;
+            long delta = Math.abs(mInFlightSeekTargetMs - mInFlightSeekOriginMs);
+            long distToTarget = Math.abs(pos - mInFlightSeekTargetMs);
+            long distToOrigin = Math.abs(pos - mInFlightSeekOriginMs);
+            long nearThreshold = Math.min(8_000L, Math.max(2_500L, delta / 2L));
+            boolean clockMovedNearTarget = mSeekCompletedAtMs > 0L
+                    && distToTarget <= nearThreshold
+                    && (delta < 4_000L || distToTarget < distToOrigin)
+                    && (mSeekRenderedAtMs > 0L || pos != mInFlightSeekTargetMs || (now - mSeekCompletedAtMs) >= 600L);
+            boolean renderedAndSettled = mSeekRenderedAtMs > 0L
+                    && (now - mSeekRenderedAtMs) >= 600L;
+            boolean completedGraceDone = mSeekCompletedAtMs > 0L
+                    && (now - mSeekCompletedAtMs) >= SEEK_COMPLETE_GRACE_MS;
+            boolean timedOut = elapsed >= SEEK_IN_FLIGHT_TIMEOUT_MS;
+            if (!clockMovedNearTarget && !renderedAndSettled && !completedGraceDone && !timedOut) {
+                mCurrentTimeTv.setText(formatTime(mInFlightSeekTargetMs));
+                mTotalTimeTv.setText(formatTime(dur));
+                int targetProgress = (int) ((mInFlightSeekTargetMs * 1000L) / dur);
+                mSeekBar.setProgress(Math.max(0, Math.min(1000, targetProgress)));
+                return;
+            }
+            clearInFlightSeek();
+            mBufferingSpinner.setVisibility(View.GONE);
+        }
         if (dur > 0) {
             mLastKnownPositionMs = pos;
             mLastKnownDurationMs = dur;
@@ -2417,7 +2515,9 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         PlaylistItemMeta item = mPlaylist.get(mCurrentIndex);
         long pos = mLastKnownPositionMs;
         long dur = mLastKnownDurationMs;
-        if (mPlayer != null && mIsPrepared && mPendingResumeSeekMs <= 0L) {
+        if (mSeekInFlight && mInFlightSeekTargetMs >= 0L) {
+            pos = mInFlightSeekTargetMs;
+        } else if (mPlayer != null && mIsPrepared && mPendingResumeSeekMs <= 0L) {
             try {
                 long curPos = mPlayer.getCurrentPosition();
                 long curDur = mPlayer.getDuration();
