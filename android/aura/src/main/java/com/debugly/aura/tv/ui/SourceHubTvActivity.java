@@ -461,8 +461,12 @@ public class SourceHubTvActivity extends Activity {
 
         // ==================== 3. Main Content Area (Poster Wall + Empty State + Spinner) ====================
         FrameLayout contentFrame = new FrameLayout(this);
+        contentFrame.setClipChildren(false);
+        contentFrame.setClipToPadding(false);
 
         mPosterGrid = new RecyclerView(this);
+        mPosterGrid.setFocusable(false);
+        mPosterGrid.setClipChildren(true);
         mPosterGrid.setClipToPadding(false);
         int gridPadH = TvUiKit.dp(this, 16);
         int gridPadV = TvUiKit.dp(this, 12);
@@ -477,6 +481,8 @@ public class SourceHubTvActivity extends Activity {
         mEmptyStateView = new LinearLayout(this);
         mEmptyStateView.setOrientation(LinearLayout.VERTICAL);
         mEmptyStateView.setGravity(Gravity.CENTER);
+        mEmptyStateView.setClipChildren(false);
+        mEmptyStateView.setClipToPadding(false);
         int ePad = TvUiKit.dp(this, 32);
         mEmptyStateView.setPadding(ePad, ePad, ePad, ePad);
 
@@ -502,11 +508,14 @@ public class SourceHubTvActivity extends Activity {
         mEmptyActionRow = new LinearLayout(this);
         mEmptyActionRow.setOrientation(LinearLayout.HORIZONTAL);
         mEmptyActionRow.setGravity(Gravity.CENTER);
+        mEmptyActionRow.setClipChildren(false);
+        mEmptyActionRow.setClipToPadding(false);
         LinearLayout.LayoutParams eActLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         eActLp.topMargin = TvUiKit.dp(this, 20);
 
         mEmptyCtaBtn = TvUiKit.makeActionButton(this, "导入 / 配置 JSON 源", true);
+        mEmptyCtaBtn.setId(View.generateViewId());
         mEmptyCtaBtn.setPadding(TvUiKit.dp(this, 22), TvUiKit.dp(this, 10), TvUiKit.dp(this, 22), TvUiKit.dp(this, 10));
         mEmptyCtaBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -538,6 +547,8 @@ public class SourceHubTvActivity extends Activity {
         mBottomBar = new LinearLayout(this);
         mBottomBar.setOrientation(LinearLayout.HORIZONTAL);
         mBottomBar.setGravity(Gravity.CENTER_VERTICAL);
+        mBottomBar.setClipChildren(false);
+        mBottomBar.setClipToPadding(false);
         mBottomBar.setBackgroundColor(Color.parseColor("#151821"));
         mBottomBar.setPadding(TvUiKit.dp(this, 22), TvUiKit.dp(this, 8), TvUiKit.dp(this, 22), TvUiKit.dp(this, 8));
         mBottomBar.setVisibility(View.GONE);
@@ -672,6 +683,34 @@ public class SourceHubTvActivity extends Activity {
             mEmptyActionRow.setVisibility(showConfigCta ? View.VISIBLE : View.GONE);
         }
         mEmptyStateView.setVisibility(View.VISIBLE);
+        if (mPosterGrid != null) {
+            mPosterGrid.setVisibility(View.GONE);
+        }
+        updateTopBarDownFocus();
+    }
+
+    private void hideEmptyState() {
+        mEmptyStateView.setVisibility(View.GONE);
+        if (mPosterGrid != null) {
+            mPosterGrid.setVisibility(View.VISIBLE);
+        }
+        updateTopBarDownFocus();
+    }
+
+    private void updateTopBarDownFocus() {
+        boolean routeToEmptyCta = mEmptyStateView != null
+                && mEmptyStateView.getVisibility() == View.VISIBLE
+                && mEmptyActionRow != null
+                && mEmptyActionRow.getVisibility() == View.VISIBLE
+                && (mCategoryScroll == null || mCategoryScroll.getVisibility() != View.VISIBLE)
+                && mEmptyCtaBtn != null;
+        int downId = routeToEmptyCta ? mEmptyCtaBtn.getId() : View.NO_ID;
+        View[] topControls = new View[]{mLibraryBtn, mRepoBtn, mSiteBtn, mSearchEdit, mSearchBtn, mLiveBtn};
+        for (View v : topControls) {
+            if (v != null) {
+                v.setNextFocusDownId(downId);
+            }
+        }
     }
 
     private void applyLoadedConfig(TVBoxConfig config, boolean isSubRepo, boolean append, Site previousSite) {
@@ -750,7 +789,7 @@ public class SourceHubTvActivity extends Activity {
                     if (mVodItems.isEmpty()) {
                         showEmptyState("源加载失败", msg, true);
                     } else {
-                        mEmptyStateView.setVisibility(View.GONE);
+                        hideEmptyState();
                     }
                     return;
                 }
@@ -778,7 +817,7 @@ public class SourceHubTvActivity extends Activity {
                     if (mVodItems.isEmpty()) {
                         showEmptyState("源加载失败", msg, true);
                     } else {
-                        mEmptyStateView.setVisibility(View.GONE);
+                        hideEmptyState();
                     }
                     return;
                 }
@@ -826,7 +865,7 @@ public class SourceHubTvActivity extends Activity {
                     if (mVodItems.isEmpty()) {
                         showEmptyState(site.name, "该分类暂无影片，可尝试点击上方其他频道", false);
                     } else {
-                        mEmptyStateView.setVisibility(View.GONE);
+                        hideEmptyState();
                         mPosterGrid.post(new Runnable() {
                             @Override
                             public void run() {
@@ -870,7 +909,7 @@ public class SourceHubTvActivity extends Activity {
                             if (mVodItems.isEmpty()) {
                                 showEmptyState("未找到相关内容", "可以尝试切换顶部站点或更换关键词", false);
                             } else {
-                                mEmptyStateView.setVisibility(View.GONE);
+                                hideEmptyState();
                                 mPosterGrid.post(new Runnable() {
                                     @Override
                                     public void run() {
@@ -911,7 +950,7 @@ public class SourceHubTvActivity extends Activity {
                                         false
                                 );
                             } else {
-                                mEmptyStateView.setVisibility(View.GONE);
+                                hideEmptyState();
                             }
                         }
                     }
@@ -928,6 +967,7 @@ public class SourceHubTvActivity extends Activity {
         // Hide category bar completely when switching sources / empty (matches our macOS fix!)
         if (mCategories.isEmpty() && mVodItems.isEmpty()) {
             mCategoryScroll.setVisibility(View.GONE);
+            updateTopBarDownFocus();
             return;
         }
         mCategoryScroll.setVisibility(View.VISIBLE);
@@ -938,6 +978,7 @@ public class SourceHubTvActivity extends Activity {
             addCategoryButton(i + 1, c.typeId, c.typeName);
         }
         updateCategoryHighlight();
+        updateTopBarDownFocus();
     }
 
     private void addCategoryButton(final int tagIndex, final String typeId, String name) {
@@ -1358,7 +1399,7 @@ public class SourceHubTvActivity extends Activity {
 
     private void setLoading(boolean loading, String status) {
         if (loading) {
-            mEmptyStateView.setVisibility(View.GONE);
+            hideEmptyState();
             mLoadingSpinner.setVisibility(View.VISIBLE);
             if (!TextUtils.isEmpty(status)) {
                 mStatusLabel.setText(status);
