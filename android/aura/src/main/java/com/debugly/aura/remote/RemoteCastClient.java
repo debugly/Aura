@@ -30,12 +30,18 @@ public final class RemoteCastClient {
         public final String title;
         public final String mediaType;
         public final int rotation;
+        public final boolean isLive;
 
         public CastItem(String url, String title, String mediaType, int rotation) {
+            this(url, title, mediaType, rotation, false);
+        }
+
+        public CastItem(String url, String title, String mediaType, int rotation, boolean isLive) {
             this.url = url;
             this.title = title;
             this.mediaType = mediaType;
             this.rotation = rotation;
+            this.isLive = isLive;
         }
     }
 
@@ -125,6 +131,9 @@ public final class RemoteCastClient {
                         o.put("title", it.title != null ? it.title : "");
                         o.put("mediaType", it.mediaType);
                         o.put("rotation", it.rotation);
+                        if (it.isLive) {
+                            o.put("isLive", true);
+                        }
                         arr.put(o);
                     }
                     body.put("items", arr);

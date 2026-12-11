@@ -941,6 +941,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     NSArray<NSString *> *titles = [info[@"titles"] isKindOfClass:[NSArray class]] ? info[@"titles"] : @[];
     NSArray<NSNumber *> *rotations = [info[@"rotations"] isKindOfClass:[NSArray class]] ? info[@"rotations"] : @[];
     NSInteger startIndex = [info[@"startIndex"] integerValue];
+    BOOL isLive = [info[@"isLive"] boolValue];
     NSString *phoneName = [info[@"phoneName"] isKindOfClass:[NSString class]] ? info[@"phoneName"] : @"手机";
     if (urls.count == 0) return;
 
@@ -967,7 +968,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     for (NSUInteger i = 0; i < urls.count; i++) {
         NSString *u = urls[i];
         NSString *t = (i < titles.count && titles[i].length > 0) ? titles[i] : u.lastPathComponent;
-        self.playlistMeta[u] = @{@"title": t};
+        self.playlistMeta[u] = isLive ? @{@"title": t, @"isLive": @YES} : @{@"title": t};
     }
     [self savePlaylist];
     [self updatePlaylistView];

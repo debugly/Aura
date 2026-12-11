@@ -44,6 +44,12 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.debugly.aura.remote.PairedDeviceStore.PairedDevice;
+import com.debugly.aura.remote.QrScanActivity;
+import com.debugly.aura.remote.RemoteCastClient;
+import com.debugly.aura.remote.RemoteCastClient.CastItem;
+import com.debugly.aura.remote.RemoteCastHelper;
+import com.debugly.aura.remote.RemoteProtocol;
 import com.debugly.aura.tv.model.TVBoxModels.PlaylistItemMeta;
 import com.debugly.aura.tv.source.TVBoxSourceManager;
 import com.debugly.fsplayer.player.FSHudView;
@@ -69,6 +75,7 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
     private static final String PREFS_PLAYER = "aura_tv_player_prefs_v1";
     private static final String KEY_LAST_LIVE_CHANNEL_URL = "last_live_channel_url";
     private static final int CONTROLS_AUTO_HIDE_MS = 4000;
+    private static final int REQ_CAST_SCAN_QR = 5202;
 
     private static List<PlaylistItemMeta> sPendingLiveList;
     private static int sPendingStartIndex = -1;
@@ -389,6 +396,17 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
                 MobileUiKit.dp(this, 36), MobileUiKit.dp(this, 36)));
 
         mTopBar.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+
+        LinearLayout castBtn = RemoteCastHelper.makeOverlayCastButton(this, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                onCastCurrentLiveClicked();
+            }
+        });
+        LinearLayout.LayoutParams castLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        castLp.rightMargin = MobileUiKit.dp(this, 6);
+        mTopBar.addView(castBtn, castLp);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             TextView pipBtn = makeOverlayChip("画中画");
@@ -1078,6 +1096,94 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
             player.release();
         } catch (Exception ignored) {
         }
+    }
+
+    // ==================== Remote Cast ====================
+
+    private void onCastCurrentLiveClicked() {
+        scheduleControlsAutoHide();
+        RemoteCastHelper.resolveTargetDevice(this, REQ_CAST_SCAN_QR, new RemoteCastHelper.DeviceCallback() {
+            @Override
+            public void onDeviceChosen(PairedDevice device) {
+                pushCurrentLiveToDevice(device);
+            }
+        });
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_CAST_SCAN_QR && resultCode == RESULT_OK && data != null) {
+            String qr = data.getStringExtra(QrScanActivity.EXTRA_QR_TEXT);
+            if (!TextUtils.isEmpty(qr)) {
+                RemoteCastHelper.handleScanResultAndPair(this, qr, new RemoteCastHelper.DeviceCallback() {
+                    @Override
+                    public void onDeviceChosen(PairedDevice device) {
+                        pushCurrentLiveToDevice(device);
+                    }
+                });
+            }
+        }
+    }
+
+    private void pushCurrentLiveToDevice(final PairedDevice device) {
+        if (device == null) return;
+        PlaylistItemMeta cur = (mCurrentChannelIndex >= 0 && mCurrentChannelIndex < mAllChannels.size())
+                ? mAllChannels.get(mCurrentChannelIndex) : null;
+        String currentUrl = !TextUtils.isEmpty(mPlayingUrl)
+                ? mPlayingUrl : (cur != null ? cur.url : "");
+        if (TextUtils.isEmpty(currentUrl)) {
+            Toast.makeText(this, "当前无可推送的直播源", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        List<CastItem> items = new ArrayList<>();
+        int startIndex = 0;
+        List<Integer> groupIndices = (mActiveGroupIndex >= 0 && mActiveGroupIndex < mGroupNames.size())
+                ? mGroupToIndices.get(mGroupNames.get(mActiveGroupIndex)) : null;
+
+        if (groupIndices != null && !groupIndices.isEmpty()) {
+            for (Integer idx : groupIndices) {
+                if (idx == null || idx < 0 || idx >= mAllChannels.size()) continue;
+                PlaylistItemMeta ch = mAllChannels.get(idx);
+                if (ch == null) continue;
+                String raw = (idx == mCurrentChannelIndex) ? currentUrl : ch.url;
+                String castUrl = RemoteCastHelper.toCastableUrl(this, raw, ch.title);
+                if (TextUtils.isEmpty(castUrl)) continue;
+                if (idx == mCurrentChannelIndex) startIndex = items.size();
+                items.add(new CastItem(castUrl, !TextUtils.isEmpty(ch.title) ? ch.title : castUrl,
+                        RemoteProtocol.MEDIA_VIDEO, 0, true));
+            }
+        }
+        if (items.isEmpty()) {
+            String title = cur != null && !TextUtils.isEmpty(cur.title) ? cur.title : "直播频道";
+            String castUrl = RemoteCastHelper.toCastableUrl(this, currentUrl, title);
+            if (!TextUtils.isEmpty(castUrl)) {
+                items.add(new CastItem(castUrl, title, RemoteProtocol.MEDIA_VIDEO, 0, true));
+            }
+        }
+        if (items.isEmpty()) {
+            Toast.makeText(this, "无法生成可推送的直播地址", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        Toast.makeText(this, "正在推送至「" + device.name + "」…", Toast.LENGTH_SHORT).show();
+        RemoteCastClient.cast(this, device, items, startIndex, new RemoteCastClient.CastCallback() {
+            @Override
+            public void onResult(boolean ok, String message) {
+                if (isFinishing()) return;
+                if (ok) {
+                    if (mPlayer != null && mIsPrepared && mPlayer.isPlaying()) {
+                        mPlayer.pause();
+                    }
+                    showCenterToast("已投屏至 " + device.name);
+                } else {
+                    Toast.makeText(MobileLivePlayerActivity.this,
+                            !TextUtils.isEmpty(message) ? message : "推送失败",
+                            Toast.LENGTH_LONG).show();
+                }
+            }
+        });
     }
 
     private void enterPipIfSupported() {

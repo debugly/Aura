@@ -783,6 +783,7 @@ static NSImage *MRRotateImageByDegrees(NSImage *image, NSInteger degrees)
     reqStart = MAX(0, MIN((NSInteger)items.count - 1, reqStart));
     NSDictionary *firstItem = [items[reqStart] isKindOfClass:[NSDictionary class]] ? items[reqStart] : @{};
     NSString *type = MRNormalizeMediaType(firstItem);
+    BOOL isLive = [firstItem[@"isLive"] boolValue];
 
     NSMutableArray<NSString *> *urls = [NSMutableArray array];
     NSMutableArray<NSString *> *titles = [NSMutableArray array];
@@ -812,6 +813,7 @@ static NSImage *MRRotateImageByDegrees(NSImage *image, NSInteger degrees)
 
     NSDictionary *payload = @{
         @"type": type,
+        @"isLive": @(isLive),
         @"urls": urls,
         @"titles": titles,
         @"rotations": rotations,

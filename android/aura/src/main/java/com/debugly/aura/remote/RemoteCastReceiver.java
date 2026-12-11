@@ -107,6 +107,7 @@ public final class RemoteCastReceiver {
         int startIndex = Math.max(0, Math.min(arr.length() - 1, req.optInt("startIndex", 0)));
         JSONObject start = arr.getJSONObject(startIndex);
         final String type = normalizeType(start);
+        final boolean isLive = start.optBoolean("isLive", false);
 
         // Keep only items of the same media type so the receiver can page through them.
         final ArrayList<String> urls = new ArrayList<>();
@@ -128,13 +129,13 @@ public final class RemoteCastReceiver {
         }
         final int finalStart = newStart;
         final String phoneName = req.optString("phoneName", "手机");
-        Log.i(TAG, "cast from " + phoneName + ": type=" + type + " count=" + urls.size()
-                + " start=" + finalStart);
+        Log.i(TAG, "cast from " + phoneName + ": type=" + type + " live=" + isLive
+                + " count=" + urls.size() + " start=" + finalStart);
 
         sMain.post(new Runnable() {
             @Override
             public void run() {
-                dispatch(context, type, urls, titles, rotations, finalStart, phoneName);
+                dispatch(context, type, isLive, urls, titles, rotations, finalStart, phoneName);
             }
         });
         JSONObject resp = new JSONObject();
@@ -143,7 +144,7 @@ public final class RemoteCastReceiver {
         return new Response(200, JSON, resp.toString());
     }
 
-    private static void dispatch(Context context, String type, ArrayList<String> urls,
+    private static void dispatch(Context context, String type, boolean isLive, ArrayList<String> urls,
                                  ArrayList<String> titles, ArrayList<Integer> rotations,
                                  int start, String phoneName) {
         if (RemoteProtocol.MEDIA_IMAGE.equals(type)) {
@@ -164,9 +165,9 @@ public final class RemoteCastReceiver {
         for (int i = 0; i < urls.size(); i++) {
             String title = titles.get(i);
             playlist.add(new PlaylistItemMeta(urls.get(i), TextUtils.isEmpty(title) ? urls.get(i) : title,
-                    "", phoneName, false));
+                    "", phoneName, isLive));
         }
-        AuraTvPlayerActivity.launchWithPlaylist(context, playlist, start, false);
+        AuraTvPlayerActivity.launchWithPlaylist(context, playlist, start, isLive);
     }
 
     private static String normalizeType(JSONObject item) {
