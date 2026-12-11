@@ -26,6 +26,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -120,6 +122,98 @@ public final class MobileDownloadManager {
                     && !TextUtils.isEmpty(localPath)
                     && new File(localPath).exists();
         }
+    }
+
+    public static final class DownloadAlbumGroup {
+        public final String albumKey;
+        public String title = "";
+        public String posterPathOrUrl = "";
+        public String sourceName = "";
+        public final List<DownloadTask> tasks = new ArrayList<>();
+        public int completedCount = 0;
+        public int activeCount = 0;
+        public int pausedCount = 0;
+        public int failedCount = 0;
+        public long totalDownloadedBytes = 0L;
+        public long latestUpdatedAt = 0L;
+        public int aggregateProgress = 0;
+
+        public DownloadAlbumGroup(String albumKey) {
+            this.albumKey = albumKey != null ? albumKey : "";
+        }
+    }
+
+    public static String resolveAlbumKey(DownloadTask task) {
+        if (task == null) return "";
+        if (!TextUtils.isEmpty(task.dramaKey)) {
+            return task.dramaKey;
+        }
+        String title = task.getDramaTitle();
+        return !TextUtils.isEmpty(title) ? ("title:" + title) : task.taskId;
+    }
+
+    public static List<DownloadAlbumGroup> groupTasksByAlbum(List<DownloadTask> tasks) {
+        List<DownloadAlbumGroup> groups = new ArrayList<>();
+        if (tasks == null || tasks.isEmpty()) {
+            return groups;
+        }
+        Map<String, DownloadAlbumGroup> map = new LinkedHashMap<>();
+        for (DownloadTask t : tasks) {
+            if (t == null) continue;
+            String key = resolveAlbumKey(t);
+            DownloadAlbumGroup g = map.get(key);
+            if (g == null) {
+                g = new DownloadAlbumGroup(key);
+                map.put(key, g);
+                groups.add(g);
+            }
+            g.tasks.add(t);
+            if (TextUtils.isEmpty(g.title)) {
+                g.title = t.getDramaTitle();
+            }
+            if (TextUtils.isEmpty(g.posterPathOrUrl)) {
+                g.posterPathOrUrl = t.getBestPosterPathOrUrl();
+            }
+            if (TextUtils.isEmpty(g.sourceName) && !TextUtils.isEmpty(t.sourceName)) {
+                g.sourceName = t.sourceName;
+            }
+            if (t.isLocalFileReady()) {
+                g.completedCount++;
+            } else if (t.status == STATUS_DOWNLOADING || t.status == STATUS_QUEUED) {
+                g.activeCount++;
+            } else if (t.status == STATUS_PAUSED) {
+                g.pausedCount++;
+            } else {
+                g.failedCount++;
+            }
+            g.totalDownloadedBytes += Math.max(0L, t.downloadedBytes);
+            long ts = Math.max(t.updatedAt, t.createdAt);
+            if (ts > g.latestUpdatedAt) {
+                g.latestUpdatedAt = ts;
+            }
+        }
+        for (DownloadAlbumGroup g : groups) {
+            Collections.sort(g.tasks, new Comparator<DownloadTask>() {
+                @Override
+                public int compare(DownloadTask a, DownloadTask b) {
+                    int cmp = Integer.compare(a.episodeIndex, b.episodeIndex);
+                    if (cmp != 0) return cmp;
+                    return Long.compare(a.createdAt, b.createdAt);
+                }
+            });
+            int totalPct = 0;
+            for (DownloadTask t : g.tasks) {
+                totalPct += t.isLocalFileReady() ? 100 : Math.max(0, Math.min(100, t.progress));
+            }
+            g.aggregateProgress = g.tasks.isEmpty() ? 0 : (totalPct / g.tasks.size());
+        }
+        Collections.sort(groups, new Comparator<DownloadAlbumGroup>() {
+            @Override
+            public int compare(DownloadAlbumGroup a, DownloadAlbumGroup b) {
+                return Long.compare(b.latestUpdatedAt, a.latestUpdatedAt);
+            }
+        });
+        return groups;
     }
 
     private static volatile MobileDownloadManager sInstance;
@@ -474,6 +568,42 @@ public final class MobileDownloadManager {
             @Override
             public void run() {
                 deleteDirectoryRecursively(new File(mDownloadsDir, taskId));
+            }
+        });
+    }
+
+    public void deleteAlbum(String albumKey) {
+        if (TextUtils.isEmpty(albumKey)) return;
+        final List<String> removedIds = new ArrayList<>();
+        synchronized (mLock) {
+            Iterator<DownloadTask> it = mTasks.iterator();
+            while (it.hasNext()) {
+                DownloadTask t = it.next();
+                if (albumKey.equals(resolveAlbumKey(t))) {
+                    removedIds.add(t.taskId);
+                    AtomicBoolean cancel = mActiveCancels.remove(t.taskId);
+                    if (cancel != null) {
+                        cancel.set(true);
+                    }
+                    it.remove();
+                }
+            }
+            if (removedIds.isEmpty()) {
+                return;
+            }
+            mUpdatedAt = System.currentTimeMillis();
+            schedulePersistLocked();
+        }
+        notifyListeners();
+        for (String id : removedIds) {
+            MobileDownloadNotifier.cancelTaskNotification(mAppContext, id);
+        }
+        mPersistExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                for (String id : removedIds) {
+                    deleteDirectoryRecursively(new File(mDownloadsDir, id));
+                }
             }
         });
     }

@@ -21,13 +21,17 @@ import androidx.recyclerview.widget.ConcatAdapter;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.debugly.aura.mobile.MobileDownloadManager.DownloadAlbumGroup;
 import com.debugly.aura.mobile.MobileDownloadManager.DownloadTask;
 import com.debugly.aura.mobile.MobileUserStore.FavoriteEntry;
 import com.debugly.aura.mobile.MobileUserStore.WatchHistoryEntry;
 import com.debugly.aura.tv.source.TVBoxSourceManager;
 
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Personal Center view displayed in the mobile "我的" tab.
@@ -84,6 +88,9 @@ public final class MobileProfilePanel extends LinearLayout {
     private final List<WatchHistoryEntry> mHistoryItems = new ArrayList<>();
     private final List<FavoriteEntry> mFavoriteItems = new ArrayList<>();
     private final List<DownloadTask> mDownloadItems = new ArrayList<>();
+    private final List<DownloadAlbumGroup> mDownloadAlbums = new ArrayList<>();
+    private final List<DownloadListRow> mDownloadRows = new ArrayList<>();
+    private final Set<String> mExpandedDownloadAlbums = new HashSet<>();
 
     private int mInsetLeft = 0;
     private int mInsetTop = 0;
@@ -156,6 +163,7 @@ public final class MobileProfilePanel extends LinearLayout {
         mFavoriteItems.addAll(store.getFavorites());
         mDownloadItems.clear();
         mDownloadItems.addAll(dm.getAllTasks());
+        rebuildDownloadRows();
 
         mMetricCounts[SECTION_HISTORY].setText(String.valueOf(mHistoryItems.size()));
         mMetricCounts[SECTION_FAVORITES].setText(String.valueOf(mFavoriteItems.size()));
@@ -167,6 +175,30 @@ public final class MobileProfilePanel extends LinearLayout {
 
         updateMetricCardStyles();
         refreshSectionView();
+    }
+
+    private void rebuildDownloadRows() {
+        mDownloadAlbums.clear();
+        mDownloadAlbums.addAll(MobileDownloadManager.groupTasksByAlbum(mDownloadItems));
+        Set<String> validKeys = new HashSet<>();
+        for (DownloadAlbumGroup g : mDownloadAlbums) {
+            validKeys.add(g.albumKey);
+        }
+        Iterator<String> it = mExpandedDownloadAlbums.iterator();
+        while (it.hasNext()) {
+            if (!validKeys.contains(it.next())) {
+                it.remove();
+            }
+        }
+        mDownloadRows.clear();
+        for (DownloadAlbumGroup g : mDownloadAlbums) {
+            mDownloadRows.add(DownloadListRow.forAlbum(g));
+            if (mExpandedDownloadAlbums.contains(g.albumKey)) {
+                for (DownloadTask t : g.tasks) {
+                    mDownloadRows.add(DownloadListRow.forEpisode(t));
+                }
+            }
+        }
     }
 
     private void buildUI() {
@@ -471,6 +503,12 @@ public final class MobileProfilePanel extends LinearLayout {
                 if (position == 0 || mActiveContentAdapter == mEmptyAdapter) {
                     return mGridLayoutManager.getSpanCount();
                 }
+                if (mActiveContentAdapter == mDownloadsAdapter) {
+                    int idx = position - 1;
+                    if (idx >= 0 && idx < mDownloadRows.size() && mDownloadRows.get(idx).isAlbum()) {
+                        return mGridLayoutManager.getSpanCount();
+                    }
+                }
                 return 1;
             }
         });
@@ -579,7 +617,7 @@ public final class MobileProfilePanel extends LinearLayout {
                 mSectionSubTv.setText("本地缓存剧集，断网也可离线观看");
             } else {
                 StringBuilder sub = new StringBuilder();
-                sub.append("已离线 ").append(doneCount).append(" 集");
+                sub.append("共 ").append(mDownloadAlbums.size()).append(" 部 · 已离线 ").append(doneCount).append(" 集");
                 if (activeCount > 0) {
                     sub.append(" · 下载中 ").append(activeCount).append(" 集");
                 }
@@ -1227,22 +1265,61 @@ public final class MobileProfilePanel extends LinearLayout {
         }
     }
 
-    // ==================== Downloads Management Card Adapter ====================
+    // ==================== Downloads Management Card Adapter (Album-Grouped Expandable) ====================
 
-    private final class DownloadsAdapter extends RecyclerView.Adapter<DownloadsAdapter.DownloadVH> {
+    private static final class DownloadListRow {
+        static final int TYPE_ALBUM = 0;
+        static final int TYPE_EPISODE = 1;
+
+        final int type;
+        final DownloadAlbumGroup album;
+        final DownloadTask task;
+
+        private DownloadListRow(int type, DownloadAlbumGroup album, DownloadTask task) {
+            this.type = type;
+            this.album = album;
+            this.task = task;
+        }
+
+        static DownloadListRow forAlbum(DownloadAlbumGroup album) {
+            return new DownloadListRow(TYPE_ALBUM, album, null);
+        }
+
+        static DownloadListRow forEpisode(DownloadTask task) {
+            return new DownloadListRow(TYPE_EPISODE, null, task);
+        }
+
+        boolean isAlbum() {
+            return type == TYPE_ALBUM;
+        }
+    }
+
+    private final class DownloadsAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
+
+        @Override
+        public int getItemViewType(int position) {
+            return mDownloadRows.get(position).type;
+        }
 
         @NonNull
         @Override
-        public DownloadVH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+        public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            if (viewType == DownloadListRow.TYPE_ALBUM) {
+                return createAlbumViewHolder(parent);
+            }
+            return createEpisodeViewHolder(parent);
+        }
+
+        private AlbumVH createAlbumViewHolder(@NonNull ViewGroup parent) {
             Context ctx = parent.getContext();
 
             LinearLayout card = new LinearLayout(ctx);
             card.setOrientation(HORIZONTAL);
             card.setGravity(Gravity.CENTER_VERTICAL);
-            card.setClickable(false);
+            card.setClickable(true);
             int pad = MobileUiKit.dp(ctx, 10);
             card.setPadding(pad, pad, pad, pad);
-            card.setBackground(MobileUiKit.roundedRect(
+            card.setBackground(MobileUiKit.rippleRounded(
                     MobileUiKit.COLOR_BG_SURFACE,
                     MobileUiKit.dp(ctx, 14),
                     MobileUiKit.COLOR_BORDER_SUBTLE,
@@ -1251,7 +1328,7 @@ public final class MobileProfilePanel extends LinearLayout {
             RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             int m = MobileUiKit.dp(ctx, 4);
-            lp.setMargins(m, m, m, MobileUiKit.dp(ctx, 6));
+            lp.setMargins(m, m, m, MobileUiKit.dp(ctx, 5));
             card.setLayoutParams(lp);
 
             // Left 2:3 Poster Thumbnail with Status Corner Tag
@@ -1266,7 +1343,7 @@ public final class MobileProfilePanel extends LinearLayout {
 
             TextView monogram = new TextView(ctx);
             monogram.setTextColor(Color.parseColor("#3E4A66"));
-            monogram.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
+            monogram.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f);
             monogram.setTypeface(Typeface.DEFAULT_BOLD);
             monogram.setGravity(Gravity.CENTER);
             posterBox.addView(monogram, new FrameLayout.LayoutParams(
@@ -1279,10 +1356,10 @@ public final class MobileProfilePanel extends LinearLayout {
 
             TextView statusCorner = new TextView(ctx);
             statusCorner.setTextColor(Color.WHITE);
-            statusCorner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+            statusCorner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f);
             statusCorner.setTypeface(Typeface.DEFAULT_BOLD);
-            statusCorner.setPadding(MobileUiKit.dp(ctx, 6), MobileUiKit.dp(ctx, 2),
-                    MobileUiKit.dp(ctx, 6), MobileUiKit.dp(ctx, 2));
+            statusCorner.setPadding(MobileUiKit.dp(ctx, 5), MobileUiKit.dp(ctx, 1.5f),
+                    MobileUiKit.dp(ctx, 5), MobileUiKit.dp(ctx, 1.5f));
             FrameLayout.LayoutParams scLp = new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                     Gravity.TOP | Gravity.START);
@@ -1291,7 +1368,7 @@ public final class MobileProfilePanel extends LinearLayout {
             posterBox.addView(statusCorner, scLp);
 
             card.addView(posterBox, new LinearLayout.LayoutParams(
-                    MobileUiKit.dp(ctx, 64), MobileUiKit.dp(ctx, 92)));
+                    MobileUiKit.dp(ctx, 54), MobileUiKit.dp(ctx, 76)));
 
             // Info Column
             LinearLayout infoCol = new LinearLayout(ctx);
@@ -1299,40 +1376,25 @@ public final class MobileProfilePanel extends LinearLayout {
             LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             infoLp.leftMargin = MobileUiKit.dp(ctx, 12);
-            infoLp.rightMargin = MobileUiKit.dp(ctx, 4);
-
-            LinearLayout topRow = new LinearLayout(ctx);
-            topRow.setOrientation(HORIZONTAL);
-            topRow.setGravity(Gravity.CENTER_VERTICAL);
+            infoLp.rightMargin = MobileUiKit.dp(ctx, 6);
 
             TextView titleTv = new TextView(ctx);
             titleTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-            titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+            titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
             titleTv.setTypeface(Typeface.DEFAULT_BOLD);
             titleTv.setSingleLine(true);
             titleTv.setEllipsize(TextUtils.TruncateAt.END);
-            topRow.addView(titleTv, new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            infoCol.addView(titleTv);
 
-            MobileUiKit.PlayerIconView deleteBtn = new MobileUiKit.PlayerIconView(
-                    ctx, MobileUiKit.PlayerIconView.ICON_TRASH, 15f);
-            deleteBtn.setIconColor(MobileUiKit.COLOR_TEXT_MUTED);
-            deleteBtn.setContentDescription("删除下载");
-            topRow.addView(deleteBtn, new LinearLayout.LayoutParams(
-                    MobileUiKit.dp(ctx, 30), MobileUiKit.dp(ctx, 30)));
-            infoCol.addView(topRow);
-
-            TextView epTv = new TextView(ctx);
-            epTv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
-            epTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-            epTv.setSingleLine(true);
-            epTv.setEllipsize(TextUtils.TruncateAt.END);
-            LinearLayout.LayoutParams epLp = new LinearLayout.LayoutParams(
+            TextView summaryTv = new TextView(ctx);
+            summaryTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            summaryTv.setSingleLine(true);
+            summaryTv.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams sumLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            epLp.topMargin = MobileUiKit.dp(ctx, 2);
-            infoCol.addView(epTv, epLp);
+            sumLp.topMargin = MobileUiKit.dp(ctx, 4);
+            infoCol.addView(summaryTv, sumLp);
 
-            // Progress Track (hidden when completed)
             FrameLayout progressTrack = new FrameLayout(ctx);
             progressTrack.setBackground(MobileUiKit.roundedRect(
                     Color.parseColor("#232B3E"), MobileUiKit.dp(ctx, 2), 0, 0));
@@ -1346,56 +1408,221 @@ public final class MobileProfilePanel extends LinearLayout {
             ptLp.topMargin = MobileUiKit.dp(ctx, 8);
             infoCol.addView(progressTrack, ptLp);
 
-            // Bottom status + interactive status icon button (no text label)
-            LinearLayout bottomRow = new LinearLayout(ctx);
-            bottomRow.setOrientation(HORIZONTAL);
-            bottomRow.setGravity(Gravity.CENTER_VERTICAL);
-            LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(
+            card.addView(infoCol, infoLp);
+
+            MobileUiKit.PlayerIconView chevronIcon = new MobileUiKit.PlayerIconView(
+                    ctx, MobileUiKit.PlayerIconView.ICON_CHEVRON_RIGHT, 15f);
+            chevronIcon.setIconColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+            chevronIcon.setClickable(false);
+            chevronIcon.setFocusable(false);
+            chevronIcon.setBackground(null);
+            card.addView(chevronIcon, new LinearLayout.LayoutParams(
+                    MobileUiKit.dp(ctx, 26), MobileUiKit.dp(ctx, 26)));
+
+            MobileUiKit.PlayerIconView deleteBtn = new MobileUiKit.PlayerIconView(
+                    ctx, MobileUiKit.PlayerIconView.ICON_TRASH, 15f);
+            deleteBtn.setIconColor(MobileUiKit.COLOR_TEXT_MUTED);
+            deleteBtn.setContentDescription("删除整部专辑缓存");
+            LinearLayout.LayoutParams delLp = new LinearLayout.LayoutParams(
+                    MobileUiKit.dp(ctx, 30), MobileUiKit.dp(ctx, 30));
+            delLp.leftMargin = MobileUiKit.dp(ctx, 4);
+            card.addView(deleteBtn, delLp);
+
+            return new AlbumVH(card, posterImg, monogram, statusCorner, titleTv,
+                    summaryTv, progressTrack, progressFill, chevronIcon, deleteBtn);
+        }
+
+        private EpisodeVH createEpisodeViewHolder(@NonNull ViewGroup parent) {
+            Context ctx = parent.getContext();
+
+            LinearLayout card = new LinearLayout(ctx);
+            card.setOrientation(HORIZONTAL);
+            card.setGravity(Gravity.CENTER_VERTICAL);
+            card.setClickable(true);
+            card.setPadding(MobileUiKit.dp(ctx, 10), MobileUiKit.dp(ctx, 9),
+                    MobileUiKit.dp(ctx, 10), MobileUiKit.dp(ctx, 9));
+            card.setBackground(MobileUiKit.rippleRounded(
+                    Color.parseColor("#141923"),
+                    MobileUiKit.dp(ctx, 11),
+                    Color.parseColor("#242D3F"),
+                    MobileUiKit.dp(ctx, 0.8f)
+            ));
+            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            brLp.topMargin = MobileUiKit.dp(ctx, 6);
+            lp.setMargins(MobileUiKit.dp(ctx, 18), MobileUiKit.dp(ctx, 2),
+                    MobileUiKit.dp(ctx, 4), MobileUiKit.dp(ctx, 5));
+            card.setLayoutParams(lp);
+
+            View accentBar = new View(ctx);
+            card.addView(accentBar, new LinearLayout.LayoutParams(
+                    MobileUiKit.dp(ctx, 3), MobileUiKit.dp(ctx, 32)));
+
+            LinearLayout infoCol = new LinearLayout(ctx);
+            infoCol.setOrientation(VERTICAL);
+            LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            infoLp.leftMargin = MobileUiKit.dp(ctx, 10);
+            infoLp.rightMargin = MobileUiKit.dp(ctx, 6);
+
+            TextView epTv = new TextView(ctx);
+            epTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+            epTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+            epTv.setTypeface(Typeface.DEFAULT_BOLD);
+            epTv.setSingleLine(true);
+            epTv.setEllipsize(TextUtils.TruncateAt.END);
+            infoCol.addView(epTv);
+
+            FrameLayout progressTrack = new FrameLayout(ctx);
+            progressTrack.setBackground(MobileUiKit.roundedRect(
+                    Color.parseColor("#232B3E"), MobileUiKit.dp(ctx, 2), 0, 0));
+            View progressFill = new View(ctx);
+            progressFill.setBackground(MobileUiKit.roundedRect(
+                    MobileUiKit.COLOR_ACCENT, MobileUiKit.dp(ctx, 2), 0, 0));
+            progressTrack.addView(progressFill, new FrameLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.MATCH_PARENT));
+            LinearLayout.LayoutParams ptLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, MobileUiKit.dp(ctx, 3f));
+            ptLp.topMargin = MobileUiKit.dp(ctx, 5);
+            infoCol.addView(progressTrack, ptLp);
 
             TextView detailTv = new TextView(ctx);
             detailTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             detailTv.setSingleLine(true);
             detailTv.setEllipsize(TextUtils.TruncateAt.END);
-            bottomRow.addView(detailTv, new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            LinearLayout.LayoutParams dtLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            dtLp.topMargin = MobileUiKit.dp(ctx, 3);
+            infoCol.addView(detailTv, dtLp);
 
-            MobileUiKit.PlayerIconView statusIconBtn = new MobileUiKit.PlayerIconView(
-                    ctx, MobileUiKit.PlayerIconView.ICON_PLAY, 15.5f);
-            LinearLayout.LayoutParams siLp = new LinearLayout.LayoutParams(
-                    MobileUiKit.dp(ctx, 32), MobileUiKit.dp(ctx, 32));
-            siLp.leftMargin = MobileUiKit.dp(ctx, 8);
-            bottomRow.addView(statusIconBtn, siLp);
-
-            infoCol.addView(bottomRow, brLp);
             card.addView(infoCol, infoLp);
 
-            return new DownloadVH(card, posterImg, monogram, statusCorner, titleTv, epTv,
-                    progressTrack, progressFill, detailTv, statusIconBtn, deleteBtn);
+            MobileUiKit.PlayerIconView statusIconBtn = new MobileUiKit.PlayerIconView(
+                    ctx, MobileUiKit.PlayerIconView.ICON_PLAY, 15f);
+            LinearLayout.LayoutParams siLp = new LinearLayout.LayoutParams(
+                    MobileUiKit.dp(ctx, 32), MobileUiKit.dp(ctx, 32));
+            siLp.leftMargin = MobileUiKit.dp(ctx, 4);
+            card.addView(statusIconBtn, siLp);
+
+            MobileUiKit.PlayerIconView deleteBtn = new MobileUiKit.PlayerIconView(
+                    ctx, MobileUiKit.PlayerIconView.ICON_TRASH, 14.5f);
+            deleteBtn.setIconColor(MobileUiKit.COLOR_TEXT_MUTED);
+            deleteBtn.setContentDescription("删除下载");
+            LinearLayout.LayoutParams delLp = new LinearLayout.LayoutParams(
+                    MobileUiKit.dp(ctx, 30), MobileUiKit.dp(ctx, 30));
+            delLp.leftMargin = MobileUiKit.dp(ctx, 4);
+            card.addView(deleteBtn, delLp);
+
+            return new EpisodeVH(card, accentBar, epTv, progressTrack, progressFill,
+                    detailTv, statusIconBtn, deleteBtn);
         }
 
         @Override
-        public void onBindViewHolder(@NonNull final DownloadVH holder, int position) {
-            final DownloadTask task = mDownloadItems.get(position);
-            final MobileDownloadManager dm = MobileDownloadManager.getInstance(mActivity);
+        public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
+            DownloadListRow row = mDownloadRows.get(position);
+            if (row.isAlbum()) {
+                bindAlbum((AlbumVH) holder, row.album);
+            } else {
+                bindEpisode((EpisodeVH) holder, row.task);
+            }
+        }
 
-            String dramaTitle = task.getDramaTitle();
-            String shortEp = extractShortEpisodeLabel(task.episodeTitle, task.episodeIndex);
-            holder.titleTv.setText(dramaTitle);
-            holder.monogramTv.setText(dramaTitle.isEmpty() ? "影" : dramaTitle.substring(0, 1));
-            holder.epTv.setText(shortEp + (!TextUtils.isEmpty(task.sourceName) ? (" · " + task.sourceName) : ""));
+        private void bindAlbum(@NonNull final AlbumVH holder, final DownloadAlbumGroup group) {
+            final boolean expanded = mExpandedDownloadAlbums.contains(group.albumKey);
+            final String title = !TextUtils.isEmpty(group.title) ? group.title : "离线专辑";
+            final int total = group.tasks.size();
+            holder.titleTv.setText(title);
+            holder.monogramTv.setText(title.isEmpty() ? "影" : title.substring(0, 1));
+            loadPosterIfChanged(group.posterPathOrUrl, holder.posterImg);
 
-            boolean isDone = task.isLocalFileReady();
-            boolean isDownloading = task.status == MobileDownloadManager.STATUS_DOWNLOADING;
-            boolean isQueued = task.status == MobileDownloadManager.STATUS_QUEUED;
-            boolean isPaused = task.status == MobileDownloadManager.STATUS_PAUSED;
-            boolean isFailed = task.status == MobileDownloadManager.STATUS_FAILED;
-
-            if (isDone) {
-                holder.statusCorner.setText("离线");
+            boolean allDone = total > 0 && group.completedCount == total;
+            if (allDone) {
+                holder.statusCorner.setText("共" + total + "集");
                 holder.statusCorner.setBackground(MobileUiKit.roundedRect(
                         Color.parseColor("#CC30D158"), MobileUiKit.dp(mActivity, 5), 0, 0));
+                holder.progressTrack.setVisibility(GONE);
+                holder.summaryTv.setText("共 " + total + " 集 · 全部已离线 · "
+                        + MobileDownloadManager.formatFileSize(group.totalDownloadedBytes));
+                holder.summaryTv.setTextColor(MobileUiKit.COLOR_SUCCESS);
+            } else {
+                String badgeText = group.activeCount > 0 ? "下载中"
+                        : (group.pausedCount > 0 ? "暂停" : (group.failedCount > 0 ? "失败" : ("共" + total + "集")));
+                int badgeBg = group.activeCount > 0 ? Color.parseColor("#CC0A84FF")
+                        : (group.pausedCount > 0 ? Color.parseColor("#CCFF9F0A")
+                        : (group.failedCount > 0 ? Color.parseColor("#CCFF453A") : Color.parseColor("#CC30D158")));
+                holder.statusCorner.setText(badgeText);
+                holder.statusCorner.setBackground(MobileUiKit.roundedRect(badgeBg, MobileUiKit.dp(mActivity, 5), 0, 0));
+
+                StringBuilder sb = new StringBuilder();
+                sb.append("共 ").append(total).append(" 集");
+                if (group.completedCount > 0) sb.append(" · 已离线 ").append(group.completedCount);
+                if (group.activeCount > 0) sb.append(" · 下载中 ").append(group.activeCount);
+                if (group.pausedCount > 0) sb.append(" · 暂停 ").append(group.pausedCount);
+                if (group.failedCount > 0) sb.append(" · 失败 ").append(group.failedCount);
+                sb.append(" · ").append(MobileDownloadManager.formatFileSize(group.totalDownloadedBytes));
+                holder.summaryTv.setText(sb.toString());
+                holder.summaryTv.setTextColor(group.activeCount > 0 ? MobileUiKit.COLOR_ACCENT_BRIGHT
+                        : (group.pausedCount > 0 ? MobileUiKit.COLOR_WARNING : MobileUiKit.COLOR_DANGER));
+
+                holder.progressTrack.setVisibility(VISIBLE);
+                final float fraction = Math.max(0.02f, group.aggregateProgress / 100f);
+                int fillColor = group.activeCount > 0 ? MobileUiKit.COLOR_ACCENT
+                        : (group.pausedCount > 0 ? MobileUiKit.COLOR_WARNING : MobileUiKit.COLOR_DANGER);
+                holder.progressFill.setBackground(MobileUiKit.roundedRect(
+                        fillColor, MobileUiKit.dp(mActivity, 2), 0, 0));
+                updateProgressFillWidth(holder.progressTrack, holder.progressFill, fraction);
+            }
+
+            holder.chevronIcon.setRotation(expanded ? 90f : 0f);
+            holder.chevronIcon.setIconColor(expanded ? MobileUiKit.COLOR_ACCENT_BRIGHT : MobileUiKit.COLOR_TEXT_SECONDARY);
+
+            holder.itemView.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (mExpandedDownloadAlbums.contains(group.albumKey)) {
+                        mExpandedDownloadAlbums.remove(group.albumKey);
+                    } else {
+                        mExpandedDownloadAlbums.add(group.albumKey);
+                    }
+                    rebuildDownloadRows();
+                    mDownloadsAdapter.notifyDataSetChanged();
+                }
+            });
+
+            holder.deleteBtn.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    showConfirmClearSheet(
+                            "删除专辑离线缓存",
+                            "确定要删除「" + title + "」的全部 " + total + " 个剧集缓存吗？将释放约 "
+                                    + MobileDownloadManager.formatFileSize(group.totalDownloadedBytes) + " 存储空间。",
+                            "确认删除",
+                            new Runnable() {
+                                @Override
+                                public void run() {
+                                    MobileDownloadManager.getInstance(mActivity).deleteAlbum(group.albumKey);
+                                    Toast.makeText(mActivity, "已删除「" + title + "」缓存", Toast.LENGTH_SHORT).show();
+                                }
+                            }
+                    );
+                }
+            });
+        }
+
+        private void bindEpisode(@NonNull final EpisodeVH holder, final DownloadTask task) {
+            final MobileDownloadManager dm = MobileDownloadManager.getInstance(mActivity);
+
+            String shortEp = extractShortEpisodeLabel(task.episodeTitle, task.episodeIndex);
+            holder.epTv.setText(shortEp + (!TextUtils.isEmpty(task.sourceName) ? (" · " + task.sourceName) : ""));
+
+            final boolean isDone = task.isLocalFileReady();
+            final boolean isDownloading = task.status == MobileDownloadManager.STATUS_DOWNLOADING;
+            final boolean isQueued = task.status == MobileDownloadManager.STATUS_QUEUED;
+            final boolean isPaused = task.status == MobileDownloadManager.STATUS_PAUSED;
+            final boolean isFailed = task.status == MobileDownloadManager.STATUS_FAILED;
+
+            if (isDone) {
+                holder.accentBar.setBackground(MobileUiKit.roundedRect(
+                        MobileUiKit.COLOR_SUCCESS, MobileUiKit.dp(mActivity, 2), 0, 0));
                 holder.progressTrack.setVisibility(GONE);
                 holder.detailTv.setText("本地已缓存 · " + MobileDownloadManager.formatFileSize(task.downloadedBytes));
                 holder.detailTv.setTextColor(MobileUiKit.COLOR_SUCCESS);
@@ -1411,44 +1638,26 @@ public final class MobileProfilePanel extends LinearLayout {
                 final int fillColor = isFailed
                         ? MobileUiKit.COLOR_DANGER
                         : (isPaused ? MobileUiKit.COLOR_WARNING : MobileUiKit.COLOR_ACCENT);
+                holder.accentBar.setBackground(MobileUiKit.roundedRect(
+                        fillColor, MobileUiKit.dp(mActivity, 2), 0, 0));
                 holder.progressFill.setBackground(MobileUiKit.roundedRect(
                         fillColor, MobileUiKit.dp(mActivity, 2), 0, 0));
-                int trackW = holder.progressTrack.getWidth();
-                if (trackW > 0) {
-                    ViewGroup.LayoutParams lp = holder.progressFill.getLayoutParams();
-                    lp.width = Math.max(MobileUiKit.dp(mActivity, 4), Math.round(trackW * fraction));
-                    holder.progressFill.setLayoutParams(lp);
-                } else {
-                    holder.progressTrack.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            int w = holder.progressTrack.getWidth();
-                            if (w > 0) {
-                                ViewGroup.LayoutParams lp = holder.progressFill.getLayoutParams();
-                                lp.width = Math.max(MobileUiKit.dp(mActivity, 4), Math.round(w * fraction));
-                                holder.progressFill.setLayoutParams(lp);
-                            }
-                        }
-                    });
-                }
+                updateProgressFillWidth(holder.progressTrack, holder.progressFill, fraction);
 
                 if (isDownloading || isQueued) {
-                    holder.statusCorner.setText(isQueued ? "排队" : (task.progress + "%"));
-                    holder.statusCorner.setBackground(MobileUiKit.roundedRect(
-                            Color.parseColor("#CC0A84FF"), MobileUiKit.dp(mActivity, 5), 0, 0));
                     String progressDesc;
                     if (task.retryAttempt > 0 && !TextUtils.isEmpty(task.errorMessage)) {
                         progressDesc = task.errorMessage;
                     } else if (isQueued) {
                         progressDesc = "排队等待下载…";
                     } else if (task.totalSegments > 0) {
-                        progressDesc = task.completedSegments + "/" + task.totalSegments + " 分片 · "
-                                + MobileDownloadManager.formatFileSize(task.downloadedBytes);
+                        progressDesc = task.progress + "% · " + task.completedSegments + "/" + task.totalSegments
+                                + " 分片 · " + MobileDownloadManager.formatFileSize(task.downloadedBytes);
                     } else if (task.totalBytes > 0) {
-                        progressDesc = MobileDownloadManager.formatFileSize(task.downloadedBytes)
+                        progressDesc = task.progress + "% · " + MobileDownloadManager.formatFileSize(task.downloadedBytes)
                                 + " / " + MobileDownloadManager.formatFileSize(task.totalBytes);
                     } else {
-                        progressDesc = "已下载 " + MobileDownloadManager.formatFileSize(task.downloadedBytes);
+                        progressDesc = task.progress + "% · 已下载 " + MobileDownloadManager.formatFileSize(task.downloadedBytes);
                     }
                     holder.detailTv.setText(progressDesc);
                     holder.detailTv.setTextColor(task.retryAttempt > 0
@@ -1461,9 +1670,6 @@ public final class MobileProfilePanel extends LinearLayout {
                             Color.parseColor("#240A84FF"), MobileUiKit.dp(mActivity, 16),
                             Color.parseColor("#665AC8FA"), MobileUiKit.dp(mActivity, 1)));
                 } else if (isPaused) {
-                    holder.statusCorner.setText("暂停");
-                    holder.statusCorner.setBackground(MobileUiKit.roundedRect(
-                            Color.parseColor("#CCFF9F0A"), MobileUiKit.dp(mActivity, 5), 0, 0));
                     holder.detailTv.setText("已暂停 · " + task.progress + "% · "
                             + MobileDownloadManager.formatFileSize(task.downloadedBytes));
                     holder.detailTv.setTextColor(MobileUiKit.COLOR_WARNING);
@@ -1474,9 +1680,6 @@ public final class MobileProfilePanel extends LinearLayout {
                             Color.parseColor("#24FF9F0A"), MobileUiKit.dp(mActivity, 16),
                             Color.parseColor("#66FF9F0A"), MobileUiKit.dp(mActivity, 1)));
                 } else {
-                    holder.statusCorner.setText("失败");
-                    holder.statusCorner.setBackground(MobileUiKit.roundedRect(
-                            Color.parseColor("#CCFF453A"), MobileUiKit.dp(mActivity, 5), 0, 0));
                     holder.detailTv.setText(!TextUtils.isEmpty(task.errorMessage) ? task.errorMessage : "下载失败");
                     holder.detailTv.setTextColor(MobileUiKit.COLOR_DANGER);
                     holder.statusIconBtn.setIconType(MobileUiKit.PlayerIconView.ICON_REFRESH);
@@ -1488,10 +1691,7 @@ public final class MobileProfilePanel extends LinearLayout {
                 }
             }
 
-            loadPosterIfChanged(task.getBestPosterPathOrUrl(), holder.posterImg);
-
-            holder.itemView.setOnClickListener(null);
-            holder.statusIconBtn.setOnClickListener(new OnClickListener() {
+            OnClickListener primaryClick = new OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     if (isDone) {
@@ -1505,7 +1705,9 @@ public final class MobileProfilePanel extends LinearLayout {
                         dm.resumeTask(task.taskId);
                     }
                 }
-            });
+            };
+            holder.itemView.setOnClickListener(isDone ? primaryClick : null);
+            holder.statusIconBtn.setOnClickListener(primaryClick);
 
             holder.deleteBtn.setOnClickListener(new OnClickListener() {
                 @Override
@@ -1516,16 +1718,68 @@ public final class MobileProfilePanel extends LinearLayout {
             });
         }
 
-        @Override
-        public int getItemCount() {
-            return mDownloadItems.size();
+        private void updateProgressFillWidth(final FrameLayout track, final View fill, final float fraction) {
+            int trackW = track.getWidth();
+            if (trackW > 0) {
+                ViewGroup.LayoutParams lp = fill.getLayoutParams();
+                lp.width = Math.max(MobileUiKit.dp(mActivity, 4), Math.round(trackW * fraction));
+                fill.setLayoutParams(lp);
+            } else {
+                track.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        int w = track.getWidth();
+                        if (w > 0) {
+                            ViewGroup.LayoutParams lp = fill.getLayoutParams();
+                            lp.width = Math.max(MobileUiKit.dp(mActivity, 4), Math.round(w * fraction));
+                            fill.setLayoutParams(lp);
+                        }
+                    }
+                });
+            }
         }
 
-        class DownloadVH extends RecyclerView.ViewHolder {
+        @Override
+        public int getItemCount() {
+            return mDownloadRows.size();
+        }
+
+        class AlbumVH extends RecyclerView.ViewHolder {
             final ImageView posterImg;
             final TextView monogramTv;
             final TextView statusCorner;
             final TextView titleTv;
+            final TextView summaryTv;
+            final FrameLayout progressTrack;
+            final View progressFill;
+            final MobileUiKit.PlayerIconView chevronIcon;
+            final MobileUiKit.PlayerIconView deleteBtn;
+
+            AlbumVH(View itemView,
+                    ImageView posterImg,
+                    TextView monogramTv,
+                    TextView statusCorner,
+                    TextView titleTv,
+                    TextView summaryTv,
+                    FrameLayout progressTrack,
+                    View progressFill,
+                    MobileUiKit.PlayerIconView chevronIcon,
+                    MobileUiKit.PlayerIconView deleteBtn) {
+                super(itemView);
+                this.posterImg = posterImg;
+                this.monogramTv = monogramTv;
+                this.statusCorner = statusCorner;
+                this.titleTv = titleTv;
+                this.summaryTv = summaryTv;
+                this.progressTrack = progressTrack;
+                this.progressFill = progressFill;
+                this.chevronIcon = chevronIcon;
+                this.deleteBtn = deleteBtn;
+            }
+        }
+
+        class EpisodeVH extends RecyclerView.ViewHolder {
+            final View accentBar;
             final TextView epTv;
             final FrameLayout progressTrack;
             final View progressFill;
@@ -1533,22 +1787,16 @@ public final class MobileProfilePanel extends LinearLayout {
             final MobileUiKit.PlayerIconView statusIconBtn;
             final MobileUiKit.PlayerIconView deleteBtn;
 
-            DownloadVH(View itemView,
-                       ImageView posterImg,
-                       TextView monogramTv,
-                       TextView statusCorner,
-                       TextView titleTv,
-                       TextView epTv,
-                       FrameLayout progressTrack,
-                       View progressFill,
-                       TextView detailTv,
-                       MobileUiKit.PlayerIconView statusIconBtn,
-                       MobileUiKit.PlayerIconView deleteBtn) {
+            EpisodeVH(View itemView,
+                      View accentBar,
+                      TextView epTv,
+                      FrameLayout progressTrack,
+                      View progressFill,
+                      TextView detailTv,
+                      MobileUiKit.PlayerIconView statusIconBtn,
+                      MobileUiKit.PlayerIconView deleteBtn) {
                 super(itemView);
-                this.posterImg = posterImg;
-                this.monogramTv = monogramTv;
-                this.statusCorner = statusCorner;
-                this.titleTv = titleTv;
+                this.accentBar = accentBar;
                 this.epTv = epTv;
                 this.progressTrack = progressTrack;
                 this.progressFill = progressFill;
