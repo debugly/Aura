@@ -64,7 +64,6 @@ public final class TvLibraryActivity extends Activity {
     public static final int SECTION_HISTORY = 0;
     public static final int SECTION_FAVORITES = 1;
     public static final int SECTION_DOWNLOADS = 2;
-    public static final int SECTION_REMOTE = 3;
 
     public static final String EXTRA_RESULT_ACTION = "extra_result_action";
     public static final String EXTRA_RESULT_URL = "extra_result_url";
@@ -78,14 +77,16 @@ public final class TvLibraryActivity extends Activity {
     private MobileUserStore mUserStore;
     private MobileDownloadManager mDownloadManager;
 
+    private LinearLayout mRemoteControlBtn;
     private LinearLayout mSourceManageBtn;
     private TextView mSourceManageLabel;
     private SourceConfigDialog mActiveConfigDialog;
+    private Dialog mActiveRemoteDialog;
 
     private LinearLayout mTopScrollHeader;
-    private final LinearLayout[] mMetricCards = new LinearLayout[4];
-    private final TextView[] mMetricCounts = new TextView[4];
-    private final TextView[] mMetricLabels = new TextView[4];
+    private final LinearLayout[] mMetricCards = new LinearLayout[3];
+    private final TextView[] mMetricCounts = new TextView[3];
+    private final TextView[] mMetricLabels = new TextView[3];
 
     private TextView mSectionTitleTv;
     private TextView mSectionSubTv;
@@ -96,13 +97,11 @@ public final class TvLibraryActivity extends Activity {
     private ConcatAdapter mConcatAdapter;
     private SingleViewAdapter mHeaderAdapter;
     private SingleViewAdapter mEmptyAdapter;
-    private SingleViewAdapter mRemoteAdapter;
     private RecyclerView.Adapter<?> mActiveContentAdapter;
     private HistoryAdapter mHistoryAdapter;
     private FavoritesAdapter mFavoritesAdapter;
     private DownloadsAdapter mDownloadsAdapter;
 
-    private LinearLayout mRemotePanelView;
     private ImageView mRemoteQrImage;
     private TextView mRemoteDeviceNameTv;
     private TextView mRemoteAddrTv;
@@ -207,6 +206,10 @@ public final class TvLibraryActivity extends Activity {
             mActiveConfigDialog.dismiss();
         }
         mActiveConfigDialog = null;
+        if (mActiveRemoteDialog != null && mActiveRemoteDialog.isShowing()) {
+            mActiveRemoteDialog.dismiss();
+        }
+        mActiveRemoteDialog = null;
         super.onDestroy();
     }
 
@@ -215,6 +218,9 @@ public final class TvLibraryActivity extends Activity {
         if (act == null || act.isFinishing()) return;
         if (act.mActiveConfigDialog != null && act.mActiveConfigDialog.isShowing()) {
             act.mActiveConfigDialog.dismiss();
+        }
+        if (act.mActiveRemoteDialog != null && act.mActiveRemoteDialog.isShowing()) {
+            act.mActiveRemoteDialog.dismiss();
         }
         act.finish();
     }
@@ -235,7 +241,7 @@ public final class TvLibraryActivity extends Activity {
     }
 
     private static int clampSection(int section) {
-        if (section < SECTION_HISTORY || section > SECTION_REMOTE) {
+        if (section < SECTION_HISTORY || section > SECTION_DOWNLOADS) {
             return SECTION_HISTORY;
         }
         return section;
@@ -281,6 +287,54 @@ public final class TvLibraryActivity extends Activity {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         titleLp.leftMargin = TvUiKit.dp(this, 10);
         topBar.addView(titleTv, titleLp);
+
+        // Top-right Remote Control button (远程控制, placed to the left of 源管理)
+        mRemoteControlBtn = new LinearLayout(this);
+        mRemoteControlBtn.setOrientation(LinearLayout.HORIZONTAL);
+        mRemoteControlBtn.setGravity(Gravity.CENTER_VERTICAL);
+        mRemoteControlBtn.setContentDescription("远程控制");
+        mRemoteControlBtn.setPadding(TvUiKit.dp(this, 13), TvUiKit.dp(this, 7),
+                TvUiKit.dp(this, 14), TvUiKit.dp(this, 7));
+        TvUiKit.bindTvFocusStyle(
+                mRemoteControlBtn,
+                Color.parseColor("#232836"),
+                Color.parseColor("#30384C"),
+                Color.parseColor("#442AC3DE"),
+                Color.WHITE,
+                16f,
+                1.04f
+        );
+
+        MobileUiKit.PlayerIconView remoteIcon = new MobileUiKit.PlayerIconView(
+                this, MobileUiKit.PlayerIconView.ICON_CAST, 16f);
+        remoteIcon.setIconColor(TvUiKit.COLOR_LIVE_CYAN);
+        remoteIcon.setClickable(false);
+        remoteIcon.setFocusable(false);
+        remoteIcon.setBackground(null);
+        mRemoteControlBtn.addView(remoteIcon, new LinearLayout.LayoutParams(
+                TvUiKit.dp(this, 18), TvUiKit.dp(this, 18)));
+
+        TextView remoteLabel = new TextView(this);
+        remoteLabel.setText("远程控制");
+        remoteLabel.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
+        remoteLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        remoteLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        remoteLabel.setSingleLine(true);
+        LinearLayout.LayoutParams rlLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlLp.leftMargin = TvUiKit.dp(this, 6);
+        mRemoteControlBtn.addView(remoteLabel, rlLp);
+
+        mRemoteControlBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openRemoteControlDialog();
+            }
+        });
+        LinearLayout.LayoutParams remoteBtnLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        remoteBtnLp.rightMargin = TvUiKit.dp(this, 12);
+        topBar.addView(mRemoteControlBtn, remoteBtnLp);
 
         // Top-right Source Management button (源管理, matching mobile Personal Center)
         mSourceManageBtn = new LinearLayout(this);
@@ -352,49 +406,47 @@ public final class TvLibraryActivity extends Activity {
         int[] iconTypes = new int[]{
                 MobileUiKit.PlayerIconView.ICON_HISTORY,
                 MobileUiKit.PlayerIconView.ICON_FAVORITE_FILLED,
-                MobileUiKit.PlayerIconView.ICON_DOWNLOAD,
-                MobileUiKit.PlayerIconView.ICON_CAST
+                MobileUiKit.PlayerIconView.ICON_DOWNLOAD
         };
         int[] iconColors = new int[]{
                 TvUiKit.COLOR_ACCENT_BRIGHT,
                 TvUiKit.COLOR_WARNING,
-                TvUiKit.COLOR_SUCCESS,
-                TvUiKit.COLOR_LIVE_CYAN
+                TvUiKit.COLOR_SUCCESS
         };
-        String[] labels = new String[]{"播放记录", "我的收藏", "下载管理", "远程控制"};
+        String[] labels = new String[]{"播放记录", "我的收藏", "下载管理"};
 
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 3; i++) {
             final int section = i;
             LinearLayout card = new LinearLayout(this);
             card.setId(View.generateViewId());
             card.setOrientation(LinearLayout.HORIZONTAL);
             card.setGravity(Gravity.CENTER);
-            card.setPadding(TvUiKit.dp(this, 14), TvUiKit.dp(this, 14),
-                    TvUiKit.dp(this, 14), TvUiKit.dp(this, 14));
+            card.setPadding(TvUiKit.dp(this, 16), TvUiKit.dp(this, 14),
+                    TvUiKit.dp(this, 16), TvUiKit.dp(this, 14));
 
             MobileUiKit.PlayerIconView iconView = new MobileUiKit.PlayerIconView(this, iconTypes[i], 20f);
             iconView.setIconColor(iconColors[i]);
             iconView.setClickable(false);
             iconView.setFocusable(false);
             iconView.setBackground(null);
-            card.addView(iconView, new LinearLayout.LayoutParams(TvUiKit.dp(this, 24), TvUiKit.dp(this, 24)));
+            card.addView(iconView, new LinearLayout.LayoutParams(TvUiKit.dp(this, 26), TvUiKit.dp(this, 26)));
 
             TextView labelTv = new TextView(this);
             labelTv.setText(labels[i]);
-            labelTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+            labelTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
             labelTv.setSingleLine(true);
             LinearLayout.LayoutParams lbLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lbLp.leftMargin = TvUiKit.dp(this, 8);
+            lbLp.leftMargin = TvUiKit.dp(this, 10);
             card.addView(labelTv, lbLp);
 
             TextView countTv = new TextView(this);
-            countTv.setText(i == SECTION_REMOTE ? "扫码" : "0");
-            countTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, i == SECTION_REMOTE ? 13f : 17f);
+            countTv.setText("0");
+            countTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
             countTv.setTypeface(Typeface.DEFAULT_BOLD);
             LinearLayout.LayoutParams cntLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            cntLp.leftMargin = TvUiKit.dp(this, 8);
+            cntLp.leftMargin = TvUiKit.dp(this, 10);
             card.addView(countTv, cntLp);
 
             card.setOnClickListener(new View.OnClickListener() {
@@ -411,7 +463,7 @@ public final class TvLibraryActivity extends Activity {
             LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             if (i > 0) {
-                cardLp.leftMargin = TvUiKit.dp(this, 12);
+                cardLp.leftMargin = TvUiKit.dp(this, 16);
             }
             metricsRow.addView(card, cardLp);
         }
@@ -515,9 +567,6 @@ public final class TvLibraryActivity extends Activity {
         esLp.topMargin = TvUiKit.dp(this, 6);
         mEmptyStateView.addView(mEmptySubTv, esLp);
 
-        // 3b. Remote Control QR Pairing Panel
-        mRemotePanelView = buildRemotePairingPanel();
-
         // 4. Unified Scrollable RecyclerView (Header + 2-column TV Grid)
         mRecyclerView = new RecyclerView(this);
         mRecyclerView.setClipChildren(false);
@@ -529,8 +578,7 @@ public final class TvLibraryActivity extends Activity {
         mGridLayoutManager.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
             @Override
             public int getSpanSize(int position) {
-                if (position == 0 || mActiveContentAdapter == mEmptyAdapter
-                        || mActiveContentAdapter == mRemoteAdapter) {
+                if (position == 0 || mActiveContentAdapter == mEmptyAdapter) {
                     return mGridLayoutManager.getSpanCount();
                 }
                 if (mActiveContentAdapter == mDownloadsAdapter) {
@@ -546,7 +594,6 @@ public final class TvLibraryActivity extends Activity {
 
         mHeaderAdapter = new SingleViewAdapter(mTopScrollHeader);
         mEmptyAdapter = new SingleViewAdapter(mEmptyStateView);
-        mRemoteAdapter = new SingleViewAdapter(mRemotePanelView);
         mHistoryAdapter = new HistoryAdapter();
         mFavoritesAdapter = new FavoritesAdapter();
         mDownloadsAdapter = new DownloadsAdapter();
@@ -639,29 +686,25 @@ public final class TvLibraryActivity extends Activity {
         int[] activeColors = new int[]{
                 TvUiKit.COLOR_ACCENT_BRIGHT,
                 TvUiKit.COLOR_WARNING,
-                TvUiKit.COLOR_SUCCESS,
-                TvUiKit.COLOR_LIVE_CYAN
+                TvUiKit.COLOR_SUCCESS
         };
         int[] activeBgs = new int[]{
                 Color.parseColor("#220A84FF"),
                 Color.parseColor("#22FF9F0A"),
-                Color.parseColor("#2234C759"),
-                Color.parseColor("#222AC3DE")
+                Color.parseColor("#2234C759")
         };
         int[] activeFocusBgs = new int[]{
                 Color.parseColor("#380A84FF"),
                 Color.parseColor("#38FF9F0A"),
-                Color.parseColor("#3834C759"),
-                Color.parseColor("#382AC3DE")
+                Color.parseColor("#3834C759")
         };
         int[] activeStrokes = new int[]{
                 Color.parseColor("#9947B2FF"),
                 Color.parseColor("#99FF9F0A"),
-                Color.parseColor("#9934C759"),
-                Color.parseColor("#992AC3DE")
+                Color.parseColor("#9934C759")
         };
 
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 3; i++) {
             final int section = i;
             boolean sel = (i == mActiveSection);
             final LinearLayout card = mMetricCards[i];
@@ -692,6 +735,9 @@ public final class TvLibraryActivity extends Activity {
             mMetricLabels[i].setTextColor(sel ? activeColors[i] : TvUiKit.COLOR_TEXT_SECONDARY);
             mMetricLabels[i].setTypeface(sel ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
             mMetricCounts[i].setTextColor(sel ? Color.WHITE : TvUiKit.COLOR_TEXT_PRIMARY);
+        }
+        if (mRemoteControlBtn != null && mMetricCards[mActiveSection] != null) {
+            mRemoteControlBtn.setNextFocusDownId(mMetricCards[mActiveSection].getId());
         }
         if (mSourceManageBtn != null && mMetricCards[mActiveSection] != null) {
             mSourceManageBtn.setNextFocusDownId(mMetricCards[mActiveSection].getId());
@@ -748,12 +794,6 @@ public final class TvLibraryActivity extends Activity {
                 setContentAdapter(mFavoritesAdapter);
                 mFavoritesAdapter.notifyDataSetChanged();
             }
-        } else if (mActiveSection == SECTION_REMOTE) {
-            mSectionTitleTv.setText("远程控制 · 扫码配对");
-            mSectionSubTv.setText("手机扫描下方二维码即可配对本电视，推送已下载剧集、相册与本地媒体播放");
-            mSectionClearBtn.setVisibility(View.GONE);
-            refreshRemoteQr();
-            setContentAdapter(mRemoteAdapter);
         } else {
             int doneCount = mDownloadManager.getCompletedCount();
             int activeCount = mDownloadManager.getActiveDownloadCount();
@@ -787,29 +827,63 @@ public final class TvLibraryActivity extends Activity {
         }
     }
 
-    private LinearLayout buildRemotePairingPanel() {
-        LinearLayout outer = new LinearLayout(this);
-        outer.setOrientation(LinearLayout.VERTICAL);
-        outer.setClipChildren(false);
-        outer.setClipToPadding(false);
-        outer.setPadding(TvUiKit.dp(this, 6), TvUiKit.dp(this, 8),
-                TvUiKit.dp(this, 6), TvUiKit.dp(this, 24));
+    private void openRemoteControlDialog() {
+        if (mActiveRemoteDialog != null && mActiveRemoteDialog.isShowing()) {
+            mActiveRemoteDialog.dismiss();
+        }
+        final Dialog dlg = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+            dlg.getWindow().setDimAmount(0.72f);
+        }
 
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setClipChildren(false);
-        card.setClipToPadding(false);
-        card.setBackground(TvUiKit.roundedRect(
-                TvUiKit.COLOR_BG_CARD,
+        FrameLayout backdrop = new FrameLayout(this);
+        backdrop.setBackgroundColor(Color.parseColor("#B3000000"));
+        backdrop.setClipChildren(false);
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setClipChildren(false);
+        box.setClipToPadding(false);
+        box.setBackground(TvUiKit.roundedRect(
+                Color.parseColor("#181C26"),
                 TvUiKit.dp(this, 16),
-                Color.parseColor("#2A445E"),
-                TvUiKit.dp(this, 1)
+                Color.parseColor("#354057"),
+                TvUiKit.dp(this, 1.5f)
         ));
         int pad = TvUiKit.dp(this, 26);
-        card.setPadding(pad, pad, pad, pad);
+        box.setPadding(pad, TvUiKit.dp(this, 22), pad, TvUiKit.dp(this, 22));
 
-        // Left: Crisp white-framed QR code
+        // Dialog Header
+        LinearLayout headerRow = new LinearLayout(this);
+        headerRow.setOrientation(LinearLayout.HORIZONTAL);
+        headerRow.setGravity(Gravity.CENTER_VERTICAL);
+        headerRow.setClipChildren(false);
+        headerRow.setClipToPadding(false);
+
+        TextView dlgTitle = new TextView(this);
+        dlgTitle.setText("远程控制");
+        dlgTitle.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
+        dlgTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f);
+        dlgTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        headerRow.addView(dlgTitle, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView badge = TvUiKit.makeBadge(this, "局域网服务已就绪", TvUiKit.COLOR_SUCCESS);
+        headerRow.addView(badge);
+        box.addView(headerRow);
+
+        // Main horizontal body: QR code on left + info/steps/buttons on right
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.HORIZONTAL);
+        body.setGravity(Gravity.CENTER_VERTICAL);
+        body.setClipChildren(false);
+        body.setClipToPadding(false);
+        LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bodyLp.topMargin = TvUiKit.dp(this, 18);
+
         FrameLayout qrFrame = new FrameLayout(this);
         qrFrame.setBackground(TvUiKit.roundedRect(Color.WHITE, TvUiKit.dp(this, 12), 0, 0));
         int qrPad = TvUiKit.dp(this, 10);
@@ -818,35 +892,23 @@ public final class TvLibraryActivity extends Activity {
         mRemoteQrImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
         qrFrame.addView(mRemoteQrImage, new FrameLayout.LayoutParams(
                 TvUiKit.dp(this, 200), TvUiKit.dp(this, 200)));
-        card.addView(qrFrame, new LinearLayout.LayoutParams(
+        body.addView(qrFrame, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // Right: Device info, instructions & actions
         LinearLayout right = new LinearLayout(this);
         right.setOrientation(LinearLayout.VERTICAL);
         right.setClipChildren(false);
         right.setClipToPadding(false);
         LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        rightLp.leftMargin = TvUiKit.dp(this, 28);
-
-        LinearLayout titleRow = new LinearLayout(this);
-        titleRow.setOrientation(LinearLayout.HORIZONTAL);
-        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        rightLp.leftMargin = TvUiKit.dp(this, 26);
 
         mRemoteDeviceNameTv = new TextView(this);
         mRemoteDeviceNameTv.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
-        mRemoteDeviceNameTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f);
+        mRemoteDeviceNameTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
         mRemoteDeviceNameTv.setTypeface(Typeface.DEFAULT_BOLD);
         mRemoteDeviceNameTv.setSingleLine(true);
-        titleRow.addView(mRemoteDeviceNameTv);
-
-        TextView badge = TvUiKit.makeBadge(this, "局域网服务已就绪", TvUiKit.COLOR_SUCCESS);
-        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        bLp.leftMargin = TvUiKit.dp(this, 12);
-        titleRow.addView(badge, bLp);
-        right.addView(titleRow);
+        right.addView(mRemoteDeviceNameTv);
 
         mRemoteAddrTv = new TextView(this);
         mRemoteAddrTv.setTextColor(TvUiKit.COLOR_LIVE_CYAN);
@@ -854,20 +916,20 @@ public final class TvLibraryActivity extends Activity {
         mRemoteAddrTv.setTypeface(Typeface.MONOSPACE);
         LinearLayout.LayoutParams addrLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        addrLp.topMargin = TvUiKit.dp(this, 6);
+        addrLp.topMargin = TvUiKit.dp(this, 5);
         right.addView(mRemoteAddrTv, addrLp);
 
         TextView stepsTv = new TextView(this);
         stepsTv.setText("1. 确保手机与本电视连接在同一 Wi-Fi / 局域网\n"
                 + "2. 打开手机端「影视库」→ 个人中心 → 远程控制\n"
-                + "3. 点击右上角「扫码」扫描左侧二维码即可保存配对\n"
-                + "4. 配对后可将手机离线下载的剧集、相册视频/照片及本地音视频一键推送到电视播放");
+                + "3. 点击右上角扫码扫描左侧二维码即可保存配对\n"
+                + "4. 配对后可将手机离线剧集、相册与本地媒体一键推送到电视播放");
         stepsTv.setTextColor(TvUiKit.COLOR_TEXT_SECONDARY);
-        stepsTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        stepsTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         stepsTv.setLineSpacing(TvUiKit.dp(this, 4), 1.0f);
         LinearLayout.LayoutParams stepsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        stepsLp.topMargin = TvUiKit.dp(this, 14);
+        stepsLp.topMargin = TvUiKit.dp(this, 12);
         right.addView(stepsTv, stepsLp);
 
         LinearLayout btnRow = new LinearLayout(this);
@@ -881,7 +943,7 @@ public final class TvLibraryActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         btnRowLp.topMargin = TvUiKit.dp(this, 14);
 
-        TextView refreshBtn = TvUiKit.makeActionButton(this, "刷新二维码", true);
+        final TextView refreshBtn = TvUiKit.makeActionButton(this, "刷新二维码", true);
         refreshBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -895,7 +957,7 @@ public final class TvLibraryActivity extends Activity {
         TextView resetBtn = TvUiKit.makeActionButton(this, "重置配对码", false);
         LinearLayout.LayoutParams resetLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        resetLp.leftMargin = TvUiKit.dp(this, 14);
+        resetLp.leftMargin = TvUiKit.dp(this, 12);
         resetBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -916,11 +978,31 @@ public final class TvLibraryActivity extends Activity {
         });
         btnRow.addView(resetBtn, resetLp);
 
+        TextView closeBtn = TvUiKit.makeActionButton(this, "关闭", false);
+        LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        closeLp.leftMargin = TvUiKit.dp(this, 12);
+        closeBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dlg.dismiss();
+            }
+        });
+        btnRow.addView(closeBtn, closeLp);
+
         right.addView(btnRow, btnRowLp);
-        card.addView(right, rightLp);
-        outer.addView(card, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        return outer;
+        body.addView(right, rightLp);
+        box.addView(body, bodyLp);
+
+        FrameLayout.LayoutParams boxLp = new FrameLayout.LayoutParams(
+                TvUiKit.dp(this, 760), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        backdrop.addView(box, boxLp);
+
+        dlg.setContentView(backdrop);
+        mActiveRemoteDialog = dlg;
+        refreshRemoteQr();
+        dlg.show();
+        refreshBtn.requestFocus();
     }
 
     private void refreshRemoteQr() {
