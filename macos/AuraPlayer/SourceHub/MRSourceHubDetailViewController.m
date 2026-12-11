@@ -313,10 +313,14 @@
     NSMenu *menu = [[NSMenu alloc] init];
     if (self.selectedSourceIndex >= 0 && self.selectedSourceIndex < (NSInteger)self.vodItem.playSources.count) {
         MRTVBoxPlaySource *source = self.vodItem.playSources[self.selectedSourceIndex];
+        NSUInteger epIdx = 0;
         for (MRTVBoxPlayEpisode *episode in source.episodes) {
             NSMutableDictionary *record = [[MRLibrary recordForVod:self.vodItem site:self.site] mutableCopy];
             record[@"episodeURL"] = episode.url;
+            record[@"episodeTitle"] = episode.title ?: @"";
+            record[@"episodeIndex"] = @(epIdx);
             record[@"subtitle"] = [NSString stringWithFormat:@"%@ - %@", self.vodItem.vodName, episode.title];
+            epIdx++;
 
             NSDictionary *existing = [MREpisodeDownload recordForEpisode:record];
             NSString *itemTitle = episode.title;
