@@ -95,6 +95,8 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
     private ProgressBar mBufferingSpinner;
     private TextView mCenterToastBadge;
     private boolean mIsPrepared = false;
+    private boolean mIsActivityStarted = false;
+    private boolean mAutoPausedOnStop = false;
     private boolean mIsRecording = false;
     private Object mBackInvokedCallback;
 
@@ -933,6 +935,7 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
     }
 
     private void prepareLiveFSPlayer(final String urlStr) {
+        mAutoPausedOnStop = false;
         releasePlayer();
         if (TextUtils.isEmpty(urlStr)) {
             mBufferingSpinner.setVisibility(View.GONE);
@@ -983,7 +986,12 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
                 mIsPrepared = true;
                 mBufferingSpinner.setVisibility(View.GONE);
                 applyPreparedPlayerSettings();
-                mp.start();
+                if (mIsActivityStarted) {
+                    mp.start();
+                } else {
+                    mAutoPausedOnStop = true;
+                    mp.pause();
+                }
                 if (isSettingsVisible()) {
                     buildActiveSettingsTabContent();
                 }
@@ -2111,6 +2119,16 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        mIsActivityStarted = true;
+        if (mAutoPausedOnStop && mPlayer != null && mIsPrepared) {
+            mAutoPausedOnStop = false;
+            mPlayer.start();
+        }
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         mHandler.post(mClockUpdateRunnable);
@@ -2119,12 +2137,22 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
     @Override
     protected void onStop() {
         super.onStop();
+        mIsActivityStarted = false;
         mHandler.removeCallbacks(mClockUpdateRunnable);
         mHandler.removeCallbacks(mHideInfoBannerRunnable);
         mHandler.removeCallbacks(mAutoHideChannelSelectorRunnable);
         mHandler.removeCallbacks(mCommitNumberTuneRunnable);
         if (isFinishing()) {
             releasePlayer();
+        } else if (mPlayer != null) {
+            if (mIsPrepared) {
+                if (mPlayer.isPlaying()) {
+                    mAutoPausedOnStop = true;
+                    mPlayer.pause();
+                }
+            } else {
+                mAutoPausedOnStop = true;
+            }
         }
     }
 

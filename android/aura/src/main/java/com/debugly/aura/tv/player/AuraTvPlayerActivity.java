@@ -159,6 +159,8 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
     private boolean mIsSeeking = false;
     private boolean mIsRecording = false;
     private boolean mIsPrepared = false;
+    private boolean mIsActivityStarted = false;
+    private boolean mAutoPausedOnStop = false;
     private Object mBackInvokedCallback;
 
     private final MobileUserStore.StoreListener mUserStoreListener = new MobileUserStore.StoreListener() {
@@ -2129,6 +2131,7 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
     }
 
     private void prepareFSPlayer(final String urlStr, final boolean isLive) {
+        mAutoPausedOnStop = false;
         releasePlayer();
         if (TextUtils.isEmpty(urlStr)) {
             mBufferingSpinner.setVisibility(View.GONE);
@@ -2190,7 +2193,12 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
                 mIsPrepared = true;
                 mBufferingSpinner.setVisibility(View.GONE);
                 applyAllLivePlayerSettings();
-                mp.start();
+                if (mIsActivityStarted) {
+                    mp.start();
+                } else {
+                    mAutoPausedOnStop = true;
+                    mp.pause();
+                }
 
                 long dur = mp.getDuration();
                 long savedPos = mHistoryPrefs.getLong(
@@ -2877,6 +2885,17 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        mIsActivityStarted = true;
+        if (mAutoPausedOnStop && mPlayer != null && mIsPrepared) {
+            mAutoPausedOnStop = false;
+            mPlayer.start();
+            scheduleOsdAutoHide();
+        }
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         MobileUserStore.getInstance(this).addListener(mUserStoreListener);
@@ -2896,12 +2915,22 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
     @Override
     protected void onStop() {
         super.onStop();
+        mIsActivityStarted = false;
         mHandler.removeCallbacks(mProgressPoller);
         mHandler.removeCallbacks(mAutoHideOsdRunnable);
         mHandler.removeCallbacks(mHideCenterBadgeRunnable);
         mHandler.removeCallbacks(mHideCenterPlayPauseRunnable);
         if (isFinishing()) {
             releasePlayer();
+        } else if (mPlayer != null) {
+            if (mIsPrepared) {
+                if (mPlayer.isPlaying()) {
+                    mAutoPausedOnStop = true;
+                    mPlayer.pause();
+                }
+            } else {
+                mAutoPausedOnStop = true;
+            }
         }
     }
 
