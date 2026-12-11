@@ -2,6 +2,7 @@ package com.debugly.aura.remote;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
@@ -17,6 +18,7 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Receiver side (Android TV) of the remote-control protocol. Wired into
@@ -40,7 +42,113 @@ public final class RemoteCastReceiver {
     }
 
     private static final String JSON = "application/json; charset=utf-8";
+    private static final String PREFS_PAIRED_PHONES = "aura_remote_paired_phones_v1";
+    private static final String KEY_PAIRED_PHONES = "phones_json";
     private static final Handler sMain = new Handler(Looper.getMainLooper());
+    private static final CopyOnWriteArrayList<PairedPhoneListener> sListeners = new CopyOnWriteArrayList<>();
+
+    public static final class PairedPhone {
+        public final String phoneId;
+        public final String phoneName;
+        public final long pairedAtMs;
+
+        public PairedPhone(String phoneId, String phoneName, long pairedAtMs) {
+            this.phoneId = phoneId;
+            this.phoneName = phoneName;
+            this.pairedAtMs = pairedAtMs;
+        }
+    }
+
+    public interface PairedPhoneListener {
+        void onPairedPhonesChanged(String latestPhoneName);
+    }
+
+    public static void addPairedPhoneListener(PairedPhoneListener listener) {
+        if (listener != null && !sListeners.contains(listener)) {
+            sListeners.add(listener);
+        }
+    }
+
+    public static void removePairedPhoneListener(PairedPhoneListener listener) {
+        if (listener != null) {
+            sListeners.remove(listener);
+        }
+    }
+
+    public static synchronized List<PairedPhone> getPairedPhones(Context context) {
+        List<PairedPhone> list = new ArrayList<>();
+        if (context == null) return list;
+        SharedPreferences sp = context.getApplicationContext()
+                .getSharedPreferences(PREFS_PAIRED_PHONES, Context.MODE_PRIVATE);
+        String raw = sp.getString(KEY_PAIRED_PHONES, "");
+        if (TextUtils.isEmpty(raw)) return list;
+        try {
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                String name = o.optString("name", "").trim();
+                if (name.isEmpty()) continue;
+                String id = o.optString("id", name);
+                long ts = o.optLong("ts", 0L);
+                list.add(new PairedPhone(id, name, ts));
+            }
+        } catch (Exception ignored) {
+        }
+        return list;
+    }
+
+    public static synchronized void recordPairedPhone(Context context, String phoneId, String phoneName) {
+        if (context == null || TextUtils.isEmpty(phoneName)) return;
+        String cleanName = phoneName.trim();
+        String cleanId = !TextUtils.isEmpty(phoneId) ? phoneId.trim() : cleanName;
+        List<PairedPhone> existing = getPairedPhones(context);
+        List<PairedPhone> updated = new ArrayList<>();
+        updated.add(new PairedPhone(cleanId, cleanName, System.currentTimeMillis()));
+        for (PairedPhone p : existing) {
+            if (!cleanId.equals(p.phoneId) && !cleanName.equals(p.phoneName)) {
+                updated.add(p);
+            }
+        }
+        savePairedPhones(context, updated);
+        notifyPairedPhonesChanged(cleanName);
+    }
+
+    public static synchronized void clearPairedPhones(Context context) {
+        if (context == null) return;
+        context.getApplicationContext()
+                .getSharedPreferences(PREFS_PAIRED_PHONES, Context.MODE_PRIVATE)
+                .edit().remove(KEY_PAIRED_PHONES).apply();
+        notifyPairedPhonesChanged(null);
+    }
+
+    private static void savePairedPhones(Context context, List<PairedPhone> list) {
+        try {
+            JSONArray arr = new JSONArray();
+            for (PairedPhone p : list) {
+                JSONObject o = new JSONObject();
+                o.put("id", p.phoneId);
+                o.put("name", p.phoneName);
+                o.put("ts", p.pairedAtMs);
+                arr.put(o);
+            }
+            context.getApplicationContext()
+                    .getSharedPreferences(PREFS_PAIRED_PHONES, Context.MODE_PRIVATE)
+                    .edit().putString(KEY_PAIRED_PHONES, arr.toString()).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static void notifyPairedPhonesChanged(final String latestPhoneName) {
+        sMain.post(new Runnable() {
+            @Override
+            public void run() {
+                for (PairedPhoneListener l : sListeners) {
+                    l.onPairedPhonesChanged(latestPhoneName);
+                }
+            }
+        });
+    }
 
     private RemoteCastReceiver() {
     }
@@ -83,7 +191,9 @@ public final class RemoteCastReceiver {
         if (!checkToken(context, req)) {
             return error(403, "配对码已失效，请在电视上重新打开配对二维码扫码");
         }
+        final String phoneId = req.optString("phoneId", "");
         final String phoneName = req.optString("phoneName", "手机");
+        recordPairedPhone(context, phoneId, phoneName);
         sMain.post(new Runnable() {
             @Override
             public void run() {
@@ -128,7 +238,11 @@ public final class RemoteCastReceiver {
             return error(400, "没有可播放的内容");
         }
         final int finalStart = newStart;
+        final String phoneId = req.optString("phoneId", "");
         final String phoneName = req.optString("phoneName", "手机");
+        if (!TextUtils.isEmpty(phoneName)) {
+            recordPairedPhone(context, phoneId, phoneName);
+        }
         Log.i(TAG, "cast from " + phoneName + ": type=" + type + " live=" + isLive
                 + " count=" + urls.size() + " start=" + finalStart);
 

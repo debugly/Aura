@@ -858,7 +858,15 @@ static NSArray<MRDownloadAlbumGroup *> *MRGroupDownloadRecordsByAlbum(NSArray<NS
     if (srv.running) {
         self.remoteAddrLabel.stringValue = [NSString stringWithFormat:@"服务地址：%@:%u",
                                             [srv localIPv4Address], srv.boundPort];
-        self.remoteStatusLabel.stringValue = @"局域网服务已就绪 · 等待手机扫码";
+        NSArray<NSString *> *phones = [srv pairedPhoneNames];
+        if (phones.count > 0) {
+            NSString *joined = [phones componentsJoinedByString:@"、"];
+            self.remoteStatusLabel.stringValue = phones.count > 1
+                ? [NSString stringWithFormat:@"✓ 已配对设备 (%lu)：%@", (unsigned long)phones.count, joined]
+                : [NSString stringWithFormat:@"✓ 已配对设备：%@", joined];
+        } else {
+            self.remoteStatusLabel.stringValue = @"局域网服务已就绪 · 等待手机扫码";
+        }
         self.remoteStatusLabel.textColor = [NSColor colorWithRed:0.20 green:0.82 blue:0.45 alpha:1.0];
         self.remoteQRView.image = [srv pairQRCodeImageWithSize:360.0];
     } else {
@@ -883,9 +891,7 @@ static NSArray<MRDownloadAlbumGroup *> *MRGroupDownloadRecordsByAlbum(NSArray<NS
 
 - (void)remotePaired:(NSNotification *)note
 {
-    NSString *phone = note.userInfo[@"phoneName"] ?: @"手机";
-    self.remoteStatusLabel.stringValue = [NSString stringWithFormat:@"✓ 已与「%@」配对成功", phone];
-    self.remoteStatusLabel.textColor = [NSColor colorWithRed:0.20 green:0.82 blue:0.45 alpha:1.0];
+    [self refreshRemoteQR];
 }
 
 - (void)systemColorsChanged:(NSNotification *)note

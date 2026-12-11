@@ -19,6 +19,7 @@ NSString *const MRRemoteCastPairedNotification = @"MRRemoteCastPairedNotificatio
 
 static NSString *const kPrefDeviceId = @"aura_remote_device_id_v1";
 static NSString *const kPrefPairToken = @"aura_remote_pair_token_v1";
+static NSString *const kPrefPairedPhones = @"aura_remote_paired_phones_v1";
 static const uint16_t kDefaultPort = 8989;
 static const uint16_t kPortTries = 15;
 
@@ -486,8 +487,33 @@ static NSImage *MRRotateImageByDegrees(NSImage *image, NSInteger degrees)
     NSString *val = MRRandomHex(16);
     NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
     [ud setObject:val forKey:kPrefPairToken];
+    [ud removeObjectForKey:kPrefPairedPhones];
     [ud synchronize];
     return val;
+}
+
+- (NSArray<NSString *> *)pairedPhoneNames
+{
+    NSArray *arr = [[NSUserDefaults standardUserDefaults] arrayForKey:kPrefPairedPhones];
+    if (![arr isKindOfClass:[NSArray class]]) return @[];
+    NSMutableArray<NSString *> *out = [NSMutableArray array];
+    for (id obj in arr) {
+        if ([obj isKindOfClass:[NSString class]] && [(NSString *)obj length] > 0) {
+            [out addObject:obj];
+        }
+    }
+    return out;
+}
+
+- (void)recordPairedPhoneName:(NSString *)phoneName
+{
+    if (phoneName.length == 0) return;
+    NSMutableArray<NSString *> *list = [[self pairedPhoneNames] mutableCopy];
+    [list removeObject:phoneName];
+    [list insertObject:phoneName atIndex:0];
+    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+    [ud setObject:list forKey:kPrefPairedPhones];
+    [ud synchronize];
 }
 
 - (NSString *)deviceName
@@ -757,6 +783,7 @@ static NSImage *MRRotateImageByDegrees(NSImage *image, NSInteger degrees)
     }
     NSString *phoneName = [req[@"phoneName"] isKindOfClass:[NSString class]] && [req[@"phoneName"] length] > 0
             ? req[@"phoneName"] : @"手机";
+    [self recordPairedPhoneName:phoneName];
     dispatch_async(dispatch_get_main_queue(), ^{
         [[NSNotificationCenter defaultCenter] postNotificationName:MRRemoteCastPairedNotification
                                                             object:self
@@ -810,6 +837,7 @@ static NSImage *MRRotateImageByDegrees(NSImage *image, NSInteger degrees)
 
     NSString *phoneName = [req[@"phoneName"] isKindOfClass:[NSString class]] && [req[@"phoneName"] length] > 0
             ? req[@"phoneName"] : @"手机";
+    [self recordPairedPhoneName:phoneName];
 
     NSDictionary *payload = @{
         @"type": type,

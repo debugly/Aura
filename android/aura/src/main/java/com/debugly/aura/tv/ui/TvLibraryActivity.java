@@ -3,6 +3,7 @@ package com.debugly.aura.tv.ui;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
@@ -38,6 +39,8 @@ import com.debugly.aura.mobile.MobileUiKit;
 import com.debugly.aura.mobile.MobileUserStore;
 import com.debugly.aura.mobile.MobileUserStore.FavoriteEntry;
 import com.debugly.aura.mobile.MobileUserStore.WatchHistoryEntry;
+import com.debugly.aura.remote.RemoteCastReceiver;
+import com.debugly.aura.remote.RemoteCastReceiver.PairedPhone;
 import com.debugly.aura.remote.RemoteProtocol;
 import com.debugly.aura.tv.model.TVBoxModels.PlaySource;
 import com.debugly.aura.tv.model.TVBoxModels.VodItem;
@@ -105,7 +108,15 @@ public final class TvLibraryActivity extends Activity {
     private ImageView mRemoteQrImage;
     private TextView mRemoteDeviceNameTv;
     private TextView mRemoteAddrTv;
+    private TextView mRemotePairedStatusTv;
     private final Handler mUiHandler = new Handler(Looper.getMainLooper());
+    private final RemoteCastReceiver.PairedPhoneListener mPairedPhoneListener =
+            new RemoteCastReceiver.PairedPhoneListener() {
+                @Override
+                public void onPairedPhonesChanged(String latestPhoneName) {
+                    refreshRemotePairedStatus();
+                }
+            };
 
     private LinearLayout mEmptyStateView;
     private MobileUiKit.PlayerIconView mEmptyIconView;
@@ -202,6 +213,7 @@ public final class TvLibraryActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        RemoteCastReceiver.removePairedPhoneListener(mPairedPhoneListener);
         if (mActiveConfigDialog != null && mActiveConfigDialog.isShowing()) {
             mActiveConfigDialog.dismiss();
         }
@@ -932,6 +944,18 @@ public final class TvLibraryActivity extends Activity {
         stepsLp.topMargin = TvUiKit.dp(this, 12);
         right.addView(stepsTv, stepsLp);
 
+        mRemotePairedStatusTv = new TextView(this);
+        mRemotePairedStatusTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        mRemotePairedStatusTv.setTypeface(Typeface.DEFAULT_BOLD);
+        mRemotePairedStatusTv.setPadding(TvUiKit.dp(this, 12), TvUiKit.dp(this, 7),
+                TvUiKit.dp(this, 12), TvUiKit.dp(this, 7));
+        mRemotePairedStatusTv.setMaxLines(2);
+        mRemotePairedStatusTv.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams pairedLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pairedLp.topMargin = TvUiKit.dp(this, 12);
+        right.addView(mRemotePairedStatusTv, pairedLp);
+
         LinearLayout btnRow = new LinearLayout(this);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
         btnRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -969,6 +993,7 @@ public final class TvLibraryActivity extends Activity {
                             @Override
                             public void run() {
                                 RemoteProtocol.resetPairToken(TvLibraryActivity.this);
+                                RemoteCastReceiver.clearPairedPhones(TvLibraryActivity.this);
                                 refreshRemoteQr();
                                 Toast.makeText(TvLibraryActivity.this, "已生成新的配对二维码", Toast.LENGTH_SHORT).show();
                             }
@@ -999,10 +1024,46 @@ public final class TvLibraryActivity extends Activity {
         backdrop.addView(box, boxLp);
 
         dlg.setContentView(backdrop);
+        dlg.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(DialogInterface dialog) {
+                RemoteCastReceiver.removePairedPhoneListener(mPairedPhoneListener);
+            }
+        });
+        RemoteCastReceiver.addPairedPhoneListener(mPairedPhoneListener);
         mActiveRemoteDialog = dlg;
         refreshRemoteQr();
+        refreshRemotePairedStatus();
         dlg.show();
         refreshBtn.requestFocus();
+    }
+
+    private void refreshRemotePairedStatus() {
+        if (mRemotePairedStatusTv == null) return;
+        List<PairedPhone> phones = RemoteCastReceiver.getPairedPhones(this);
+        if (phones.isEmpty()) {
+            mRemotePairedStatusTv.setText("已配对设备：暂无（等待手机扫码配对）");
+            mRemotePairedStatusTv.setTextColor(TvUiKit.COLOR_TEXT_SECONDARY);
+            mRemotePairedStatusTv.setBackground(TvUiKit.roundedRect(
+                    Color.parseColor("#14FFFFFF"), TvUiKit.dp(this, 8),
+                    Color.parseColor("#2AFFFFFF"), TvUiKit.dp(this, 1)));
+        } else {
+            StringBuilder sb = new StringBuilder();
+            sb.append("✓ 已配对设备");
+            if (phones.size() > 1) {
+                sb.append(" (").append(phones.size()).append(")");
+            }
+            sb.append("：");
+            for (int i = 0; i < phones.size(); i++) {
+                if (i > 0) sb.append("、");
+                sb.append(phones.get(i).phoneName);
+            }
+            mRemotePairedStatusTv.setText(sb.toString());
+            mRemotePairedStatusTv.setTextColor(TvUiKit.COLOR_SUCCESS);
+            mRemotePairedStatusTv.setBackground(TvUiKit.roundedRect(
+                    Color.parseColor("#2034C759"), TvUiKit.dp(this, 8),
+                    Color.parseColor("#6634C759"), TvUiKit.dp(this, 1)));
+        }
     }
 
     private void refreshRemoteQr() {

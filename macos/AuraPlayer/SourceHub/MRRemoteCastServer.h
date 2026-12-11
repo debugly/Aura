@@ -33,6 +33,7 @@ extern NSString *const MRRemoteCastPairedNotification;
 - (NSString *)deviceName;
 - (NSString *)pairToken;
 - (NSString *)resetPairToken;
+- (NSArray<NSString *> *)pairedPhoneNames;
 
 - (NSString *)localIPv4Address;
 - (NSString *)pairURLString;
