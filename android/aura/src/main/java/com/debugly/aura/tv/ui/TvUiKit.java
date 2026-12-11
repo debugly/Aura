@@ -2,12 +2,19 @@ package com.debugly.aura.tv.ui;
 
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.Rect;
+import android.graphics.drawable.ClipDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.LayerDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.os.Build;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.SeekBar;
 import android.widget.TextView;
 
 public final class TvUiKit {
@@ -142,5 +149,92 @@ public final class TvUiKit {
         int border = Color.argb(95, Color.red(tintColor), Color.green(tintColor), Color.blue(tintColor));
         tv.setBackground(roundedRect(bg, dp(ctx, 5), border, dp(ctx, 1)));
         return tv;
+    }
+
+    public static void stylePlayerSeekBar(Context ctx, SeekBar seekBar, final int trackHeightPx) {
+        final int trackH = Math.max(2, trackHeightPx);
+        final float radius = trackH / 2f;
+
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.RECTANGLE);
+        bg.setColor(Color.parseColor("#4DFFFFFF"));
+        bg.setCornerRadius(radius);
+
+        GradientDrawable secondary = new GradientDrawable();
+        secondary.setShape(GradientDrawable.RECTANGLE);
+        secondary.setColor(Color.parseColor("#77FFFFFF"));
+        secondary.setCornerRadius(radius);
+        ClipDrawable secondaryClip = new ClipDrawable(secondary, Gravity.START, ClipDrawable.HORIZONTAL);
+
+        GradientDrawable progress = new GradientDrawable();
+        progress.setShape(GradientDrawable.RECTANGLE);
+        progress.setColor(COLOR_ACCENT);
+        progress.setCornerRadius(radius);
+        ClipDrawable progressClip = new ClipDrawable(progress, Gravity.START, ClipDrawable.HORIZONTAL);
+
+        LayerDrawable track = new LayerDrawable(new Drawable[]{bg, secondaryClip, progressClip}) {
+            @Override
+            protected void onBoundsChange(Rect bounds) {
+                int cy = bounds.centerY();
+                int top = cy - trackH / 2;
+                super.onBoundsChange(new Rect(bounds.left, top, bounds.right, top + trackH));
+            }
+
+            @Override
+            public int getIntrinsicHeight() {
+                return trackH;
+            }
+        };
+        track.setId(0, android.R.id.background);
+        track.setId(1, android.R.id.secondaryProgress);
+        track.setId(2, android.R.id.progress);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            for (int i = 0; i < 3; i++) {
+                track.setLayerHeight(i, trackH);
+                track.setLayerGravity(i, Gravity.CENTER_VERTICAL);
+            }
+        }
+
+        final int thumbBox = Math.max(trackH + dp(ctx, 8), dp(ctx, 16));
+        final int normalInset = dp(ctx, 2);
+
+        GradientDrawable normalDot = new GradientDrawable();
+        normalDot.setShape(GradientDrawable.OVAL);
+        normalDot.setColor(Color.WHITE);
+        normalDot.setStroke(dp(ctx, 1), Color.parseColor("#44000000"));
+        normalDot.setSize(thumbBox - normalInset * 2, thumbBox - normalInset * 2);
+        InsetDrawable normalThumb = new InsetDrawable(normalDot, normalInset) {
+            @Override
+            public int getIntrinsicWidth() {
+                return thumbBox;
+            }
+
+            @Override
+            public int getIntrinsicHeight() {
+                return thumbBox;
+            }
+        };
+
+        GradientDrawable activeThumb = new GradientDrawable();
+        activeThumb.setShape(GradientDrawable.OVAL);
+        activeThumb.setColor(Color.WHITE);
+        activeThumb.setStroke(dp(ctx, 2.5f), COLOR_ACCENT_BRIGHT);
+        activeThumb.setSize(thumbBox, thumbBox);
+
+        StateListDrawable thumb = new StateListDrawable();
+        thumb.addState(new int[]{android.R.attr.state_focused}, activeThumb);
+        thumb.addState(new int[]{android.R.attr.state_pressed}, activeThumb);
+        thumb.addState(new int[0], normalThumb);
+
+        seekBar.setProgressDrawable(track);
+        seekBar.setThumb(thumb);
+        seekBar.setThumbOffset(thumbBox / 2);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            seekBar.setSplitTrack(false);
+        }
+        seekBar.setBackground(null);
+        int padH = thumbBox / 2;
+        int padV = dp(ctx, 4);
+        seekBar.setPadding(padH, padV, padH, padV);
     }
 }
