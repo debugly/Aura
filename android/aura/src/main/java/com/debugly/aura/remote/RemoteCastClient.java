@@ -115,6 +115,16 @@ public final class RemoteCastClient {
     public static void cast(final Context context, final PairedDevice device,
                             final List<CastItem> items, final int startIndex, final CastCallback cb) {
         final Context appCtx = context.getApplicationContext();
+        final boolean needsLocalShare = containsLocalShareUrl(items);
+        final boolean wasKeepAliveRunning = RemoteShareKeepAliveService.isRunning();
+        if (needsLocalShare) {
+            int safeStart = (items != null && !items.isEmpty())
+                    ? Math.max(0, Math.min(items.size() - 1, startIndex)) : 0;
+            String title = (items != null && !items.isEmpty() && items.get(safeStart) != null)
+                    ? items.get(safeStart).title : "";
+            // Start foreground service synchronously while Activity is still in foreground (Android 12+)
+            RemoteShareKeepAliveService.start(appCtx, device != null ? device.name : "", title);
+        }
         sPool.execute(new Runnable() {
             @Override
             public void run() {
@@ -142,6 +152,9 @@ public final class RemoteCastClient {
                     JSONObject resp = parseJsonQuietly(res.body);
                     if (res.code == 200 && resp != null && resp.optBoolean("ok", false)) {
                         PairedDeviceStore.getInstance(appCtx).touchUsed(device.deviceId);
+                        if (needsLocalShare) {
+                            RemoteMediaShareServer.getInstance(appCtx).touchActivity();
+                        }
                         final String okMsg = !TextUtils.isEmpty(resp.optString("msg"))
                                 ? resp.optString("msg") : ("已推送到「" + device.name + "」");
                         sMain.post(new Runnable() {
@@ -151,6 +164,9 @@ public final class RemoteCastClient {
                             }
                         });
                         return;
+                    }
+                    if (needsLocalShare && !wasKeepAliveRunning) {
+                        RemoteShareKeepAliveService.stop(appCtx);
                     }
                     final String err = (resp != null && !TextUtils.isEmpty(resp.optString("msg")))
                             ? resp.optString("msg")
@@ -162,6 +178,9 @@ public final class RemoteCastClient {
                         }
                     });
                 } catch (Exception e) {
+                    if (needsLocalShare && !wasKeepAliveRunning) {
+                        RemoteShareKeepAliveService.stop(appCtx);
+                    }
                     final String msg = "无法连接到「" + device.name + "」(" + device.addressLabel()
                             + ")，请确认设备在线且处于同一局域网";
                     sMain.post(new Runnable() {
@@ -173,6 +192,16 @@ public final class RemoteCastClient {
                 }
             }
         });
+    }
+
+    private static boolean containsLocalShareUrl(List<CastItem> items) {
+        if (items == null) return false;
+        for (CastItem it : items) {
+            if (it != null && it.url != null && it.url.contains("/aura-share/")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static final class HttpResult {

@@ -12,8 +12,10 @@ import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -35,6 +37,7 @@ import com.debugly.aura.remote.RemoteCastClient;
 import com.debugly.aura.remote.RemoteCastClient.CastItem;
 import com.debugly.aura.remote.RemoteMediaShareServer;
 import com.debugly.aura.remote.RemoteProtocol;
+import com.debugly.aura.remote.RemoteShareKeepAliveService;
 import com.debugly.aura.tv.source.TVBoxSourceManager;
 
 import java.io.File;
@@ -65,6 +68,9 @@ public final class MobileRemoteControlActivity extends Activity {
     }
 
     private LinearLayout mHeaderBar;
+    private LinearLayout mKeepAliveBanner;
+    private TextView mKeepAliveText;
+    private TextView mBatteryOptChip;
     private TextView mPairedSectionTitle;
     private LinearLayout mPairedDevicesContainer;
     private TextView mDownloadsSectionTitle;
@@ -72,6 +78,14 @@ public final class MobileRemoteControlActivity extends Activity {
 
     private final Set<String> mExpandedAlbums = new HashSet<>();
     private boolean mInitialExpandDone = false;
+
+    private final RemoteShareKeepAliveService.StateListener mKeepAliveListener =
+            new RemoteShareKeepAliveService.StateListener() {
+                @Override
+                public void onKeepAliveStateChanged(boolean running, String deviceName, String title) {
+                    refreshKeepAliveBanner();
+                }
+            };
 
     private final MobileDownloadManager.DownloadListener mDownloadListener =
             new MobileDownloadManager.DownloadListener() {
@@ -93,12 +107,14 @@ public final class MobileRemoteControlActivity extends Activity {
     protected void onStart() {
         super.onStart();
         MobileDownloadManager.getInstance(this).addListener(mDownloadListener);
+        RemoteShareKeepAliveService.addListener(mKeepAliveListener);
         refreshAll();
     }
 
     @Override
     protected void onStop() {
         MobileDownloadManager.getInstance(this).removeListener(mDownloadListener);
+        RemoteShareKeepAliveService.removeListener(mKeepAliveListener);
         super.onStop();
     }
 
@@ -200,9 +216,66 @@ public final class MobileRemoteControlActivity extends Activity {
         int navH = MobileUiKit.getNavBarHeight(this);
         content.setPadding(padH, MobileUiKit.dp(this, 14), padH, navH + MobileUiKit.dp(this, 28));
 
-        // Section A: Paired Devices
+        // Active Background Keep-Alive Banner (visible while LAN sharing is active)
+        mKeepAliveBanner = new LinearLayout(this);
+        mKeepAliveBanner.setOrientation(LinearLayout.HORIZONTAL);
+        mKeepAliveBanner.setGravity(Gravity.CENTER_VERTICAL);
+        mKeepAliveBanner.setPadding(MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 10),
+                MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 10));
+        mKeepAliveBanner.setBackground(MobileUiKit.roundedRect(
+                Color.parseColor("#1A30D158"),
+                MobileUiKit.dp(this, 11),
+                Color.parseColor("#5530D158"),
+                MobileUiKit.dp(this, 1)
+        ));
+        mKeepAliveText = new TextView(this);
+        mKeepAliveText.setTextColor(MobileUiKit.COLOR_SUCCESS);
+        mKeepAliveText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        mKeepAliveText.setTypeface(Typeface.DEFAULT_BOLD);
+        mKeepAliveText.setSingleLine(true);
+        mKeepAliveText.setEllipsize(TextUtils.TruncateAt.END);
+        mKeepAliveBanner.addView(mKeepAliveText, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView stopShareBtn = MobileUiKit.makeIconChip(this, "停止共享",
+                MobileUiKit.COLOR_DANGER, Color.parseColor("#22FF453A"), Color.parseColor("#55FF453A"));
+        stopShareBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                RemoteShareKeepAliveService.stop(MobileRemoteControlActivity.this);
+                Toast.makeText(MobileRemoteControlActivity.this, "已停止后台投屏共享", Toast.LENGTH_SHORT).show();
+            }
+        });
+        LinearLayout.LayoutParams ssLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ssLp.leftMargin = MobileUiKit.dp(this, 8);
+        mKeepAliveBanner.addView(stopShareBtn, ssLp);
+        mKeepAliveBanner.setVisibility(View.GONE);
+        LinearLayout.LayoutParams kaLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        kaLp.bottomMargin = MobileUiKit.dp(this, 12);
+        content.addView(mKeepAliveBanner, kaLp);
+
+        // Section A: Paired Devices Header (+ Battery Optimization Exemption Chip)
+        LinearLayout pairedHeader = new LinearLayout(this);
+        pairedHeader.setOrientation(LinearLayout.HORIZONTAL);
+        pairedHeader.setGravity(Gravity.CENTER_VERTICAL);
+
         mPairedSectionTitle = makeSectionTitle("已配对设备");
-        content.addView(mPairedSectionTitle);
+        pairedHeader.addView(mPairedSectionTitle, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        mBatteryOptChip = MobileUiKit.makeIconChip(this, "允许后台保活",
+                MobileUiKit.COLOR_WARNING, Color.parseColor("#1EFF9F0A"), Color.parseColor("#55FF9F0A"));
+        mBatteryOptChip.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                requestIgnoreBatteryOptimizations();
+            }
+        });
+        mBatteryOptChip.setVisibility(View.GONE);
+        pairedHeader.addView(mBatteryOptChip);
+        content.addView(pairedHeader);
 
         mPairedDevicesContainer = new LinearLayout(this);
         mPairedDevicesContainer.setOrientation(LinearLayout.VERTICAL);
@@ -343,8 +416,50 @@ public final class MobileRemoteControlActivity extends Activity {
     }
 
     private void refreshAll() {
+        refreshKeepAliveBanner();
+        refreshBatteryOptChip();
         refreshPairedDevicesSection();
         refreshDownloadsSection();
+    }
+
+    private void refreshKeepAliveBanner() {
+        if (mKeepAliveBanner == null) return;
+        if (RemoteShareKeepAliveService.isRunning()) {
+            String dev = RemoteShareKeepAliveService.getActiveDeviceName();
+            String msg = TextUtils.isEmpty(dev)
+                    ? "● 后台投屏共享保活中 · 切后台不断连"
+                    : ("● 后台保活中 · 正在向「" + dev + "」共享");
+            mKeepAliveText.setText(msg);
+            mKeepAliveBanner.setVisibility(View.VISIBLE);
+        } else {
+            mKeepAliveBanner.setVisibility(View.GONE);
+        }
+    }
+
+    private void refreshBatteryOptChip() {
+        if (mBatteryOptChip == null) return;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            mBatteryOptChip.setVisibility(View.GONE);
+            return;
+        }
+        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+        boolean ignoring = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+        mBatteryOptChip.setVisibility(ignoring ? View.GONE : View.VISIBLE);
+    }
+
+    private void requestIgnoreBatteryOptimizations() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return;
+        try {
+            Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+            intent.setData(Uri.parse("package:" + getPackageName()));
+            startActivity(intent);
+        } catch (Exception e) {
+            try {
+                startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            } catch (Exception ignored) {
+                Toast.makeText(this, "请在系统设置中为本应用关闭电池优化以防止后台断连", Toast.LENGTH_LONG).show();
+            }
+        }
     }
 
     private void refreshPairedDevicesSection() {
@@ -987,6 +1102,12 @@ public final class MobileRemoteControlActivity extends Activity {
         ContentResolver cr = getContentResolver();
         List<CastItem> items = new ArrayList<>();
         for (Uri uri : uris) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
+                try {
+                    cr.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                } catch (Exception ignored) {
+                }
+            }
             String name = queryDisplayName(uri);
             String mime = cr.getType(uri);
             String mediaType = detectMediaType(forcedType, mime, name);
@@ -1004,11 +1125,13 @@ public final class MobileRemoteControlActivity extends Activity {
     }
 
     private void sendCast(final PairedDevice device, List<CastItem> items, int startIndex) {
+        MobileDownloadNotifier.requestPermissionIfNeeded(this);
         Toast.makeText(this, "正在推送至「" + device.name + "」…", Toast.LENGTH_SHORT).show();
         RemoteCastClient.cast(this, device, items, startIndex, new RemoteCastClient.CastCallback() {
             @Override
             public void onResult(boolean ok, String message) {
                 if (isFinishing()) return;
+                refreshKeepAliveBanner();
                 refreshPairedDevicesSection();
                 Toast.makeText(MobileRemoteControlActivity.this,
                         !TextUtils.isEmpty(message) ? message : (ok ? "推送成功" : "推送失败"),

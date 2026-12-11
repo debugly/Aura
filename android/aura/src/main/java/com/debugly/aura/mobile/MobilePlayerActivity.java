@@ -2696,6 +2696,9 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         }
 
         String sourceHint = RemoteCastHelper.isLocalSource(resolvedCurrentUrl) ? "本地离线源" : "在线源";
+        if (RemoteCastHelper.isLocalSource(resolvedCurrentUrl)) {
+            MobileDownloadNotifier.requestPermissionIfNeeded(this);
+        }
         Toast.makeText(this, "正在推送" + sourceHint + "至「" + device.name + "」…", Toast.LENGTH_SHORT).show();
 
         RemoteCastClient.cast(this, device, items, startIndex, new RemoteCastClient.CastCallback() {

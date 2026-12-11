@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.SystemClock;
 import android.provider.OpenableColumns;
 import android.text.TextUtils;
 import android.util.Log;
@@ -69,6 +70,15 @@ public final class RemoteMediaShareServer {
     private ServerSocket mServerSocket;
     private volatile boolean mRunning = false;
     private volatile int mBoundPort = 0;
+    private volatile long mLastActivityElapsedMs = 0L;
+
+    public void touchActivity() {
+        mLastActivityElapsedMs = SystemClock.elapsedRealtime();
+    }
+
+    public long getLastActivityElapsedMs() {
+        return mLastActivityElapsedMs;
+    }
 
     public static RemoteMediaShareServer getInstance(Context context) {
         if (sInstance == null) {
@@ -108,6 +118,7 @@ public final class RemoteMediaShareServer {
             return 0;
         }
         mRunning = true;
+        touchActivity();
         final ServerSocket ss = mServerSocket;
         new Thread(new Runnable() {
             @Override
@@ -153,6 +164,7 @@ public final class RemoteMediaShareServer {
             return "http://" + ip + ":" + port + "/aura-share/dir/" + id + "/" + encodeSegment(name);
         }
         mEntries.put(id, new SharedEntry(file, null, null, name, guessMimeType(name), file.length()));
+        touchActivity();
         return "http://" + ip + ":" + port + "/aura-share/file/" + id + "/" + encodeSegment(name);
     }
 
@@ -174,13 +186,16 @@ public final class RemoteMediaShareServer {
         long size = queryContentLength(uri);
         String id = shortId();
         mEntries.put(id, new SharedEntry(null, null, uri, resolvedName, resolvedMime, size));
+        touchActivity();
         String ip = AuraConfigHttpServer.getLocalIpv4Address();
         return "http://" + ip + ":" + port + "/aura-share/uri/" + id + "/" + encodeSegment(resolvedName);
     }
 
     private void handleClient(Socket socket) {
+        touchActivity();
         try {
-            socket.setSoTimeout(30000);
+            socket.setSoTimeout(60000);
+            socket.setTcpNoDelay(true);
             InputStream rawIn = new BufferedInputStream(socket.getInputStream());
             OutputStream out = socket.getOutputStream();
 

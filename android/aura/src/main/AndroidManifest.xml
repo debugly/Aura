@@ -23,6 +23,10 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- 离线下载完成 / 出错本地通知（Android 13+ 需要运行时授权） -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 远程投屏共享本地/离线媒体时后台保活 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- for umeng -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -121,6 +125,11 @@
             android:exported="false"
             android:screenOrientation="landscape"
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+
+        <service
+            android:name="com.debugly.aura.remote.RemoteShareKeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <!-- 检查更新：把下载到 cacheDir/updates 的 APK 以 content:// 暴露给系统安装器 -->
         <provider
