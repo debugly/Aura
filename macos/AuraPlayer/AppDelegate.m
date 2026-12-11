@@ -17,6 +17,7 @@
 #import <IOKit/pwr_mgt/IOPMLib.h>
 #import "MRCocoaBindingUserDefault.h"
 #import "MRInputURLViewController.h"
+#import "MRRemoteCastServer.h"
 
 @interface AppDelegate ()
 
@@ -108,6 +109,7 @@
     self.windowCtrl = [[WindowController alloc] init];
     self.windowCtrl.window = window;
     [window center];
+    [[MRRemoteCastServer sharedServer] startIfNeeded];
     
     if ([self.waitHandleArr count] > 0) {
         [self.windowCtrl showWindow:nil];

@@ -38,6 +38,7 @@
 		DA0200052F69490000EDBE7F /* MRSourceHubViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = DA02000F2F69490000EDBE7F /* MRSourceHubViewController.m */; };
 		DA0200132F69490000EDBE7F /* MRSourceHubConfigSheetViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = DA0200122F69490000EDBE7F /* MRSourceHubConfigSheetViewController.m */; };
 		DA0300032F69490000EDBE7F /* MRLibrary.m in Sources */ = {isa = PBXBuildFile; fileRef = DA03000B2F69490000EDBE7F /* MRLibrary.m */; };
+		DA03000C2F69490000EDBE80 /* MRRemoteCastServer.m in Sources */ = {isa = PBXBuildFile; fileRef = DA03000E2F69490000EDBE80 /* MRRemoteCastServer.m */; };
 		DA0400032F69490000EDBE7F /* MREpisodeDownload.m in Sources */ = {isa = PBXBuildFile; fileRef = DA04000B2F69490000EDBE7F /* MREpisodeDownload.m */; };
 		DA0500032F69490000EDBE7F /* MRLibraryButton.m in Sources */ = {isa = PBXBuildFile; fileRef = DA05000B2F69490000EDBE7F /* MRLibraryButton.m */; };
 		DD0443E627E7749800CB946B /* MRActionProcessor+Private.m in Sources */ = {isa = PBXBuildFile; fileRef = DD0443DE27E7749800CB946B /* MRActionProcessor+Private.m */; };
@@ -127,6 +128,8 @@
 		DA0200122F69490000EDBE7F /* MRSourceHubConfigSheetViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MRSourceHubConfigSheetViewController.m; sourceTree = "<group>"; };
 		DA03000A2F69490000EDBE7F /* MRLibrary.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MRLibrary.h; sourceTree = "<group>"; };
 		DA03000B2F69490000EDBE7F /* MRLibrary.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MRLibrary.m; sourceTree = "<group>"; };
+		DA03000D2F69490000EDBE80 /* MRRemoteCastServer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MRRemoteCastServer.h; sourceTree = "<group>"; };
+		DA03000E2F69490000EDBE80 /* MRRemoteCastServer.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MRRemoteCastServer.m; sourceTree = "<group>"; };
 		DA04000A2F69490000EDBE7F /* MREpisodeDownload.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MREpisodeDownload.h; sourceTree = "<group>"; };
 		DA04000B2F69490000EDBE7F /* MREpisodeDownload.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MREpisodeDownload.m; sourceTree = "<group>"; };
 		DA05000A2F69490000EDBE7F /* MRLibraryButton.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MRLibraryButton.h; sourceTree = "<group>"; };
@@ -262,10 +265,12 @@
 				DA05000A2F69490000EDBE7F /* MRLibraryButton.h */,
 				DA04000A2F69490000EDBE7F /* MREpisodeDownload.h */,
 				DA03000A2F69490000EDBE7F /* MRLibrary.h */,
+				DA03000D2F69490000EDBE80 /* MRRemoteCastServer.h */,
 				DA02000B2F69490000EDBE7F /* MRSourceHubPosterItem.m */,
 				DA05000B2F69490000EDBE7F /* MRLibraryButton.m */,
 				DA04000B2F69490000EDBE7F /* MREpisodeDownload.m */,
 				DA03000B2F69490000EDBE7F /* MRLibrary.m */,
+				DA03000E2F69490000EDBE80 /* MRRemoteCastServer.m */,
 				DA02000C2F69490000EDBE7F /* MRSourceHubDetailViewController.h */,
 				DA02000D2F69490000EDBE7F /* MRSourceHubDetailViewController.m */,
 				DA02000E2F69490000EDBE7F /* MRSourceHubViewController.h */,
@@ -502,6 +507,7 @@
 				DA0500032F69490000EDBE7F /* MRLibraryButton.m in Sources */,
 				DA0400032F69490000EDBE7F /* MREpisodeDownload.m in Sources */,
 				DA0300032F69490000EDBE7F /* MRLibrary.m in Sources */,
+				DA03000C2F69490000EDBE80 /* MRRemoteCastServer.m in Sources */,
 				DA0200042F69490000EDBE7F /* MRSourceHubDetailViewController.m in Sources */,
 				DA0200052F69490000EDBE7F /* MRSourceHubViewController.m in Sources */,
 				DA0200132F69490000EDBE7F /* MRSourceHubConfigSheetViewController.m in Sources */,

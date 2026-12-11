@@ -2,10 +2,12 @@
 #import "MRLibraryButton.h"
 #import "MRTVBoxSourceManager.h"
 #import "MREpisodeDownload.h"
+#import "MRRemoteCastServer.h"
 
 NSString *const MRHistory = @"播放历史";
 NSString *const MRFavorites = @"我的收藏";
 NSString *const MRLibraryChanged = @"MRLibraryChanged";
+static NSString *const MRRemoteControl = @"远程控制";
 
 @implementation MRLibrary
 
@@ -598,9 +600,15 @@ static NSArray<MRDownloadAlbumGroup *> *MRGroupDownloadRecordsByAlbum(NSArray<NS
 @property (nonatomic, copy) NSArray<MRLibraryButton *> *sectionButtons;
 @property (nonatomic, strong) NSTextField *heading;
 @property (nonatomic, strong) NSTableView *table;
+@property (nonatomic, strong) NSScrollView *tableScroll;
 @property (nonatomic, strong) NSTextField *emptyLabel;
 @property (nonatomic, strong) MRLibraryButton *openButton;
 @property (nonatomic, strong) MRLibraryButton *removeButton;
+@property (nonatomic, strong) NSView *remoteContainer;
+@property (nonatomic, strong) NSImageView *remoteQRView;
+@property (nonatomic, strong) NSTextField *remoteDeviceLabel;
+@property (nonatomic, strong) NSTextField *remoteAddrLabel;
+@property (nonatomic, strong) NSTextField *remoteStatusLabel;
 @property (nonatomic, copy) NSArray *rows;
 @property (nonatomic, copy) NSArray<MRDownloadAlbumGroup *> *downloadAlbums;
 @property (nonatomic, copy) NSArray<MRDownloadDisplayItem *> *downloadDisplayItems;
@@ -646,7 +654,7 @@ static NSArray<MRDownloadAlbumGroup *> *MRGroupDownloadRecordsByAlbum(NSArray<NS
     navigation.orientation = NSUserInterfaceLayoutOrientationVertical;
     navigation.spacing = 8;
     NSMutableArray *buttons = [NSMutableArray array];
-    for (NSArray *item in @[@[MRFavorites, @"bookmark"], @[MRHistory, @"clock"], @[MRDownloads, @"arrow.down.circle"]]) {
+    for (NSArray *item in @[@[MRFavorites, @"bookmark"], @[MRHistory, @"clock"], @[MRDownloads, @"arrow.down.circle"], @[MRRemoteControl, @"qrcode"]]) {
         MRLibraryButton *button = [MRLibraryButton buttonWithTitle:item[0] symbol:item[1] target:self action:@selector(selectSection:)];
         [button.widthAnchor constraintEqualToConstant:120].active = YES;
         [button.heightAnchor constraintEqualToConstant:32].active = YES;
@@ -692,11 +700,14 @@ static NSArray<MRDownloadAlbumGroup *> *MRGroupDownloadRecordsByAlbum(NSArray<NS
     scroll.hasVerticalScroller = YES;
     scroll.drawsBackground = NO;
     scroll.documentView = self.table;
+    self.tableScroll = scroll;
     self.emptyLabel = [NSTextField labelWithString:@""];
     self.emptyLabel.textColor = NSColor.secondaryLabelColor;
     self.openButton = [MRLibraryButton buttonWithTitle:@"打开" symbol:@"arrow.up.forward" target:self action:@selector(open)];
     self.removeButton = [MRLibraryButton buttonWithTitle:@"移除" symbol:@"trash" target:self action:@selector(remove)];
-    for (NSView *v in @[rail, railDivider, libraryTitle, navigation, self.heading, done, scroll, self.emptyLabel, self.openButton, self.removeButton]) {
+    self.remoteContainer = [self buildRemoteControlPanel];
+    self.remoteContainer.hidden = YES;
+    for (NSView *v in @[rail, railDivider, libraryTitle, navigation, self.heading, done, scroll, self.remoteContainer, self.emptyLabel, self.openButton, self.removeButton]) {
         v.translatesAutoresizingMaskIntoConstraints = NO;
         [self.view addSubview:v];
     }
@@ -721,6 +732,10 @@ static NSArray<MRDownloadAlbumGroup *> *MRGroupDownloadRecordsByAlbum(NSArray<NS
         [done.heightAnchor constraintEqualToConstant:26],
         [scroll.topAnchor constraintEqualToAnchor:self.heading.bottomAnchor constant:16],
         [scroll.leadingAnchor constraintEqualToAnchor:self.heading.leadingAnchor],
+        [self.remoteContainer.topAnchor constraintEqualToAnchor:self.heading.bottomAnchor constant:16],
+        [self.remoteContainer.leadingAnchor constraintEqualToAnchor:self.heading.leadingAnchor],
+        [self.remoteContainer.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-18],
+        [self.remoteContainer.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor constant:-18],
         [self.openButton.widthAnchor constraintEqualToConstant:96],
         [self.removeButton.widthAnchor constraintEqualToConstant:72],
         [self.openButton.heightAnchor constraintEqualToConstant:28],
@@ -737,7 +752,140 @@ static NSArray<MRDownloadAlbumGroup *> *MRGroupDownloadRecordsByAlbum(NSArray<NS
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(changed:) name:MRLibraryChanged object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(progressUpdated:) name:MREpisodeDownloadProgressNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(systemColorsChanged:) name:NSSystemColorsDidChangeNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(remotePaired:) name:MRRemoteCastPairedNotification object:nil];
     [self reload];
+}
+
+- (NSView *)buildRemoteControlPanel
+{
+    NSView *card = [[NSView alloc] init];
+    card.wantsLayer = YES;
+    card.layer.cornerRadius = 12.0;
+    card.layer.backgroundColor = [NSColor colorWithWhite:1.0 alpha:0.05].CGColor;
+    card.layer.borderWidth = 1.0;
+    card.layer.borderColor = [NSColor colorWithWhite:1.0 alpha:0.10].CGColor;
+
+    NSView *qrFrame = [[NSView alloc] init];
+    qrFrame.wantsLayer = YES;
+    qrFrame.layer.cornerRadius = 10.0;
+    qrFrame.layer.backgroundColor = [NSColor whiteColor].CGColor;
+    qrFrame.translatesAutoresizingMaskIntoConstraints = NO;
+    [card addSubview:qrFrame];
+
+    self.remoteQRView = [[NSImageView alloc] init];
+    self.remoteQRView.imageScaling = NSImageScaleProportionallyUpOrDown;
+    self.remoteQRView.translatesAutoresizingMaskIntoConstraints = NO;
+    [qrFrame addSubview:self.remoteQRView];
+
+    self.remoteDeviceLabel = [NSTextField labelWithString:@""];
+    self.remoteDeviceLabel.font = [NSFont systemFontOfSize:16 weight:NSFontWeightBold];
+    self.remoteDeviceLabel.textColor = [NSColor whiteColor];
+    self.remoteDeviceLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+
+    self.remoteAddrLabel = [NSTextField labelWithString:@""];
+    self.remoteAddrLabel.font = [NSFont monospacedSystemFontOfSize:12.5 weight:NSFontWeightMedium];
+    self.remoteAddrLabel.textColor = [NSColor colorWithRed:0.25 green:0.78 blue:0.92 alpha:1.0];
+
+    NSTextField *guide = [NSTextField wrappingLabelWithString:
+            @"1. 确保手机与本 Mac 连接在同一 Wi-Fi / 局域网\n"
+             "2. 打开手机端「影视库」→ 个人中心 → 远程控制\n"
+             "3. 点击右上角「扫码」扫描左侧二维码即可完成配对\n"
+             "4. 配对后可将手机离线剧集、相册照片/视频与本地音乐直接推送到本 Mac 播放"];
+    guide.font = [NSFont systemFontOfSize:12];
+    guide.textColor = [NSColor secondaryLabelColor];
+    guide.maximumNumberOfLines = 6;
+
+    self.remoteStatusLabel = [NSTextField labelWithString:@"局域网服务已就绪"];
+    self.remoteStatusLabel.font = [NSFont systemFontOfSize:11.5 weight:NSFontWeightMedium];
+    self.remoteStatusLabel.textColor = [NSColor colorWithRed:0.20 green:0.82 blue:0.45 alpha:1.0];
+
+    MRLibraryButton *refreshBtn = [MRLibraryButton buttonWithTitle:@"刷新二维码" symbol:@"arrow.clockwise" target:self action:@selector(refreshRemoteQRClicked)];
+    refreshBtn.emphasized = YES;
+    MRLibraryButton *resetBtn = [MRLibraryButton buttonWithTitle:@"重置配对码" symbol:@"key" target:self action:@selector(resetRemoteTokenClicked)];
+
+    NSStackView *btnRow = [NSStackView stackViewWithViews:@[refreshBtn, resetBtn]];
+    btnRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+    btnRow.spacing = 10;
+
+    for (NSView *v in @[self.remoteDeviceLabel, self.remoteAddrLabel, guide, self.remoteStatusLabel, btnRow]) {
+        v.translatesAutoresizingMaskIntoConstraints = NO;
+        [card addSubview:v];
+    }
+
+    [NSLayoutConstraint activateConstraints:@[
+        [qrFrame.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:20],
+        [qrFrame.centerYAnchor constraintEqualToAnchor:card.centerYAnchor],
+        [qrFrame.widthAnchor constraintEqualToConstant:192],
+        [qrFrame.heightAnchor constraintEqualToConstant:192],
+
+        [self.remoteQRView.leadingAnchor constraintEqualToAnchor:qrFrame.leadingAnchor constant:8],
+        [self.remoteQRView.trailingAnchor constraintEqualToAnchor:qrFrame.trailingAnchor constant:-8],
+        [self.remoteQRView.topAnchor constraintEqualToAnchor:qrFrame.topAnchor constant:8],
+        [self.remoteQRView.bottomAnchor constraintEqualToAnchor:qrFrame.bottomAnchor constant:-8],
+
+        [self.remoteDeviceLabel.leadingAnchor constraintEqualToAnchor:qrFrame.trailingAnchor constant:22],
+        [self.remoteDeviceLabel.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-18],
+        [self.remoteDeviceLabel.topAnchor constraintEqualToAnchor:qrFrame.topAnchor constant:4],
+
+        [self.remoteAddrLabel.leadingAnchor constraintEqualToAnchor:self.remoteDeviceLabel.leadingAnchor],
+        [self.remoteAddrLabel.trailingAnchor constraintEqualToAnchor:self.remoteDeviceLabel.trailingAnchor],
+        [self.remoteAddrLabel.topAnchor constraintEqualToAnchor:self.remoteDeviceLabel.bottomAnchor constant:5],
+
+        [guide.leadingAnchor constraintEqualToAnchor:self.remoteDeviceLabel.leadingAnchor],
+        [guide.trailingAnchor constraintEqualToAnchor:self.remoteDeviceLabel.trailingAnchor],
+        [guide.topAnchor constraintEqualToAnchor:self.remoteAddrLabel.bottomAnchor constant:12],
+
+        [self.remoteStatusLabel.leadingAnchor constraintEqualToAnchor:self.remoteDeviceLabel.leadingAnchor],
+        [self.remoteStatusLabel.trailingAnchor constraintEqualToAnchor:self.remoteDeviceLabel.trailingAnchor],
+        [self.remoteStatusLabel.topAnchor constraintEqualToAnchor:guide.bottomAnchor constant:10],
+
+        [btnRow.leadingAnchor constraintEqualToAnchor:self.remoteDeviceLabel.leadingAnchor],
+        [btnRow.topAnchor constraintEqualToAnchor:self.remoteStatusLabel.bottomAnchor constant:12],
+        [refreshBtn.widthAnchor constraintEqualToConstant:104],
+        [refreshBtn.heightAnchor constraintEqualToConstant:28],
+        [resetBtn.widthAnchor constraintEqualToConstant:104],
+        [resetBtn.heightAnchor constraintEqualToConstant:28],
+    ]];
+
+    return card;
+}
+
+- (void)refreshRemoteQR
+{
+    MRRemoteCastServer *srv = [MRRemoteCastServer sharedServer];
+    [srv startIfNeeded];
+    self.remoteDeviceLabel.stringValue = [srv deviceName];
+    if (srv.running) {
+        self.remoteAddrLabel.stringValue = [NSString stringWithFormat:@"服务地址：%@:%u",
+                                            [srv localIPv4Address], srv.boundPort];
+        self.remoteStatusLabel.stringValue = @"局域网服务已就绪 · 等待手机扫码";
+        self.remoteStatusLabel.textColor = [NSColor colorWithRed:0.20 green:0.82 blue:0.45 alpha:1.0];
+        self.remoteQRView.image = [srv pairQRCodeImageWithSize:360.0];
+    } else {
+        self.remoteAddrLabel.stringValue = @"局域网服务未启动";
+        self.remoteStatusLabel.stringValue = @"请检查系统网络/防火墙权限后点击「刷新二维码」";
+        self.remoteStatusLabel.textColor = [NSColor colorWithRed:1.0 green:0.42 blue:0.36 alpha:1.0];
+        self.remoteQRView.image = nil;
+    }
+}
+
+- (void)refreshRemoteQRClicked
+{
+    [self refreshRemoteQR];
+}
+
+- (void)resetRemoteTokenClicked
+{
+    [[MRRemoteCastServer sharedServer] resetPairToken];
+    [self refreshRemoteQR];
+    self.remoteStatusLabel.stringValue = @"已生成新的配对码，旧手机需重新扫码";
+}
+
+- (void)remotePaired:(NSNotification *)note
+{
+    NSString *phone = note.userInfo[@"phoneName"] ?: @"手机";
+    self.remoteStatusLabel.stringValue = [NSString stringWithFormat:@"✓ 已与「%@」配对成功", phone];
+    self.remoteStatusLabel.textColor = [NSColor colorWithRed:0.20 green:0.82 blue:0.45 alpha:1.0];
 }
 
 - (void)systemColorsChanged:(NSNotification *)note
@@ -893,6 +1041,18 @@ static NSArray<MRDownloadAlbumGroup *> *MRGroupDownloadRecordsByAlbum(NSArray<NS
 
     self.heading.stringValue = self.section;
     for (MRLibraryButton *button in self.sectionButtons) button.emphasized = [button.title isEqual:self.section];
+
+    BOOL isRemote = [self.section isEqual:MRRemoteControl];
+    self.remoteContainer.hidden = !isRemote;
+    self.tableScroll.hidden = isRemote;
+    self.openButton.hidden = isRemote;
+    self.removeButton.hidden = isRemote;
+    if (isRemote) {
+        self.emptyLabel.hidden = YES;
+        [self refreshRemoteQR];
+        return;
+    }
+
     self.rows = [MRLibrary records:self.section];
     if ([self.section isEqual:MRDownloads]) {
         [self rebuildDownloadDisplayItemsFromRecords:self.rows];

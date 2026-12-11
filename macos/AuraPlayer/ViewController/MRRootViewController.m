@@ -29,6 +29,7 @@
 #import "MRM3UParser.h"
 #import "MRMediaItem.h"
 #import "MRSourceHubViewController.h"
+#import "MRRemoteCastServer.h"
 #import "MRLibrary.h"
 #import "MREpisodeDownload.h"
 #import <objc/runtime.h>
@@ -385,6 +386,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     
     OBSERVER_NOTIFICATION(self, _playExplorerMovies:,kPlayExplorerMovieNotificationName_G, nil);
     OBSERVER_NOTIFICATION(self, _playNetMovies:,kPlayNetMovieNotificationName_G, nil);
+    OBSERVER_NOTIFICATION(self, _handleRemoteCast:, MRRemoteCastPlaybackNotification, nil);
     OBSERVER_NOTIFICATION(self, _appWillTerminate:, NSApplicationWillTerminateNotification, nil);
     OBSERVER_NOTIFICATION(self, _playerWindowWillClose:, NSWindowWillCloseNotification, nil);
     [self prepareRightMenu];
@@ -929,6 +931,51 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
         [self onStop];
         [self playFirstIfNeed];
     }
+}
+
+- (void)_handleRemoteCast:(NSNotification *)notifi
+{
+    NSDictionary *info = notifi.userInfo;
+    NSString *type = [info[@"type"] isKindOfClass:[NSString class]] ? info[@"type"] : @"video";
+    NSArray<NSString *> *urls = [info[@"urls"] isKindOfClass:[NSArray class]] ? info[@"urls"] : nil;
+    NSArray<NSString *> *titles = [info[@"titles"] isKindOfClass:[NSArray class]] ? info[@"titles"] : @[];
+    NSArray<NSNumber *> *rotations = [info[@"rotations"] isKindOfClass:[NSArray class]] ? info[@"rotations"] : @[];
+    NSInteger startIndex = [info[@"startIndex"] integerValue];
+    NSString *phoneName = [info[@"phoneName"] isKindOfClass:[NSString class]] ? info[@"phoneName"] : @"手机";
+    if (urls.count == 0) return;
+
+    if ([type isEqualToString:@"image"]) {
+        if (self.player && self.player.playbackState == FSPlayerPlaybackStatePlaying) {
+            [self.player pause];
+        }
+        [MRRemoteCastServer presentRemoteImages:urls
+                                         titles:titles
+                                      rotations:rotations
+                                     startIndex:startIndex
+                                      phoneName:phoneName];
+        return;
+    }
+
+    [MRRemoteCastServer closeRemoteImageViewer];
+    if (self.player) {
+        [self.player destroyPictureInPictureController];
+    }
+    [self.playList removeAllObjects];
+    [self.playlistBookmarks removeAllObjects];
+    [self.playlistMeta removeAllObjects];
+    [self.playList addObjectsFromArray:urls];
+    for (NSUInteger i = 0; i < urls.count; i++) {
+        NSString *u = urls[i];
+        NSString *t = (i < titles.count && titles[i].length > 0) ? titles[i] : u.lastPathComponent;
+        self.playlistMeta[u] = @{@"title": t};
+    }
+    [self savePlaylist];
+    [self updatePlaylistView];
+
+    NSInteger targetIdx = (startIndex >= 0 && startIndex < (NSInteger)urls.count) ? startIndex : 0;
+    [self.view.window makeKeyAndOrderFront:nil];
+    [NSApp activateIgnoringOtherApps:YES];
+    [self playURL:urls[targetIdx]];
 }
 
 #pragma mark - M3U Playlist Expansion
