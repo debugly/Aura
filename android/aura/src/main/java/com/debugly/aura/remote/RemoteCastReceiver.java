@@ -9,6 +9,7 @@ import android.text.TextUtils;
 import android.util.Log;
 import android.widget.Toast;
 
+import com.debugly.aura.BuildConfig;
 import com.debugly.aura.tv.model.TVBoxModels.PlaylistItemMeta;
 import com.debugly.aura.tv.player.AuraTvLivePlayerActivity;
 import com.debugly.aura.tv.player.AuraTvPlayerActivity;
@@ -169,6 +170,12 @@ public final class RemoteCastReceiver {
             if ("POST".equals(method) && RemoteProtocol.PATH_CAST.equals(path)) {
                 return handleCast(context, body);
             }
+            if ("POST".equals(method) && RemoteProtocol.PATH_INSTALL_APK.equals(path)) {
+                return handleInstallApk(context, body);
+            }
+            if ("POST".equals(method) && RemoteProtocol.PATH_INSTALL_STATUS.equals(path)) {
+                return handleInstallStatus(context, body);
+            }
         } catch (Exception e) {
             Log.w(TAG, "remote request failed: " + e);
             return error(400, "请求格式错误");
@@ -184,6 +191,10 @@ public final class RemoteCastReceiver {
         o.put("id", RemoteProtocol.getDeviceId(context));
         o.put("name", RemoteProtocol.getDeviceName(context));
         o.put("platform", RemoteProtocol.PLATFORM_ANDROID_TV);
+        o.put("packageName", context.getPackageName());
+        o.put("versionName", BuildConfig.VERSION_NAME);
+        o.put("versionCode", BuildConfig.VERSION_CODE);
+        o.put("canInstallApk", true);
         return o;
     }
 
@@ -259,6 +270,42 @@ public final class RemoteCastReceiver {
         return new Response(200, JSON, resp.toString());
     }
 
+    private static Response handleInstallApk(final Context context, String body) throws Exception {
+        JSONObject req = new JSONObject(TextUtils.isEmpty(body) ? "{}" : body);
+        if (!checkToken(context, req)) {
+            return error(403, "配对已失效，请重新扫码配对");
+        }
+        String url = req.optString("url", "").trim();
+        if (url.isEmpty() || (!url.startsWith("http://") && !url.startsWith("https://"))) {
+            return error(400, "无效的 APK 下载地址");
+        }
+        String filename = req.optString("filename", "package.apk").trim();
+        long size = req.optLong("size", -1L);
+        String phoneId = req.optString("phoneId", "");
+        String phoneName = req.optString("phoneName", "手机");
+        if (!TextUtils.isEmpty(phoneName)) {
+            recordPairedPhone(context, phoneId, phoneName);
+        }
+        Log.i(TAG, "install-apk from " + phoneName + ": file=" + filename + " size=" + size);
+        String taskId = TvApkInstaller.getInstance(context)
+                .startRemoteDownloadAndInstall(url, filename, size, phoneName);
+        JSONObject resp = new JSONObject();
+        resp.put("ok", true);
+        resp.put("taskId", taskId);
+        resp.put("msg", "已发送安装包到电视，正在接收…");
+        return new Response(200, JSON, resp.toString());
+    }
+
+    private static Response handleInstallStatus(final Context context, String body) throws Exception {
+        JSONObject req = new JSONObject(TextUtils.isEmpty(body) ? "{}" : body);
+        if (!checkToken(context, req)) {
+            return error(403, "配对已失效，请重新扫码配对");
+        }
+        String taskId = req.optString("taskId", "").trim();
+        JSONObject status = TvApkInstaller.getInstance(context).buildStatusJson(taskId);
+        return new Response(200, JSON, status.toString());
+    }
+
     private static void dispatch(Context context, String type, boolean isLive, ArrayList<String> urls,
                                  ArrayList<String> titles, ArrayList<Integer> rotations,
                                  int start, String phoneName) {
@@ -324,6 +371,7 @@ public final class RemoteCastReceiver {
                 + "b{color:#47b2ff}</style></head><body><div class=\"card\"><h1>📺 " + name + "</h1>"
                 + "<p>这是 Aura 影视库的<b>远程控制配对码</b>。</p>"
                 + "<p>请在手机上打开「影视库」App → <b>个人中心</b> → <b>远程控制</b>，点击右上角扫码按钮扫描电视上的二维码完成配对。</p>"
+                + "<p style=\"margin-top:18px\"><a href=\"/\" style=\"display:inline-block;background:#0a84ff;color:#fff;text-decoration:none;padding:10px 18px;border-radius:10px;font-weight:600;font-size:14px\">打开电视端远程管理（配置源 / 安装 APK）</a></p>"
                 + "</div></body></html>";
     }
 }

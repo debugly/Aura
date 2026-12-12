@@ -4,14 +4,21 @@ import android.app.Activity;
 import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ContentResolver;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.ClipDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
@@ -24,6 +31,7 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -38,7 +46,10 @@ import com.debugly.aura.remote.RemoteCastClient.CastItem;
 import com.debugly.aura.remote.RemoteMediaShareServer;
 import com.debugly.aura.remote.RemoteProtocol;
 import com.debugly.aura.remote.RemoteShareKeepAliveService;
+import com.debugly.aura.remote.TvApkInstaller;
 import com.debugly.aura.tv.source.TVBoxSourceManager;
+
+import org.json.JSONObject;
 
 import java.io.File;
 import java.io.InputStream;
@@ -62,6 +73,11 @@ public final class MobileRemoteControlActivity extends Activity {
     private static final int REQ_PICK_GALLERY_PHOTO = 5103;
     private static final int REQ_PICK_LOCAL_AUDIO = 5104;
     private static final int REQ_PICK_STORAGE_MEDIA = 5105;
+    private static final int REQ_PICK_APK = 5106;
+
+    private final Handler mMainHandler = new Handler(Looper.getMainLooper());
+    private Runnable mApkPollRunnable;
+    private Dialog mApkProgressDialog;
 
     private interface DeviceTargetCallback {
         void onDeviceChosen(PairedDevice device);
@@ -116,6 +132,15 @@ public final class MobileRemoteControlActivity extends Activity {
         MobileDownloadManager.getInstance(this).removeListener(mDownloadListener);
         RemoteShareKeepAliveService.removeListener(mKeepAliveListener);
         super.onStop();
+    }
+
+    @Override
+    protected void onDestroy() {
+        stopApkStatusPolling();
+        if (mApkProgressDialog != null && mApkProgressDialog.isShowing()) {
+            mApkProgressDialog.dismiss();
+        }
+        super.onDestroy();
     }
 
     private void buildUI() {
@@ -353,6 +378,15 @@ public final class MobileRemoteControlActivity extends Activity {
                 }), makeGridCellLp(true));
         LinearLayout.LayoutParams r2Lp = makeTopMarginLp(9);
         grid.addView(row2, r2Lp);
+
+        LinearLayout apkCard = makeMediaPickCard("📦", "电视安装 APK", "选择 .apk 安装到电视，支持更新 Aura 自身",
+                MobileUiKit.COLOR_ACCENT, new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        openApkPicker();
+                    }
+                });
+        grid.addView(apkCard, makeTopMarginLp(9));
 
         return grid;
     }
@@ -921,13 +955,18 @@ public final class MobileRemoteControlActivity extends Activity {
     }
 
     private void showDevicePickerSheet(List<PairedDevice> devices, final DeviceTargetCallback callback) {
+        showDevicePickerSheet(devices, "选择目标播放设备", "推送 ›", callback);
+    }
+
+    private void showDevicePickerSheet(List<PairedDevice> devices, String headerTitle,
+                                       String actionLabel, final DeviceTargetCallback callback) {
         LinearLayout sheet = new LinearLayout(this);
         sheet.setOrientation(LinearLayout.VERTICAL);
         int pad = MobileUiKit.dp(this, 16);
         sheet.setPadding(pad, MobileUiKit.dp(this, 16), pad, MobileUiKit.dp(this, 22));
 
         TextView title = new TextView(this);
-        title.setText("选择目标播放设备");
+        title.setText(headerTitle);
         title.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f);
         title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -981,7 +1020,7 @@ public final class MobileRemoteControlActivity extends Activity {
             row.addView(col, cLp);
 
             TextView arrow = new TextView(this);
-            arrow.setText("推送 ›");
+            arrow.setText(actionLabel);
             arrow.setTextColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
             arrow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
             arrow.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1094,7 +1133,418 @@ public final class MobileRemoteControlActivity extends Activity {
                     pushSelectedUris(device, uris, defaultType);
                 }
             });
+            return;
         }
+
+        if (requestCode == REQ_PICK_APK) {
+            List<Uri> uris = extractSelectedUris(data);
+            if (uris.isEmpty()) return;
+            final Uri apkUri = uris.get(0);
+            handleSelectedApkUri(apkUri);
+        }
+    }
+
+    // ==================== Pick & Push APK to Android TV ====================
+
+    private List<PairedDevice> getPairedTvDevices() {
+        List<PairedDevice> all = PairedDeviceStore.getInstance(this).getDevices();
+        List<PairedDevice> tvs = new ArrayList<>();
+        for (PairedDevice d : all) {
+            if (d != null && !RemoteProtocol.PLATFORM_MACOS.equals(d.platform)) {
+                tvs.add(d);
+            }
+        }
+        return tvs;
+    }
+
+    private void resolveTargetTvDevice(final DeviceTargetCallback callback) {
+        List<PairedDevice> all = PairedDeviceStore.getInstance(this).getDevices();
+        if (all.isEmpty()) {
+            showActionSheet(
+                    "尚未配对设备",
+                    "请先扫描电视端「个人中心 → 远程控制」里的二维码完成配对。",
+                    "去扫码",
+                    false,
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            launchQrScanner();
+                        }
+                    }
+            );
+            return;
+        }
+        List<PairedDevice> tvs = getPairedTvDevices();
+        if (tvs.isEmpty()) {
+            showActionSheet(
+                    "尚未配对电视设备",
+                    "推送安装 APK 仅支持 Android TV 端，当前已配对设备中没有电视，请先扫描电视上的远程控制二维码。",
+                    "去扫码",
+                    false,
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            launchQrScanner();
+                        }
+                    }
+            );
+            return;
+        }
+        if (tvs.size() == 1) {
+            callback.onDeviceChosen(tvs.get(0));
+            return;
+        }
+        showDevicePickerSheet(tvs, "选择目标电视设备", "安装 ›", callback);
+    }
+
+    private void openApkPicker() {
+        if (getPairedTvDevices().isEmpty()) {
+            resolveTargetTvDevice(new DeviceTargetCallback() {
+                @Override
+                public void onDeviceChosen(PairedDevice device) {
+                }
+            });
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        // Use */* so OEM file pickers never grey out .apk files from Downloads / WeChat / browser.
+        intent.setType("*/*");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivityForResult(Intent.createChooser(intent, "选择要安装到电视的 APK 文件"), REQ_PICK_APK);
+        } catch (Exception e) {
+            try {
+                Intent fallback = new Intent(Intent.ACTION_GET_CONTENT);
+                fallback.addCategory(Intent.CATEGORY_OPENABLE);
+                fallback.setType("*/*");
+                fallback.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivityForResult(Intent.createChooser(fallback, "选择要安装到电视的 APK 文件"), REQ_PICK_APK);
+            } catch (Exception ignored) {
+                Toast.makeText(this, "无法打开系统文件选择器", Toast.LENGTH_SHORT).show();
+            }
+        }
+    }
+
+    private void handleSelectedApkUri(final Uri apkUri) {
+        if (apkUri == null) return;
+        ContentResolver cr = getContentResolver();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
+            try {
+                cr.takePersistableUriPermission(apkUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (Exception ignored) {
+            }
+        }
+        final String rawName = queryDisplayName(apkUri);
+        String mime = cr.getType(apkUri);
+        boolean isApkName = !TextUtils.isEmpty(rawName)
+                && rawName.toLowerCase(Locale.US).endsWith(".apk");
+        boolean isApkMime = "application/vnd.android.package-archive".equalsIgnoreCase(mime);
+        if (!isApkName && !isApkMime) {
+            Toast.makeText(this, "请选择 .apk 格式的安装包文件", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final String filename = !TextUtils.isEmpty(rawName) ? rawName : "package.apk";
+        final long fileSize = queryFileSize(apkUri);
+
+        resolveTargetTvDevice(new DeviceTargetCallback() {
+            @Override
+            public void onDeviceChosen(PairedDevice device) {
+                pushApkToTv(device, apkUri, filename, fileSize);
+            }
+        });
+    }
+
+    private void pushApkToTv(final PairedDevice device, final Uri apkUri,
+                             final String filename, final long fileSize) {
+        RemoteMediaShareServer share = RemoteMediaShareServer.getInstance(this);
+        String shareUrl = share.registerContentUri(
+                apkUri, filename, "application/vnd.android.package-archive");
+        if (TextUtils.isEmpty(shareUrl)) {
+            Toast.makeText(this, "无法共享所选 APK 文件", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        MobileDownloadNotifier.requestPermissionIfNeeded(this);
+        showApkInstallProgressSheet(device, shareUrl, filename, fileSize);
+    }
+
+    private void showApkInstallProgressSheet(final PairedDevice device,
+                                             final String shareUrl,
+                                             final String filename,
+                                             final long fileSize) {
+        stopApkStatusPolling();
+        if (mApkProgressDialog != null && mApkProgressDialog.isShowing()) {
+            mApkProgressDialog.dismiss();
+        }
+
+        LinearLayout sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        int pad = MobileUiKit.dp(this, 18);
+        sheet.setPadding(pad, MobileUiKit.dp(this, 16), pad, MobileUiKit.dp(this, 24));
+
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView titleTv = new TextView(this);
+        titleTv.setText("推送安装 APK · " + device.name);
+        titleTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        titleTv.setSingleLine(true);
+        titleTv.setEllipsize(TextUtils.TruncateAt.END);
+        titleRow.addView(titleTv, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        final TextView selfTag = MobileUiKit.makeTag(this, "更新 Aura", MobileUiKit.COLOR_LIVE_CYAN);
+        selfTag.setVisibility(View.GONE);
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stLp.leftMargin = MobileUiKit.dp(this, 8);
+        titleRow.addView(selfTag, stLp);
+        sheet.addView(titleRow);
+
+        final TextView fileTv = new TextView(this);
+        String sizePart = fileSize > 0L ? (" · " + TvApkInstaller.formatSize(fileSize)) : "";
+        fileTv.setText(filename + sizePart);
+        fileTv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+        fileTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        fileTv.setSingleLine(true);
+        fileTv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        sheet.addView(fileTv, makeTopMarginLp(6));
+
+        final ProgressBar progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progressBar.setMax(100);
+        progressBar.setIndeterminate(true);
+        progressBar.setProgressDrawable(buildApkProgressDrawable());
+        LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, MobileUiKit.dp(this, 7));
+        pbLp.topMargin = MobileUiKit.dp(this, 14);
+        sheet.addView(progressBar, pbLp);
+
+        final TextView statusTv = new TextView(this);
+        statusTv.setText("正在连接电视并准备传输…");
+        statusTv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+        statusTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        sheet.addView(statusTv, makeTopMarginLp(10));
+
+        final TextView warningTv = new TextView(this);
+        warningTv.setTextColor(MobileUiKit.COLOR_WARNING);
+        warningTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        warningTv.setVisibility(View.GONE);
+        sheet.addView(warningTv, makeTopMarginLp(6));
+
+        final TextView closeBtn = MobileUiKit.makePillButton(this, "关闭", false);
+        closeBtn.setGravity(Gravity.CENTER);
+        closeBtn.setPadding(0, MobileUiKit.dp(this, 11), 0, MobileUiKit.dp(this, 11));
+        LinearLayout.LayoutParams cbLp = makeTopMarginLp(18);
+        sheet.addView(closeBtn, cbLp);
+
+        final Dialog dialog = MobileUiKit.createBottomSheetDialog(this, sheet, 0.55f);
+        mApkProgressDialog = dialog;
+        closeBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dialog.dismiss();
+            }
+        });
+        dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(DialogInterface d) {
+                stopApkStatusPolling();
+            }
+        });
+        dialog.show();
+
+        final boolean keepAliveWasRunning = RemoteShareKeepAliveService.isRunning();
+        RemoteCastClient.installApk(this, device, shareUrl, filename, fileSize,
+                new RemoteCastClient.InstallCallback() {
+                    @Override
+                    public void onResult(boolean ok, final String taskId, String message) {
+                        if (isFinishing() || !dialog.isShowing()) return;
+                        refreshKeepAliveBanner();
+                        refreshPairedDevicesSection();
+                        if (!ok) {
+                            progressBar.setIndeterminate(false);
+                            progressBar.setProgress(0);
+                            statusTv.setText(!TextUtils.isEmpty(message) ? message : "推送安装包失败");
+                            statusTv.setTextColor(MobileUiKit.COLOR_DANGER);
+                            return;
+                        }
+                        statusTv.setText(!TextUtils.isEmpty(message) ? message : "已发送至电视，正在传输…");
+                        if (!TextUtils.isEmpty(taskId)) {
+                            scheduleApkStatusPoll(device, taskId, dialog, selfTag, fileTv,
+                                    progressBar, statusTv, warningTv, closeBtn,
+                                    !keepAliveWasRunning, 0, 400L);
+                        }
+                    }
+                });
+    }
+
+    private void scheduleApkStatusPoll(final PairedDevice device,
+                                       final String taskId,
+                                       final Dialog dialog,
+                                       final TextView selfTag,
+                                       final TextView fileTv,
+                                       final ProgressBar progressBar,
+                                       final TextView statusTv,
+                                       final TextView warningTv,
+                                       final TextView closeBtn,
+                                       final boolean stopKeepAliveOnFinish,
+                                       final int consecutiveFailures,
+                                       long delayMs) {
+        stopApkStatusPolling();
+        mApkPollRunnable = new Runnable() {
+            @Override
+            public void run() {
+                if (isFinishing() || !dialog.isShowing()) return;
+                RemoteCastClient.queryInstallStatus(MobileRemoteControlActivity.this, device, taskId,
+                        new RemoteCastClient.InstallStatusCallback() {
+                            @Override
+                            public void onResult(boolean ok, JSONObject s, String errorMessage) {
+                                if (isFinishing() || !dialog.isShowing()) return;
+                                if (!ok || s == null) {
+                                    int nextFailures = consecutiveFailures + 1;
+                                    if (nextFailures >= 4) {
+                                        if (stopKeepAliveOnFinish) {
+                                            RemoteShareKeepAliveService.stop(MobileRemoteControlActivity.this);
+                                        }
+                                        statusTv.setText("与电视的连接已断开，请在电视屏幕上查看安装状态");
+                                        statusTv.setTextColor(MobileUiKit.COLOR_WARNING);
+                                        stopApkStatusPolling();
+                                        return;
+                                    }
+                                    scheduleApkStatusPoll(device, taskId, dialog, selfTag, fileTv,
+                                            progressBar, statusTv, warningTv, closeBtn,
+                                            stopKeepAliveOnFinish, nextFailures, 1200L);
+                                    return;
+                                }
+                                String state = s.optString("state", "");
+                                int progress = s.optInt("progress", 0);
+                                long total = s.optLong("totalBytes", -1L);
+                                String appName = s.optString("appName", "");
+                                String verName = s.optString("versionName", "");
+                                String curVerName = s.optString("currentVersionName", "");
+                                boolean isSelf = s.optBoolean("isSelfUpdate", false);
+                                String msg = s.optString("message", "");
+                                String warn = s.optString("warning", "");
+
+                                if (isSelf) {
+                                    selfTag.setVisibility(View.VISIBLE);
+                                }
+                                if (!TextUtils.isEmpty(appName)) {
+                                    StringBuilder info = new StringBuilder(appName);
+                                    if (!TextUtils.isEmpty(curVerName) && !TextUtils.isEmpty(verName)) {
+                                        info.append(" · v").append(curVerName).append(" → v").append(verName);
+                                    } else if (!TextUtils.isEmpty(verName)) {
+                                        info.append(" · v").append(verName);
+                                    }
+                                    if (total > 0L) {
+                                        info.append(" · ").append(TvApkInstaller.formatSize(total));
+                                    }
+                                    fileTv.setText(info.toString());
+                                }
+                                if (!TextUtils.isEmpty(warn)) {
+                                    warningTv.setText("⚠ " + warn);
+                                    warningTv.setVisibility(View.VISIBLE);
+                                }
+
+                                if (TvApkInstaller.STATE_DOWNLOADING.equals(state)) {
+                                    if (total > 0L) {
+                                        progressBar.setIndeterminate(false);
+                                        progressBar.setProgress(progress);
+                                    } else {
+                                        progressBar.setIndeterminate(true);
+                                    }
+                                    statusTv.setText(!TextUtils.isEmpty(msg) ? msg : ("传输中 " + progress + "%"));
+                                    statusTv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+                                    scheduleApkStatusPoll(device, taskId, dialog, selfTag, fileTv,
+                                            progressBar, statusTv, warningTv, closeBtn,
+                                            stopKeepAliveOnFinish, 0, 500L);
+                                } else if (TvApkInstaller.STATE_VERIFYING.equals(state)) {
+                                    progressBar.setIndeterminate(true);
+                                    statusTv.setText(!TextUtils.isEmpty(msg) ? msg : "电视端正在校验安装包…");
+                                    statusTv.setTextColor(MobileUiKit.COLOR_LIVE_CYAN);
+                                    scheduleApkStatusPoll(device, taskId, dialog, selfTag, fileTv,
+                                            progressBar, statusTv, warningTv, closeBtn,
+                                            stopKeepAliveOnFinish, 0, 500L);
+                                } else if (TvApkInstaller.STATE_NEED_PERMISSION.equals(state)) {
+                                    if (stopKeepAliveOnFinish) {
+                                        RemoteShareKeepAliveService.stop(MobileRemoteControlActivity.this);
+                                    }
+                                    progressBar.setIndeterminate(false);
+                                    progressBar.setProgress(100);
+                                    statusTv.setText("传输完成 · 请在电视上开启「允许安装未知应用」权限，开启后将自动弹出安装界面");
+                                    statusTv.setTextColor(MobileUiKit.COLOR_WARNING);
+                                    scheduleApkStatusPoll(device, taskId, dialog, selfTag, fileTv,
+                                            progressBar, statusTv, warningTv, closeBtn,
+                                            false, 0, 1200L);
+                                } else if (TvApkInstaller.STATE_INSTALLING.equals(state)) {
+                                    if (stopKeepAliveOnFinish) {
+                                        RemoteShareKeepAliveService.stop(MobileRemoteControlActivity.this);
+                                    }
+                                    progressBar.setIndeterminate(false);
+                                    progressBar.setProgress(100);
+                                    String doneMsg = isSelf
+                                            ? "传输完成 · 已在电视唤起 Aura 更新安装，确认更新时电视端 Aura 将短暂重启"
+                                            : "传输完成 · 已在电视唤起系统安装器，请在电视上确认安装";
+                                    statusTv.setText(doneMsg);
+                                    statusTv.setTextColor(MobileUiKit.COLOR_SUCCESS);
+                                    closeBtn.setText("完成");
+                                    stopApkStatusPolling();
+                                } else if (TvApkInstaller.STATE_FAILED.equals(state)
+                                        || TvApkInstaller.STATE_CANCELLED.equals(state)) {
+                                    if (stopKeepAliveOnFinish) {
+                                        RemoteShareKeepAliveService.stop(MobileRemoteControlActivity.this);
+                                    }
+                                    progressBar.setIndeterminate(false);
+                                    statusTv.setText(!TextUtils.isEmpty(msg) ? msg : "安装任务已结束");
+                                    statusTv.setTextColor(TvApkInstaller.STATE_FAILED.equals(state)
+                                            ? MobileUiKit.COLOR_DANGER : MobileUiKit.COLOR_TEXT_MUTED);
+                                    stopApkStatusPolling();
+                                } else {
+                                    stopApkStatusPolling();
+                                }
+                            }
+                        });
+            }
+        };
+        mMainHandler.postDelayed(mApkPollRunnable, delayMs);
+    }
+
+    private void stopApkStatusPolling() {
+        if (mApkPollRunnable != null) {
+            mMainHandler.removeCallbacks(mApkPollRunnable);
+            mApkPollRunnable = null;
+        }
+    }
+
+    private Drawable buildApkProgressDrawable() {
+        float r = MobileUiKit.dp(this, 4);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.parseColor("#252D3D"));
+        bg.setCornerRadius(r);
+
+        GradientDrawable fill = new GradientDrawable();
+        fill.setColor(MobileUiKit.COLOR_ACCENT);
+        fill.setCornerRadius(r);
+        ClipDrawable clip = new ClipDrawable(fill, Gravity.START, ClipDrawable.HORIZONTAL);
+        LayerDrawable layer = new LayerDrawable(new Drawable[]{bg, clip});
+        layer.setId(0, android.R.id.background);
+        layer.setId(1, android.R.id.progress);
+        return layer;
+    }
+
+    private long queryFileSize(Uri uri) {
+        try (Cursor c = getContentResolver().query(
+                uri, new String[]{OpenableColumns.SIZE}, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int idx = c.getColumnIndex(OpenableColumns.SIZE);
+                if (idx >= 0 && !c.isNull(idx)) return c.getLong(idx);
+            }
+        } catch (Exception ignored) {
+        }
+        return -1L;
     }
 
     private void pushSelectedUris(PairedDevice device, List<Uri> uris, String forcedType) {

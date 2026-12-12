@@ -6,7 +6,9 @@ import android.os.Looper;
 import android.text.TextUtils;
 import android.util.Log;
 
+import com.debugly.aura.BuildConfig;
 import com.debugly.aura.remote.RemoteCastReceiver;
+import com.debugly.aura.remote.TvApkInstaller;
 import com.debugly.aura.tv.model.TVBoxModels.Site;
 import com.debugly.aura.tv.model.TVBoxModels.SubscriptionEntry;
 import com.debugly.aura.tv.model.TVBoxModels.TVBoxConfig;
@@ -27,6 +29,7 @@ import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.List;
@@ -206,13 +209,17 @@ public class AuraConfigHttpServer {
             String[] lines = headerStr.split("\\r?\\n");
             String[] reqParts = lines[0].split(" ");
             String method = reqParts.length > 0 ? reqParts[0].toUpperCase(Locale.US) : "GET";
-            String path = reqParts.length > 1 ? reqParts[1] : "/";
-            int qIdx = path.indexOf('?');
+            String rawPath = reqParts.length > 1 ? reqParts[1] : "/";
+            String path = rawPath;
+            String queryStr = "";
+            int qIdx = rawPath.indexOf('?');
             if (qIdx >= 0) {
-                path = path.substring(0, qIdx);
+                path = rawPath.substring(0, qIdx);
+                queryStr = rawPath.substring(qIdx + 1);
             }
 
-            int contentLength = 0;
+            long contentLength = 0L;
+            String xFilename = "";
             for (int i = 1; i < lines.length; i++) {
                 String line = lines[i];
                 int colon = line.indexOf(':');
@@ -221,19 +228,33 @@ public class AuraConfigHttpServer {
                     String v = line.substring(colon + 1).trim();
                     if ("content-length".equals(k)) {
                         try {
-                            contentLength = Integer.parseInt(v);
+                            contentLength = Long.parseLong(v);
                         } catch (Exception ignored) {
                         }
+                    } else if ("x-filename".equals(k)) {
+                        xFilename = decodeUrlParam(v);
                     }
                 }
             }
 
+            // Stream large binary APK uploads directly to disk without buffering in RAM.
+            if ("POST".equals(method) && "/api/upload-apk".equals(path)) {
+                socket.setSoTimeout(120000);
+                String filename = extractQueryParam(queryStr, "filename");
+                if (TextUtils.isEmpty(filename)) {
+                    filename = xFilename;
+                }
+                handleApiUploadApk(out, rawIn, contentLength, filename);
+                return;
+            }
+
             String bodyStr = "";
-            if (contentLength > 0 && contentLength <= 8 * 1024 * 1024) {
-                byte[] bodyBytes = new byte[contentLength];
+            if (contentLength > 0L && contentLength <= 8L * 1024L * 1024L) {
+                int len = (int) contentLength;
+                byte[] bodyBytes = new byte[len];
                 int readTotal = 0;
-                while (readTotal < contentLength) {
-                    int n = rawIn.read(bodyBytes, readTotal, contentLength - readTotal);
+                while (readTotal < len) {
+                    int n = rawIn.read(bodyBytes, readTotal, len - readTotal);
                     if (n <= 0) break;
                     readTotal += n;
                 }
@@ -250,6 +271,10 @@ public class AuraConfigHttpServer {
                 sendResponse(out, 200, "text/html; charset=utf-8", buildWebPageHtml());
             } else if ("GET".equals(method) && "/api/state".equals(path)) {
                 sendResponse(out, 200, "application/json; charset=utf-8", buildStateJson());
+            } else if ("GET".equals(method) && "/api/apk-status".equals(path)) {
+                String taskId = extractQueryParam(queryStr, "taskId");
+                JSONObject status = TvApkInstaller.getInstance(mAppContext).buildStatusJson(taskId);
+                sendResponse(out, 200, "application/json; charset=utf-8", status.toString());
             } else if ("POST".equals(method) && "/api/load".equals(path)) {
                 handleApiLoad(out, bodyStr);
             } else if ("POST".equals(method) && "/api/upload".equals(path)) {
@@ -287,6 +312,9 @@ public class AuraConfigHttpServer {
         root.put("currentSite", currentSite != null ? currentSite.name : "");
         root.put("siteCount", cfg != null && cfg.sites != null ? cfg.sites.size() : 0);
         root.put("liveCount", cfg != null && cfg.lives != null ? cfg.lives.size() : 0);
+        root.put("appVersionName", BuildConfig.VERSION_NAME);
+        root.put("appVersionCode", BuildConfig.VERSION_CODE);
+        root.put("packageName", mAppContext.getPackageName());
 
         JSONArray activeArr = new JSONArray();
         for (String u : activeUrls) {
@@ -428,6 +456,50 @@ public class AuraConfigHttpServer {
         sendResponse(out, 200, "application/json; charset=utf-8", "{\"ok\":true,\"msg\":\"已在电视上启动播放\"}");
     }
 
+    private void handleApiUploadApk(OutputStream out, InputStream rawIn, long contentLength, String filename)
+            throws Exception {
+        if (contentLength <= 0L) {
+            sendResponse(out, 400, "application/json; charset=utf-8",
+                    "{\"ok\":false,\"msg\":\"请选择有效的 APK 文件\"}");
+            return;
+        }
+        if (contentLength > TvApkInstaller.MAX_APK_SIZE_BYTES) {
+            sendResponse(out, 413, "application/json; charset=utf-8",
+                    "{\"ok\":false,\"msg\":\"APK 文件过大（最大支持 512MB）\"}");
+            return;
+        }
+        TvApkInstaller.InstallSnapshot snap = TvApkInstaller.getInstance(mAppContext)
+                .receiveUploadedApkStream(rawIn, contentLength, filename, "浏览器远程上传");
+        boolean ok = !TvApkInstaller.STATE_FAILED.equals(snap.state)
+                && !TvApkInstaller.STATE_CANCELLED.equals(snap.state);
+        JSONObject resp = snap.toJson();
+        resp.put("ok", ok);
+        resp.put("msg", snap.message);
+        sendResponse(out, ok ? 200 : 400, "application/json; charset=utf-8", resp.toString());
+    }
+
+    private static String extractQueryParam(String queryStr, String key) {
+        if (TextUtils.isEmpty(queryStr) || TextUtils.isEmpty(key)) return "";
+        String[] pairs = queryStr.split("&");
+        for (String pair : pairs) {
+            int eq = pair.indexOf('=');
+            String k = eq >= 0 ? pair.substring(0, eq) : pair;
+            if (key.equals(k)) {
+                return eq >= 0 ? decodeUrlParam(pair.substring(eq + 1)) : "";
+            }
+        }
+        return "";
+    }
+
+    private static String decodeUrlParam(String value) {
+        if (TextUtils.isEmpty(value)) return "";
+        try {
+            return URLDecoder.decode(value, "UTF-8");
+        } catch (Exception e) {
+            return value;
+        }
+    }
+
     private void sendResponse(OutputStream out, int statusCode, String contentType, String body) throws Exception {
         byte[] bytes = body != null ? body.getBytes(StandardCharsets.UTF_8) : new byte[0];
         String statusText;
@@ -435,6 +507,8 @@ public class AuraConfigHttpServer {
             case 200: statusText = "OK"; break;
             case 400: statusText = "Bad Request"; break;
             case 403: statusText = "Forbidden"; break;
+            case 413: statusText = "Payload Too Large"; break;
+            case 500: statusText = "Internal Server Error"; break;
             default: statusText = "Not Found"; break;
         }
         String headers = "HTTP/1.1 " + statusCode + " " + statusText + "\r\n"
@@ -442,7 +516,7 @@ public class AuraConfigHttpServer {
                 + "Content-Length: " + bytes.length + "\r\n"
                 + "Access-Control-Allow-Origin: *\r\n"
                 + "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
-                + "Access-Control-Allow-Headers: Content-Type\r\n"
+                + "Access-Control-Allow-Headers: Content-Type, X-Filename\r\n"
                 + "Connection: close\r\n\r\n";
         out.write(headers.getBytes(StandardCharsets.UTF_8));
         out.write(bytes);
@@ -514,6 +588,19 @@ public class AuraConfigHttpServer {
                 + "  </div>\n"
                 + "</div>\n"
                 + "<div class=\"card\">\n"
+                + "  <div class=\"card-title\"><span>3. 远程安装 / 更新 APK（支持更新 Aura 自身）</span><span id=\"auraVer\" style=\"font-size:11.5px;color:var(--cyan)\"></span></div>\n"
+                + "  <div class=\"row\" style=\"margin-top:0\">\n"
+                + "    <input type=\"file\" id=\"apkFile\" accept=\".apk,application/vnd.android.package-archive\" style=\"font-size:12.5px;color:var(--sub);flex:1\">\n"
+                + "    <button class=\"primary\" id=\"apkUploadBtn\" onclick=\"uploadApk()\">📦 上传并安装</button>\n"
+                + "  </div>\n"
+                + "  <div id=\"apkProgressWrap\" style=\"display:none;margin-top:11px\">\n"
+                + "    <div style=\"height:7px;background:#0c0e13;border-radius:99px;overflow:hidden;border:1px solid #2b3549\">\n"
+                + "      <div id=\"apkProgressBar\" style=\"height:100%;width:0%;background:var(--accent);transition:width .15s\"></div>\n"
+                + "    </div>\n"
+                + "    <div id=\"apkStatusText\" style=\"font-size:12px;color:var(--sub);margin-top:6px;line-height:1.5\"></div>\n"
+                + "  </div>\n"
+                + "</div>\n"
+                + "<div class=\"card\">\n"
                 + "  <div class=\"card-title\"><span id=\"activeTitle\">当前已启用源 (0)</span><button class=\"danger\" onclick=\"clearActive()\">全部清空</button></div>\n"
                 + "  <div id=\"activeList\"></div>\n"
                 + "</div>\n"
@@ -528,6 +615,7 @@ public class AuraConfigHttpServer {
                 + "function showToast(m){const t=document.getElementById('toast');t.textContent=m;t.style.display='block';setTimeout(()=>t.style.display='none',2400);}\n"
                 + "async function api(path,body){const r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:undefined);return await r.json();}\n"
                 + "async function refresh(){try{const s=await api('/api/state');document.getElementById('tvStatus').textContent=(s.currentSite?('当前站点: '+s.currentSite):'就绪')+' · '+s.siteCount+'站点 / '+s.liveCount+'直播';\n"
+                + "if(s.appVersionName){document.getElementById('auraVer').textContent='当前 Aura v'+s.appVersionName;}\n"
                 + "const act=s.activeUrls||[];document.getElementById('activeTitle').textContent='当前已启用源 ('+act.length+')';\n"
                 + "const al=document.getElementById('activeList');al.innerHTML=act.length?'':'<div style=\"color:#6c768a;font-size:13px;padding:8px 0\">暂未启用任何影视源</div>';\n"
                 + "act.forEach(u=>{const d=document.createElement('div');d.className='item';d.innerHTML='<div class=\"item-info\"><div class=\"item-name\">'+u.split('/').pop()+'</div><div class=\"item-url\">'+u+'</div></div><button class=\"danger\" onclick=\"removeActive(\\''+u.replace(/'/g,'\\\\\\'')+'\\')\">移除</button>';al.appendChild(d);});\n"
@@ -542,6 +630,21 @@ public class AuraConfigHttpServer {
                 + "async function loadHist(u){const r=await api('/api/load',{url:u,append:appendMode});showToast(r.msg);setTimeout(refresh,1000);}\n"
                 + "async function delHist(u){const r=await api('/api/delete-history',{url:u});showToast(r.msg);setTimeout(refresh,400);}\n"
                 + "async function pushPlay(){const u=document.getElementById('directUrl').value.trim();if(!u){showToast('请输入播放地址');return;}const live=document.getElementById('directIsLive').checked;const r=await api('/api/play',{url:u,title:u,isLive:live});showToast(r.msg);}\n"
+                + "function fmtSize(b){if(!b||b<0)return '';if(b<1048576)return (b/1024).toFixed(1)+' KB';return (b/1048576).toFixed(1)+' MB';}\n"
+                + "function uploadApk(){const inp=document.getElementById('apkFile');const f=inp.files[0];if(!f){showToast('请先选择 .apk 安装包文件');return;}\n"
+                + "if(!f.name.toLowerCase().endsWith('.apk')){showToast('仅支持 .apk 安装包文件');return;}\n"
+                + "const btn=document.getElementById('apkUploadBtn'),wrap=document.getElementById('apkProgressWrap'),bar=document.getElementById('apkProgressBar'),st=document.getElementById('apkStatusText');\n"
+                + "btn.disabled=true;btn.textContent='上传中…';wrap.style.display='block';bar.style.width='0%';bar.style.background='var(--accent)';st.style.color='var(--sub)';st.textContent='正在上传 '+f.name+' ('+fmtSize(f.size)+')…';\n"
+                + "const xhr=new XMLHttpRequest();xhr.open('POST','/api/upload-apk?filename='+encodeURIComponent(f.name),true);\n"
+                + "xhr.setRequestHeader('Content-Type','application/vnd.android.package-archive');\n"
+                + "xhr.upload.onprogress=e=>{if(e.lengthComputable){const p=Math.round(e.loaded*100/e.total);bar.style.width=p+'%';st.textContent='正在上传 '+p+'% ('+fmtSize(e.loaded)+' / '+fmtSize(e.total)+')…';}};\n"
+                + "xhr.onload=()=>{btn.disabled=false;btn.textContent='📦 上传并安装';let r=null;try{r=JSON.parse(xhr.responseText);}catch(e){}\n"
+                + "if(r&&r.ok){bar.style.width='100%';bar.style.background=r.state==='need_permission'?'#ff9f0a':'var(--success)';st.style.color=r.state==='need_permission'?'#ff9f0a':'var(--success)';\n"
+                + "let info=(r.appName||f.name)+(r.versionName?(' v'+r.versionName):'');if(r.isSelfUpdate)info='[更新 Aura 自身] '+info;\n"
+                + "st.textContent=info+' · '+(r.msg||'请在电视上确认安装')+(r.warning?('（注意：'+r.warning+'）'):'');showToast(r.msg||'已发送到电视');inp.value='';\n"
+                + "}else{bar.style.background='var(--danger)';st.style.color='var(--danger)';st.textContent=(r&&r.msg)||('上传失败 (HTTP '+xhr.status+')');showToast(st.textContent);}};\n"
+                + "xhr.onerror=()=>{btn.disabled=false;btn.textContent='📦 上传并安装';bar.style.background='var(--danger)';st.style.color='var(--danger)';st.textContent='上传失败，请检查与电视的局域网连接';showToast(st.textContent);};\n"
+                + "xhr.send(f);}\n"
                 + "refresh();setInterval(refresh,3500);\n"
                 + "</script>\n"
                 + "</body>\n"

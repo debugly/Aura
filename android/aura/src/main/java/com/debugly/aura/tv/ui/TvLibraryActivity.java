@@ -935,7 +935,7 @@ public final class TvLibraryActivity extends Activity {
         stepsTv.setText("1. 确保手机与本电视连接在同一 Wi-Fi / 局域网\n"
                 + "2. 打开手机端「影视库」→ 个人中心 → 远程控制\n"
                 + "3. 点击右上角扫码扫描左侧二维码即可保存配对\n"
-                + "4. 配对后可将手机离线剧集、相册与本地媒体一键推送到电视播放");
+                + "4. 配对后可推送剧集、相册与本地媒体播放，或推送 APK 安装与更新 Aura");
         stepsTv.setTextColor(TvUiKit.COLOR_TEXT_SECONDARY);
         stepsTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         stepsTv.setLineSpacing(TvUiKit.dp(this, 4), 1.0f);

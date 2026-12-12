@@ -335,7 +335,7 @@ public class SourceConfigDialog extends Dialog {
         qrTextCol.addView(qrTitle);
 
         TextView qrDesc = new TextView(ctx);
-        qrDesc.setText("手机扫码或浏览器访问下方地址，可直接粘贴源、上传本地 JSON/M3U 或推送播放：");
+        qrDesc.setText("手机扫码或浏览器访问下方地址，可推送源、上传 JSON/M3U、推送播放或安装 APK：");
         qrDesc.setTextColor(TvUiKit.COLOR_TEXT_SECONDARY);
         qrDesc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
         LinearLayout.LayoutParams qrDescLp = new LinearLayout.LayoutParams(

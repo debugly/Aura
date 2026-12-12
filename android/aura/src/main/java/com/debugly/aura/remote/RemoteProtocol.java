@@ -36,6 +36,8 @@ public final class RemoteProtocol {
     public static final String PATH_INFO = "/api/remote/info";
     public static final String PATH_PAIR = "/api/remote/pair";
     public static final String PATH_CAST = "/api/remote/cast";
+    public static final String PATH_INSTALL_APK = "/api/remote/install-apk";
+    public static final String PATH_INSTALL_STATUS = "/api/remote/install-status";
 
     public static final String PLATFORM_ANDROID_TV = "android-tv";
     public static final String PLATFORM_MACOS = "macos";

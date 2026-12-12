@@ -53,6 +53,14 @@ public final class RemoteCastClient {
         void onResult(boolean ok, String message);
     }
 
+    public interface InstallCallback {
+        void onResult(boolean ok, String taskId, String message);
+    }
+
+    public interface InstallStatusCallback {
+        void onResult(boolean ok, JSONObject status, String errorMessage);
+    }
+
     private static final ExecutorService sPool = Executors.newCachedThreadPool();
     private static final Handler sMain = new Handler(Looper.getMainLooper());
 
@@ -202,6 +210,124 @@ public final class RemoteCastClient {
             }
         }
         return false;
+    }
+
+    public static void installApk(final Context context, final PairedDevice device,
+                                  final String apkUrl, final String filename, final long fileSize,
+                                  final InstallCallback cb) {
+        final Context appCtx = context.getApplicationContext();
+        final boolean needsLocalShare = apkUrl != null && apkUrl.contains("/aura-share/");
+        final boolean wasKeepAliveRunning = RemoteShareKeepAliveService.isRunning();
+        if (needsLocalShare) {
+            String title = !TextUtils.isEmpty(filename) ? ("安装 " + filename) : "安装 APK";
+            RemoteShareKeepAliveService.start(appCtx, device != null ? device.name : "", title);
+        }
+        sPool.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    JSONObject body = new JSONObject();
+                    body.put("token", device.token);
+                    body.put("phoneId", RemoteProtocol.getDeviceId(appCtx));
+                    body.put("phoneName", RemoteProtocol.getDeviceName(appCtx));
+                    body.put("url", apkUrl);
+                    body.put("filename", filename != null ? filename : "package.apk");
+                    if (fileSize > 0L) {
+                        body.put("size", fileSize);
+                    }
+
+                    HttpResult res = postJson(device.baseUrl() + RemoteProtocol.PATH_INSTALL_APK,
+                            body.toString(), 8000);
+                    JSONObject resp = parseJsonQuietly(res.body);
+                    if (res.code == 200 && resp != null && resp.optBoolean("ok", false)) {
+                        PairedDeviceStore.getInstance(appCtx).touchUsed(device.deviceId);
+                        if (needsLocalShare) {
+                            RemoteMediaShareServer.getInstance(appCtx).touchActivity();
+                        }
+                        final String taskId = resp.optString("taskId", "");
+                        final String okMsg = !TextUtils.isEmpty(resp.optString("msg"))
+                                ? resp.optString("msg") : ("已发送到「" + device.name + "」");
+                        sMain.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (cb != null) cb.onResult(true, taskId, okMsg);
+                            }
+                        });
+                        return;
+                    }
+                    if (needsLocalShare && !wasKeepAliveRunning) {
+                        RemoteShareKeepAliveService.stop(appCtx);
+                    }
+                    final String err;
+                    if (res.code == 404) {
+                        err = "电视端 Aura 版本较旧，暂不支持远程安装 APK（请先更新电视端 Aura）";
+                    } else if (resp != null && !TextUtils.isEmpty(resp.optString("msg"))) {
+                        err = resp.optString("msg");
+                    } else {
+                        err = "推送安装包失败 (HTTP " + res.code + ")";
+                    }
+                    sMain.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (cb != null) cb.onResult(false, "", err);
+                        }
+                    });
+                } catch (Exception e) {
+                    if (needsLocalShare && !wasKeepAliveRunning) {
+                        RemoteShareKeepAliveService.stop(appCtx);
+                    }
+                    final String msg = "无法连接到「" + device.name + "」(" + device.addressLabel()
+                            + ")，请确认电视在线且处于同一局域网";
+                    sMain.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (cb != null) cb.onResult(false, "", msg);
+                        }
+                    });
+                }
+            }
+        });
+    }
+
+    public static void queryInstallStatus(final Context context, final PairedDevice device,
+                                          final String taskId, final InstallStatusCallback cb) {
+        sPool.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    JSONObject body = new JSONObject();
+                    body.put("token", device.token);
+                    body.put("taskId", taskId != null ? taskId : "");
+                    HttpResult res = postJson(device.baseUrl() + RemoteProtocol.PATH_INSTALL_STATUS,
+                            body.toString(), 4000);
+                    JSONObject resp = parseJsonQuietly(res.body);
+                    if (res.code == 200 && resp != null && resp.optBoolean("ok", false)) {
+                        sMain.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (cb != null) cb.onResult(true, resp, null);
+                            }
+                        });
+                        return;
+                    }
+                    final String err = (resp != null && !TextUtils.isEmpty(resp.optString("msg")))
+                            ? resp.optString("msg") : ("状态查询失败 (HTTP " + res.code + ")");
+                    sMain.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (cb != null) cb.onResult(false, null, err);
+                        }
+                    });
+                } catch (Exception e) {
+                    sMain.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (cb != null) cb.onResult(false, null, "连接已断开");
+                        }
+                    });
+                }
+            }
+        });
     }
 
     private static final class HttpResult {

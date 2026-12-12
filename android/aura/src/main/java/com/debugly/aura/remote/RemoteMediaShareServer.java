@@ -542,6 +542,7 @@ public final class RemoteMediaShareServer {
         if (lower.endsWith(".gif")) return "image/gif";
         if (lower.endsWith(".bmp")) return "image/bmp";
         if (lower.endsWith(".heic") || lower.endsWith(".heif")) return "image/heic";
+        if (lower.endsWith(".apk")) return "application/vnd.android.package-archive";
         return "application/octet-stream";
     }
 
@@ -561,6 +562,7 @@ public final class RemoteMediaShareServer {
         if (lower.contains("wav")) return ".wav";
         if (lower.contains("aac")) return ".aac";
         if (lower.contains("ogg")) return ".ogg";
+        if (lower.contains("android.package-archive")) return ".apk";
         return "";
     }
 
