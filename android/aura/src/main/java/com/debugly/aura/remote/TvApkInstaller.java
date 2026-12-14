@@ -579,28 +579,13 @@ public final class TvApkInstaller {
                 notifyListenersLocked();
                 return;
             }
-            mCurrent.state = STATE_INSTALLING;
-            mCurrent.message = isSelfUpdate
-                    ? "已唤起系统安装器更新 Aura，请在电视上确认安装"
-                    : "已唤起系统安装器，请在电视上确认安装";
-            notifyListenersLocked();
+            mCurrent.message = "校验完成，正在打开系统安装器…";
         }
 
-        mMainHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                String err = launchSystemInstallerInternal(mAppContext, apkFile);
-                if (!TextUtils.isEmpty(err)) {
-                    failTask(taskId, err);
-                }
-            }
-        });
+        mMainHandler.post(() -> launchVerifiedApk(mAppContext, taskId, apkFile, isSelfUpdate));
     }
 
-    /**
-     * Re-attempts launching the system package installer for the current verified APK
-     * (e.g., after returning from the Unknown App Sources settings page or tapping retry).
-     */
+    /** Resume installation after returning from the unknown-app sources settings. */
     public String triggerInstallForCurrentApk(Context activityOrAppContext) {
         Context ctx = activityOrAppContext != null ? activityOrAppContext : mAppContext;
         File apkFile;
@@ -629,6 +614,16 @@ public final class TvApkInstaller {
             return "尚未开启安装未知应用权限";
         }
 
+        return launchVerifiedApk(ctx, taskId, apkFile, isSelfUpdate);
+    }
+
+    private String launchVerifiedApk(Context ctx, String taskId, File apkFile, boolean isSelfUpdate) {
+        synchronized (mLock) {
+            if (!taskId.equals(mCurrent.taskId) || STATE_CANCELLED.equals(mCurrent.state)) {
+                return null;
+            }
+        }
+        // Only a successful handoff may dismiss the TV progress activity.
         String err = launchSystemInstallerInternal(ctx, apkFile);
         if (!TextUtils.isEmpty(err)) {
             failTask(taskId, err);

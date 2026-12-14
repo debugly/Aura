@@ -315,7 +315,11 @@ public final class TvApkInstallActivity extends Activity implements TvApkInstall
     }
 
     private void render(InstallSnapshot snap) {
-        if (snap == null) return;
+        if (snap == null || isFinishing()) return;
+        if (TvApkInstaller.STATE_INSTALLING.equals(snap.state)) {
+            finish();
+            return;
+        }
 
         // Badges
         mSelfUpdateBadge.setVisibility(snap.isSelfUpdate ? View.VISIBLE : View.GONE);
@@ -330,9 +334,6 @@ public final class TvApkInstallActivity extends Activity implements TvApkInstall
         } else if (TvApkInstaller.STATE_NEED_PERMISSION.equals(snap.state)) {
             badgeText = "需要授权";
             badgeColor = TvUiKit.COLOR_WARNING;
-        } else if (TvApkInstaller.STATE_INSTALLING.equals(snap.state)) {
-            badgeText = "等待安装";
-            badgeColor = TvUiKit.COLOR_SUCCESS;
         } else if (TvApkInstaller.STATE_FAILED.equals(snap.state)) {
             badgeText = "失败";
             badgeColor = TvUiKit.COLOR_DANGER;
@@ -413,8 +414,7 @@ public final class TvApkInstallActivity extends Activity implements TvApkInstall
             mProgressBar.setVisibility(View.VISIBLE);
             mProgressBar.setIndeterminate(true);
             mSpeedTv.setText("");
-        } else if (TvApkInstaller.STATE_INSTALLING.equals(snap.state)
-                || TvApkInstaller.STATE_NEED_PERMISSION.equals(snap.state)) {
+        } else if (TvApkInstaller.STATE_NEED_PERMISSION.equals(snap.state)) {
             mProgressBar.setVisibility(View.VISIBLE);
             mProgressBar.setIndeterminate(false);
             mProgressBar.setProgress(100);
@@ -427,8 +427,7 @@ public final class TvApkInstallActivity extends Activity implements TvApkInstall
         mStatusTv.setText(!TextUtils.isEmpty(snap.message) ? snap.message : "");
         mStatusTv.setTextColor(TvApkInstaller.STATE_FAILED.equals(snap.state)
                 ? TvUiKit.COLOR_DANGER
-                : (TvApkInstaller.STATE_INSTALLING.equals(snap.state)
-                ? TvUiKit.COLOR_SUCCESS : TvUiKit.COLOR_TEXT_SECONDARY));
+                : TvUiKit.COLOR_TEXT_SECONDARY);
 
         rebuildButtonsIfNeeded(snap.state);
     }
@@ -468,32 +467,6 @@ public final class TvApkInstallActivity extends Activity implements TvApkInstall
             });
             mButtonRow.addView(grantBtn);
             focusTarget = grantBtn;
-
-            TextView closeBtn = TvUiKit.makeActionButton(this, "关闭", false);
-            closeBtn.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    finish();
-                }
-            });
-            LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            cLp.leftMargin = TvUiKit.dp(this, 12);
-            mButtonRow.addView(closeBtn, cLp);
-        } else if (TvApkInstaller.STATE_INSTALLING.equals(state)) {
-            TextView retryBtn = TvUiKit.makeActionButton(this, "重新唤起安装界面", true);
-            retryBtn.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    String err = TvApkInstaller.getInstance(TvApkInstallActivity.this)
-                            .triggerInstallForCurrentApk(TvApkInstallActivity.this);
-                    if (!TextUtils.isEmpty(err)) {
-                        Toast.makeText(TvApkInstallActivity.this, err, Toast.LENGTH_LONG).show();
-                    }
-                }
-            });
-            mButtonRow.addView(retryBtn);
-            focusTarget = retryBtn;
 
             TextView closeBtn = TvUiKit.makeActionButton(this, "关闭", false);
             closeBtn.setOnClickListener(new View.OnClickListener() {
