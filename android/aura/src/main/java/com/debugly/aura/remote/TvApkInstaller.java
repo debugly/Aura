@@ -244,7 +244,7 @@ public final class TvApkInstaller {
             public void run() {
                 File updatesDir = getUpdatesDir(mAppContext);
                 if (updatesDir == null) {
-                    failTask(taskId, "无法创建电视本地缓存目录，请检查存储空间");
+                    failTask(taskId, "无法写入电视安装包缓存，请检查存储空间和目录权限");
                     return;
                 }
                 cleanupOldApks(updatesDir, null);
@@ -402,7 +402,7 @@ public final class TvApkInstaller {
 
         File updatesDir = getUpdatesDir(mAppContext);
         if (updatesDir == null) {
-            failTask(taskId, "无法创建电视本地缓存目录，请检查存储空间");
+            failTask(taskId, "无法写入电视安装包缓存，请检查存储空间和目录权限");
             return getSnapshot();
         }
         cleanupOldApks(updatesDir, null);
@@ -781,25 +781,35 @@ public final class TvApkInstaller {
     }
 
     private static File getUpdatesDir(Context context) {
-        File dir;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            // Must match res/xml/file_paths.xml: <cache-path name="updates" path="updates/" />
-            dir = new File(context.getCacheDir(), "updates");
-        } else {
-            File extCache = context.getExternalCacheDir();
-            dir = (extCache != null)
-                    ? new File(extCache, "updates")
-                    : new File(context.getCacheDir(), "updates");
-        }
-        if (!dir.exists() && !dir.mkdirs()) {
-            return null;
-        }
+        // Some legacy TV ROMs return an external cache path that the app cannot write to.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
             try {
-                dir.setExecutable(true, false);
-                dir.setReadable(true, false);
-            } catch (Exception ignored) {
+                File external = prepareUpdatesDir(context.getExternalCacheDir());
+                if (external != null) return external;
+            } catch (SecurityException e) {
+                Log.w(TAG, "External APK cache unavailable", e);
             }
+        }
+        // Matches the FileProvider cache-path on Android 7+.
+        try {
+            File internal = prepareUpdatesDir(context.getCacheDir());
+            if (internal != null && Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+                // Legacy file:// installers need traversal, but not directory listing.
+                internal.setExecutable(true, false);
+            }
+            return internal;
+        } catch (SecurityException e) {
+            Log.w(TAG, "Internal APK cache unavailable", e);
+            return null;
+        }
+    }
+
+    private static File prepareUpdatesDir(File cache) {
+        if (cache == null) return null;
+        File dir = new File(cache, "updates");
+        if ((!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) || !dir.canWrite()) {
+            Log.w(TAG, "APK cache is not writable: " + dir);
+            return null;
         }
         return dir;
     }
