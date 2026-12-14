@@ -2202,6 +2202,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "max-fps", 119);
         mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "loop", mLoopPlay ? 0 : 1);
         mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "seek_flag_keyframe", 1);
+        mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "seg_inherit_options", "ijkapplication");
         mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "extension_picky", 0);
 
         boolean isLocalFile = !TextUtils.isEmpty(urlStr)

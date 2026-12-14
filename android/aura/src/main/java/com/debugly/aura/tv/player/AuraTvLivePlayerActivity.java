@@ -974,6 +974,7 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "video-pictq-size", 6);
         mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "max-fps", 119);
         mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "deinterlace", mDeinterlace ? 1 : 0);
+        mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "seg_inherit_options", "ijkapplication");
         mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "http_persistent", 0);
         mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "max_reload", 1);
         mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "extension_picky", 0);
