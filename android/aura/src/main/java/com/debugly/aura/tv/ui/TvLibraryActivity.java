@@ -273,7 +273,8 @@ public final class TvLibraryActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(TvUiKit.COLOR_BG_PRIMARY);
-        root.setClipChildren(false);
+        // Keep scrolling content below the pinned bar while allowing focus zoom inside the list.
+        root.setClipChildren(true);
 
         // 1. Pinned Top Bar
         LinearLayout topBar = new LinearLayout(this);
