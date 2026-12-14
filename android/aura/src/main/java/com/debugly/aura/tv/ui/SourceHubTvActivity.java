@@ -6,7 +6,9 @@ import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Bundle;
+import android.text.Editable;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -15,6 +17,7 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
@@ -62,7 +65,8 @@ public class SourceHubTvActivity extends Activity {
     private TextView mRepoBtn;
     private TextView mSiteBtn;
     private EditText mSearchEdit;
-    private TextView mSearchBtn;
+    private FrameLayout mSearchBox;
+    private View mSearchIcon;
     private TextView mLiveBtn;
 
     // Category bar
@@ -338,8 +342,24 @@ public class SourceHubTvActivity extends Activity {
         siteLp.leftMargin = TvUiKit.dp(this, 10);
         topBar.addView(mSiteBtn, siteLp);
 
-        // Search input + button
+        // Only the icon participates in D-pad navigation until explicitly activated.
+        mSearchBox = new FrameLayout(this);
+        LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        searchLp.leftMargin = TvUiKit.dp(this, 12);
+        topBar.addView(mSearchBox, searchLp);
+
+        mSearchIcon = new MobileUiKit.PlayerIconView(this, MobileUiKit.PlayerIconView.ICON_SEARCH, 23f);
+        mSearchIcon.setContentDescription("搜索");
+        TvUiKit.bindTvFocusStyle(mSearchIcon, TvUiKit.COLOR_BG_INPUT, Color.parseColor("#30384C"),
+                Color.parseColor("#2E374B"), Color.WHITE, 8f, 1.05f);
+        mSearchIcon.setOnClickListener(v -> openSearch());
+        int iconSize = TvUiKit.dp(this, 34);
+        mSearchBox.addView(mSearchIcon, new FrameLayout.LayoutParams(
+                iconSize, iconSize, Gravity.END | Gravity.CENTER_VERTICAL));
+
         mSearchEdit = new EditText(this);
+        mSearchEdit.setVisibility(View.GONE);
         mSearchEdit.setSingleLine(true);
         mSearchEdit.setHint("搜索片名 / 频道…");
         mSearchEdit.setHintTextColor(TvUiKit.COLOR_TEXT_MUTED);
@@ -358,6 +378,23 @@ public class SourceHubTvActivity extends Activity {
                 8f,
                 1.0f
         );
+        View.OnFocusChangeListener focusStyle = mSearchEdit.getOnFocusChangeListener();
+        mSearchEdit.setOnFocusChangeListener((v, focused) -> {
+            focusStyle.onFocusChange(v, focused);
+            if (!focused) {
+                mSearchIcon.setVisibility(View.VISIBLE);
+                mSearchEdit.setVisibility(View.GONE);
+                InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (imm != null) imm.hideSoftInputFromWindow(v.getWindowToken(), 0);
+            }
+        });
+        mSearchEdit.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
+                updateSearch();
+            }
+        });
         mSearchEdit.setOnEditorActionListener(new TextView.OnEditorActionListener() {
             @Override
             public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
@@ -365,27 +402,14 @@ public class SourceHubTvActivity extends Activity {
                         || actionId == EditorInfo.IME_ACTION_DONE
                         || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
                         && event.getAction() == KeyEvent.ACTION_DOWN)) {
-                    submitSearch();
+                    closeSearch();
                     return true;
                 }
                 return false;
             }
         });
-        LinearLayout.LayoutParams searchEditLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        searchEditLp.leftMargin = TvUiKit.dp(this, 12);
-        topBar.addView(mSearchEdit, searchEditLp);
-
-        mSearchBtn = TvUiKit.makeActionButton(this, "搜索", false);
-        mSearchBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                submitSearch();
-            }
-        });
-        LinearLayout.LayoutParams searchBtnLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        searchBtnLp.leftMargin = TvUiKit.dp(this, 6);
-        topBar.addView(mSearchBtn, searchBtnLp);
+        mSearchBox.addView(mSearchEdit, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // Live button (matches macOS top-right 直播 pill)
         mLiveBtn = new TextView(this);
@@ -615,8 +639,7 @@ public class SourceHubTvActivity extends Activity {
     private void setTopBarActionsVisible(boolean visible) {
         int v = visible ? View.VISIBLE : View.GONE;
         if (mSiteBtn != null) mSiteBtn.setVisibility(v);
-        if (mSearchEdit != null) mSearchEdit.setVisibility(v);
-        if (mSearchBtn != null) mSearchBtn.setVisibility(v);
+        if (mSearchBox != null) mSearchBox.setVisibility(v);
         if (mLiveBtn != null) mLiveBtn.setVisibility(v);
     }
 
@@ -703,7 +726,7 @@ public class SourceHubTvActivity extends Activity {
                 && (mCategoryScroll == null || mCategoryScroll.getVisibility() != View.VISIBLE)
                 && mEmptyCtaBtn != null;
         int downId = routeToEmptyCta ? mEmptyCtaBtn.getId() : View.NO_ID;
-        View[] topControls = new View[]{mLibraryBtn, mRepoBtn, mSiteBtn, mSearchEdit, mSearchBtn, mLiveBtn};
+        View[] topControls = new View[]{mLibraryBtn, mRepoBtn, mSiteBtn, mSearchEdit, mSearchIcon, mLiveBtn};
         for (View v : topControls) {
             if (v != null) {
                 v.setNextFocusDownId(downId);
@@ -849,6 +872,12 @@ public class SourceHubTvActivity extends Activity {
                 mCategories = categories != null ? new ArrayList<>(categories) : new ArrayList<Category>();
                 mVodItems = vods != null ? new ArrayList<>(vods) : new ArrayList<VodItem>();
                 rebuildCategoryButtons();
+                // Apply any text entered while the site was loading.
+                if (!TextUtils.isEmpty(mSearchEdit.getText().toString().trim())) {
+                    mBottomBar.setVisibility(View.VISIBLE);
+                    updateSearch();
+                    return;
+                }
                 mPosterAdapter.notifyDataSetChanged();
                 updatePaginationUI();
 
@@ -867,6 +896,7 @@ public class SourceHubTvActivity extends Activity {
                         mPosterGrid.post(new Runnable() {
                             @Override
                             public void run() {
+                                if (token != mRequestToken || mSearchEdit.hasFocus() || mSearchIcon.hasFocus()) return;
                                 View first = mPosterGrid.getChildAt(0);
                                 if (first != null) {
                                     first.requestFocus();
@@ -908,15 +938,6 @@ public class SourceHubTvActivity extends Activity {
                                 showEmptyState("未找到相关内容", "可以尝试切换顶部站点或更换关键词", false);
                             } else {
                                 hideEmptyState();
-                                mPosterGrid.post(new Runnable() {
-                                    @Override
-                                    public void run() {
-                                        View first = mPosterGrid.getChildAt(0);
-                                        if (first != null) {
-                                            first.requestFocus();
-                                        }
-                                    }
-                                });
                             }
                         }
                     }
@@ -1041,24 +1062,37 @@ public class SourceHubTvActivity extends Activity {
 
     // ==================== Actions & Dialogs ====================
 
-    private void hideSoftKeyboard(View view) {
-        if (view == null) return;
-        try {
-            android.view.inputmethod.InputMethodManager imm =
-                    (android.view.inputmethod.InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-            if (imm != null) {
-                imm.hideSoftInputFromWindow(view.getWindowToken(), 0);
-            }
-        } catch (Exception ignored) {
+    private void openSearch() {
+        if (!mSearchBox.isShown() || mLoadingConfig) return;
+        mSearchEdit.setVisibility(View.VISIBLE);
+        if (!mSearchEdit.requestFocus()) {
+            mSearchEdit.setVisibility(View.GONE);
+            return;
         }
+        mSearchIcon.setVisibility(View.GONE);
+        mSearchEdit.setSelection(mSearchEdit.length());
+        mSearchEdit.post(() -> {
+            if (!mSearchEdit.hasFocus()) return;
+            InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) imm.showSoftInput(mSearchEdit, InputMethodManager.SHOW_IMPLICIT);
+        });
     }
 
-    private void submitSearch() {
+    private void closeSearch() {
+        mSearchIcon.setVisibility(View.VISIBLE);
+        // The focus listener also handles leaving the field with the D-pad.
+        if (!mSearchIcon.requestFocus()) mSearchEdit.clearFocus();
+    }
+
+    private void updateSearch() {
         if (mLoadingConfig || mLoadingHome) return;
-        hideSoftKeyboard(mSearchEdit);
-        String kw = mSearchEdit.getText() != null ? mSearchEdit.getText().toString().trim() : "";
-        mActiveSearchKeyword = !kw.isEmpty() ? kw : null;
+        String kw = mSearchEdit.getText().toString().trim();
+        String keyword = kw.isEmpty() ? null : kw;
+        if (TextUtils.equals(keyword, mActiveSearchKeyword)) return;
+        mActiveSearchKeyword = keyword;
+        mTotalPages = 1;
         mCurrentPage = 1;
+        updatePaginationUI();
         updateCategoryHighlight();
         loadCurrentPage();
     }
@@ -1430,10 +1464,14 @@ public class SourceHubTvActivity extends Activity {
             return true;
         }
         if (keyCode == KeyEvent.KEYCODE_SEARCH) {
-            mSearchEdit.requestFocus();
+            openSearch();
             return true;
         }
         if (keyCode == KeyEvent.KEYCODE_BACK) {
+            if (mSearchEdit.hasFocus()) {
+                closeSearch();
+                return true;
+            }
             if (!TextUtils.isEmpty(mActiveSearchKeyword) || !TextUtils.isEmpty(mSelectedCategoryId)) {
                 mActiveSearchKeyword = null;
                 mSelectedCategoryId = null;
