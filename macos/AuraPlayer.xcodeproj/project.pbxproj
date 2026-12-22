@@ -752,7 +752,7 @@
 			repositoryURL = "https://github.com/debugly/fsplayer-spm.git";
 			requirement = {
 				kind = exactVersion;
-				version = "1.1.5-beta-5";
+				version = 1.1.5;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
