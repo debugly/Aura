@@ -13,6 +13,7 @@ static NSString * const kAuraActiveSubscriptionKey = @"aura_tvbox_active_url_v1"
 static NSString * const kAuraActiveSubscriptionsKey = @"aura_tvbox_active_urls_v1";
 static NSString * const kAuraActiveSiteKey = @"aura_tvbox_active_site_key_v1";
 static NSString * const kAuraLocalFileBookmarksKey = @"aura_tvbox_local_bookmarks_v1";
+static NSString * const kAuraTVBoxUserAgent = @"okhttp/3.15";
 
 @interface MRSharePageResolveDelegate : NSObject <NSURLSessionDataDelegate>
 - (instancetype)initWithRawURL:(NSString *)rawURL pageURL:(NSURL *)pageURL completion:(void (^)(NSString *resolvedURL))completion;
@@ -437,6 +438,21 @@ static NSString * const kAuraLocalFileBookmarksKey = @"aura_tvbox_local_bookmark
     return out;
 }
 
++ (nullable NSURL *)normalizedRemoteURLFromString:(NSString *)rawString
+{
+    NSString *candidate = [rawString stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (candidate.length == 0) return nil;
+    if (![candidate containsString:@"://"] && ![candidate hasPrefix:@"/"]) {
+        candidate = [@"http://" stringByAppendingString:candidate];
+    }
+    NSURL *url = [NSURL URLWithString:candidate];
+    if (!url) {
+        NSString *encoded = [candidate stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLFragmentAllowedCharacterSet]];
+        url = [NSURL URLWithString:encoded];
+    }
+    return url;
+}
+
 + (nullable id)parseLenientJSONData:(NSData *)data error:(NSError * _Nullable * _Nullable)error
 {
     if (data.length == 0) {
@@ -465,21 +481,63 @@ static NSString * const kAuraLocalFileBookmarksKey = @"aura_tvbox_local_bookmark
         rawStr = [rawStr substringFromIndex:1];
     }
 
-    NSRange starRange = [rawStr rangeOfString:@"**"];
-    if (starRange.location != NSNotFound && starRange.location < 64) {
-        NSString *b64 = [[rawStr substringFromIndex:starRange.location + 2] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    NSError *cleanedErr = nil;
+    NSString *cleaned = [self stripCommentsFromJSONString:rawStr];
+    NSData *cleanedData = [cleaned dataUsingEncoding:NSUTF8StringEncoding];
+    if (cleanedData.length > 0) {
+        id cleanedObj = [NSJSONSerialization JSONObjectWithData:cleanedData options:NSJSONReadingAllowFragments error:&cleanedErr];
+        if (cleanedObj) {
+            return cleanedObj;
+        }
+    }
+
+    // Scan raw bytes (Latin-1 preserves binary image headers) for "**" + Base64(JSON)
+    // so image-wrapped configs larger than 64 bytes decode cleanly.
+    NSString *scanStr = [[NSString alloc] initWithData:data encoding:NSISOLatin1StringEncoding] ?: rawStr;
+    NSUInteger searchLocation = 0;
+    NSUInteger totalLen = scanStr.length;
+    while (searchLocation + 2 <= totalLen) {
+        NSRange starRange = [scanStr rangeOfString:@"**" options:0 range:NSMakeRange(searchLocation, totalLen - searchLocation)];
+        if (starRange.location == NSNotFound) {
+            break;
+        }
+        searchLocation = NSMaxRange(starRange);
+        NSString *b64 = [[scanStr substringFromIndex:searchLocation] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        if (b64.length == 0) {
+            continue;
+        }
         NSData *decoded = [[NSData alloc] initWithBase64EncodedString:b64 options:NSDataBase64DecodingIgnoreUnknownCharacters];
-        if (decoded.length > 0) {
-            NSString *decodedStr = [[NSString alloc] initWithData:decoded encoding:NSUTF8StringEncoding];
-            if (decodedStr.length > 0) {
-                rawStr = decodedStr;
+        if (decoded.length == 0) {
+            continue;
+        }
+        NSString *decodedStr = [[NSString alloc] initWithData:decoded encoding:NSUTF8StringEncoding];
+        if (decodedStr.length == 0) {
+            continue;
+        }
+        if ([decodedStr hasPrefix:@"\uFEFF"]) {
+            decodedStr = [decodedStr substringFromIndex:1];
+        }
+        NSData *decodedUTF8 = [decodedStr dataUsingEncoding:NSUTF8StringEncoding];
+        if (decodedUTF8.length > 0) {
+            id decodedObj = [NSJSONSerialization JSONObjectWithData:decodedUTF8 options:0 error:nil];
+            if ([decodedObj isKindOfClass:[NSDictionary class]] || [decodedObj isKindOfClass:[NSArray class]]) {
+                return decodedObj;
+            }
+        }
+        NSString *decodedCleaned = [self stripCommentsFromJSONString:decodedStr];
+        NSData *decodedCleanedData = [decodedCleaned dataUsingEncoding:NSUTF8StringEncoding];
+        if (decodedCleanedData.length > 0) {
+            id decodedObj = [NSJSONSerialization JSONObjectWithData:decodedCleanedData options:0 error:nil];
+            if ([decodedObj isKindOfClass:[NSDictionary class]] || [decodedObj isKindOfClass:[NSArray class]]) {
+                return decodedObj;
             }
         }
     }
 
-    NSString *cleaned = [self stripCommentsFromJSONString:rawStr];
-    NSData *cleanedData = [cleaned dataUsingEncoding:NSUTF8StringEncoding];
-    return [NSJSONSerialization JSONObjectWithData:cleanedData options:NSJSONReadingAllowFragments error:error];
+    if (error) {
+        *error = cleanedErr ?: fastErr;
+    }
+    return nil;
 }
 
 #pragma mark - Config Loading & Aggregation
@@ -610,7 +668,7 @@ static NSString * const kAuraLocalFileBookmarksKey = @"aura_tvbox_local_bookmark
         NSDictionary *dict = (NSDictionary *)json;
         MRTVBoxConfig *config = [[MRTVBoxConfig alloc] init];
         config.sourceURL = trimmed;
-        NSURL *parsedURL = isLocalFile ? [NSURL fileURLWithPath:trimmed] : [NSURL URLWithString:trimmed];
+        NSURL *parsedURL = isLocalFile ? [NSURL fileURLWithPath:trimmed] : [MRTVBoxSourceManager normalizedRemoteURLFromString:trimmed];
         config.title = (!isLocalFile && parsedURL.host.length > 0) ? parsedURL.host : [trimmed lastPathComponent];
 
         // 1. Multi-repo (影视仓 urls)
@@ -689,11 +747,7 @@ static NSString * const kAuraLocalFileBookmarksKey = @"aura_tvbox_local_bookmark
             handleData(data, nil, readErr);
         });
     } else {
-        NSURL *reqURL = [NSURL URLWithString:trimmed];
-        if (!reqURL) {
-            NSString *encoded = [trimmed stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLFragmentAllowedCharacterSet]];
-            reqURL = [NSURL URLWithString:encoded];
-        }
+        NSURL *reqURL = [MRTVBoxSourceManager normalizedRemoteURLFromString:trimmed];
         if (!reqURL) {
             [self logErrorWithCategory:@"Config"
                                message:[NSString stringWithFormat:@"Malformed config URL: %@", trimmed]];
@@ -701,8 +755,32 @@ static NSString * const kAuraLocalFileBookmarksKey = @"aura_tvbox_local_bookmark
             if (completion) completion(nil, err);
             return;
         }
-        NSURLSessionDataTask *task = [self.session dataTaskWithURL:reqURL completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-            handleData(data, response, error);
+        NSMutableURLRequest *okhttpReq = [NSMutableURLRequest requestWithURL:reqURL];
+        [okhttpReq setValue:kAuraTVBoxUserAgent forHTTPHeaderField:@"User-Agent"];
+        NSURLSessionDataTask *task = [self.session dataTaskWithRequest:okhttpReq completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+            NSInteger statusCode = [MRTVBoxSourceManager httpStatusCodeFromResponse:response];
+            id probeJSON = (!error && statusCode < 400 && data.length > 0)
+                ? [MRTVBoxSourceManager parseLenientJSONData:data error:nil]
+                : nil;
+            if ([probeJSON isKindOfClass:[NSDictionary class]]) {
+                handleData(data, response, error);
+                return;
+            }
+            // Retry once with the session's default browser User-Agent in case the host rejects okhttp.
+            NSURLSessionDataTask *fallbackTask = [self.session dataTaskWithURL:reqURL completionHandler:^(NSData *fbData, NSURLResponse *fbResp, NSError *fbErr) {
+                NSInteger fbStatus = [MRTVBoxSourceManager httpStatusCodeFromResponse:fbResp];
+                id fbJSON = (!fbErr && fbStatus < 400 && fbData.length > 0)
+                    ? [MRTVBoxSourceManager parseLenientJSONData:fbData error:nil]
+                    : nil;
+                if ([fbJSON isKindOfClass:[NSDictionary class]]) {
+                    handleData(fbData, fbResp, fbErr);
+                } else if (error || statusCode >= 400 || data.length == 0) {
+                    handleData(fbData.length > 0 ? fbData : data, fbResp ?: response, fbErr ?: error);
+                } else {
+                    handleData(data, response, error);
+                }
+            }];
+            [fallbackTask resume];
         }];
         [task resume];
     }

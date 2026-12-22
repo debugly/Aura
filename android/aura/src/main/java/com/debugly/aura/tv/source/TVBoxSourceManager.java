@@ -34,6 +34,7 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
+import java.net.IDN;
 import java.net.URI;
 import java.net.URL;
 import java.net.URLEncoder;
@@ -70,8 +71,10 @@ public class TVBoxSourceManager {
     private static final String KEY_ACTIVE_SITE_KEY = "aura_tvbox_active_site_key_v1";
 
     private static final int MAX_SHARE_PAGE_BYTES = 512 * 1024;
+    private static final int MAX_HTTP_REDIRECTS = 5;
     private static final String USER_AGENT =
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+    private static final String TVBOX_USER_AGENT = "okhttp/3.15";
 
     public interface ConfigCallback {
         void onResult(TVBoxConfig config, Exception error);
@@ -179,13 +182,74 @@ public class TVBoxSourceManager {
         return sTrustAllSslFactory;
     }
 
-    @SuppressLint("BadHostnameVerifier")
+    public static String normalizeNetworkUrl(String rawUrl) {
+        if (rawUrl == null) {
+            return "";
+        }
+        String candidate = rawUrl.trim();
+        if (candidate.isEmpty()) {
+            return candidate;
+        }
+        if (candidate.startsWith("/") || candidate.startsWith("file://") || candidate.startsWith("content://")) {
+            return candidate;
+        }
+        if (!candidate.contains("://")) {
+            candidate = "http://" + candidate;
+        }
+        try {
+            URL url = new URL(candidate);
+            String host = url.getHost();
+            if (!TextUtils.isEmpty(host)) {
+                String asciiHost = host;
+                boolean hasNonAscii = false;
+                for (int i = 0; i < host.length(); i++) {
+                    if (host.charAt(i) > 127) {
+                        hasNonAscii = true;
+                        break;
+                    }
+                }
+                if (hasNonAscii) {
+                    asciiHost = IDN.toASCII(host);
+                }
+                if (!asciiHost.equals(host)) {
+                    StringBuilder sb = new StringBuilder();
+                    sb.append(url.getProtocol()).append("://");
+                    String userInfo = url.getUserInfo();
+                    if (!TextUtils.isEmpty(userInfo)) {
+                        sb.append(userInfo).append('@');
+                    }
+                    sb.append(asciiHost);
+                    int port = url.getPort();
+                    if (port != -1) {
+                        sb.append(':').append(port);
+                    }
+                    String file = url.getFile();
+                    if (!TextUtils.isEmpty(file)) {
+                        sb.append(file);
+                    }
+                    String ref = url.getRef();
+                    if (ref != null) {
+                        sb.append('#').append(ref);
+                    }
+                    return sb.toString();
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return candidate;
+    }
+
     public static HttpURLConnection openHttpConnection(URL url, int connectTimeoutMs, int readTimeoutMs) throws Exception {
+        return openHttpConnection(url, connectTimeoutMs, readTimeoutMs, USER_AGENT);
+    }
+
+    @SuppressLint("BadHostnameVerifier")
+    public static HttpURLConnection openHttpConnection(URL url, int connectTimeoutMs, int readTimeoutMs, String userAgent) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) url.openConnection();
         conn.setConnectTimeout(connectTimeoutMs);
         conn.setReadTimeout(readTimeoutMs);
         conn.setInstanceFollowRedirects(true);
-        conn.setRequestProperty("User-Agent", USER_AGENT);
+        conn.setRequestProperty("User-Agent", !TextUtils.isEmpty(userAgent) ? userAgent : USER_AGENT);
         conn.setRequestProperty("Accept", "application/json, text/plain, */*");
         if (conn instanceof HttpsURLConnection) {
             HttpsURLConnection https = (HttpsURLConnection) conn;
@@ -474,23 +538,48 @@ public class TVBoxSourceManager {
         } catch (Exception ignored) {
         }
 
-        int starIdx = rawStr.indexOf("**");
-        if (starIdx >= 0 && starIdx < 64) {
-            String b64 = rawStr.substring(starIdx + 2).trim();
-            try {
-                byte[] decoded = Base64.decode(b64, Base64.DEFAULT);
-                if (decoded != null && decoded.length > 0) {
-                    String decodedStr = new String(decoded, StandardCharsets.UTF_8).trim();
-                    if (!decodedStr.isEmpty()) {
-                        rawStr = decodedStr;
-                    }
-                }
-            } catch (Exception ignored) {
-            }
-        }
-
         String cleaned = stripCommentsFromJsonString(rawStr).trim();
-        return new JSONObject(cleaned);
+        try {
+            return new JSONObject(cleaned);
+        } catch (Exception firstErr) {
+            // Scan raw bytes (Latin-1 preserves binary image headers) for "**" + Base64(JSON)
+            // so image-wrapped configs larger than 64 bytes decode cleanly.
+            String scanStr = new String(data, StandardCharsets.ISO_8859_1);
+            int searchFrom = 0;
+            while (searchFrom < scanStr.length() - 2) {
+                int starIdx = scanStr.indexOf("**", searchFrom);
+                if (starIdx < 0) {
+                    break;
+                }
+                searchFrom = starIdx + 2;
+                String b64 = scanStr.substring(searchFrom).trim();
+                if (b64.isEmpty()) {
+                    continue;
+                }
+                try {
+                    byte[] decoded = Base64.decode(b64, Base64.DEFAULT);
+                    if (decoded != null && decoded.length > 0) {
+                        String decodedStr = new String(decoded, StandardCharsets.UTF_8);
+                        if (decodedStr.startsWith("\uFEFF")) {
+                            decodedStr = decodedStr.substring(1);
+                        }
+                        decodedStr = decodedStr.trim();
+                        if (!decodedStr.isEmpty()) {
+                            try {
+                                return new JSONObject(decodedStr);
+                            } catch (Exception ignored) {
+                            }
+                            String decodedCleaned = stripCommentsFromJsonString(decodedStr).trim();
+                            if (!decodedCleaned.isEmpty()) {
+                                return new JSONObject(decodedCleaned);
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            throw firstErr;
+        }
     }
 
     // ==================== Config Loading & Multi-Source Merging ====================
@@ -551,6 +640,42 @@ public class TVBoxSourceManager {
         return merged;
     }
 
+    private byte[] readBytesFromUrlWithRedirects(String urlStr, String userAgent) throws Exception {
+        String current = normalizeNetworkUrl(urlStr);
+        for (int hop = 0; hop <= MAX_HTTP_REDIRECTS; hop++) {
+            URL currentUrl = new URL(current);
+            HttpURLConnection conn = openHttpConnection(currentUrl, 15000, 25000, userAgent);
+            conn.setInstanceFollowRedirects(false);
+            try {
+                int code = conn.getResponseCode();
+                if (code == HttpURLConnection.HTTP_MOVED_PERM
+                        || code == HttpURLConnection.HTTP_MOVED_TEMP
+                        || code == HttpURLConnection.HTTP_SEE_OTHER
+                        || code == 307
+                        || code == 308) {
+                    String location = conn.getHeaderField("Location");
+                    if (TextUtils.isEmpty(location)) {
+                        throw new Exception("HTTP 重定向缺少 Location (" + code + ")");
+                    }
+                    if (hop == MAX_HTTP_REDIRECTS) {
+                        throw new Exception("HTTP 重定向次数过多");
+                    }
+                    current = normalizeNetworkUrl(new URL(currentUrl, location.trim()).toString());
+                    continue;
+                }
+                if (code >= 400) {
+                    throw new Exception("HTTP 错误 " + code);
+                }
+                try (InputStream in = conn.getInputStream()) {
+                    return readAllBytes(in);
+                }
+            } finally {
+                conn.disconnect();
+            }
+        }
+        throw new Exception("HTTP 重定向次数过多");
+    }
+
     private byte[] readBytesFromUrlOrFile(String urlOrPath) throws Exception {
         if (urlOrPath.startsWith("/") || urlOrPath.startsWith("file://")) {
             String path = urlOrPath.startsWith("file://") ? Uri.parse(urlOrPath).getPath() : urlOrPath;
@@ -566,18 +691,7 @@ public class TVBoxSourceManager {
                 return readAllBytes(in);
             }
         } else {
-            HttpURLConnection conn = openHttpConnection(new URL(urlOrPath), 15000, 25000);
-            try {
-                int code = conn.getResponseCode();
-                if (code >= 400) {
-                    throw new Exception("HTTP 错误 " + code);
-                }
-                try (InputStream in = conn.getInputStream()) {
-                    return readAllBytes(in);
-                }
-            } finally {
-                conn.disconnect();
-            }
+            return readBytesFromUrlWithRedirects(urlOrPath, USER_AGENT);
         }
     }
 
@@ -601,61 +715,78 @@ public class TVBoxSourceManager {
         }
 
         boolean isLocalFile = trimmed.startsWith("/") || trimmed.startsWith("file://") || trimmed.startsWith("content://");
+        String normalizedSource = isLocalFile ? trimmed : normalizeNetworkUrl(trimmed);
 
         // Support direct M3U playlist URL or file in Source Hub as both a live source and browsable IPTV channel site!
-        if (M3UParser.isM3UUrl(trimmed)) {
-            byte[] m3uBytes = readBytesFromUrlOrFile(trimmed);
+        if (M3UParser.isM3UUrl(normalizedSource)) {
+            byte[] m3uBytes = isLocalFile
+                    ? readBytesFromUrlOrFile(normalizedSource)
+                    : fetchConfigBytesWithFallback(normalizedSource);
             String m3uText = new String(m3uBytes, StandardCharsets.UTF_8);
-            List<PlaylistItemMeta> channels = M3UParser.parseM3UContent(m3uText, trimmed, true);
+            List<PlaylistItemMeta> channels = M3UParser.parseM3UContent(m3uText, normalizedSource, true);
 
             TVBoxConfig config = new TVBoxConfig();
-            config.sourceUrl = trimmed;
+            config.sourceUrl = normalizedSource;
             config.title = guessTitleFromUrl(trimmed);
-            config.lives.add(new LiveSource(config.title, trimmed));
+            config.lives.add(new LiveSource(config.title, normalizedSource));
 
             if (!channels.isEmpty()) {
-                Site m3uSite = buildInlineSiteFromM3UChannels(trimmed, config.title, channels);
+                Site m3uSite = buildInlineSiteFromM3UChannels(normalizedSource, config.title, channels);
                 config.sites.add(m3uSite);
             }
             return config;
         }
 
         // Direct MacCMS API endpoint URL
-        if (!isLocalFile && (trimmed.contains("api.php/provide/vod") || trimmed.contains("/provide/vod"))) {
+        if (!isLocalFile && (normalizedSource.contains("api.php/provide/vod") || normalizedSource.contains("/provide/vod"))) {
             TVBoxConfig config = new TVBoxConfig();
-            config.sourceUrl = trimmed;
+            config.sourceUrl = normalizedSource;
             config.title = guessTitleFromUrl(trimmed);
 
             Site directSite = new Site();
-            directSite.key = trimmed;
+            directSite.key = normalizedSource;
             directSite.name = config.title;
             directSite.type = 1;
-            directSite.api = trimmed;
+            directSite.api = normalizedSource;
             directSite.searchable = true;
             config.sites.add(directSite);
             return config;
         }
 
-        byte[] data = readBytesFromUrlOrFile(trimmed);
-
-        // If raw content starts with #EXTM3U even without .m3u extension
-        String headPreview = new String(data, 0, Math.min(data.length, 64), StandardCharsets.UTF_8).trim();
-        if (headPreview.startsWith("#EXTM3U") || headPreview.startsWith("#EXTINF")) {
-            String m3uText = new String(data, StandardCharsets.UTF_8);
-            List<PlaylistItemMeta> channels = M3UParser.parseM3UContent(m3uText, trimmed, true);
-            TVBoxConfig config = new TVBoxConfig();
-            config.sourceUrl = trimmed;
-            config.title = guessTitleFromUrl(trimmed);
-            config.lives.add(new LiveSource(config.title, trimmed));
-            if (!channels.isEmpty()) {
-                config.sites.add(buildInlineSiteFromM3UChannels(trimmed, config.title, channels));
+        byte[] data;
+        JSONObject dict;
+        if (isLocalFile) {
+            data = readBytesFromUrlOrFile(normalizedSource);
+            String headPreview = new String(data, 0, Math.min(data.length, 64), StandardCharsets.UTF_8).trim();
+            if (headPreview.startsWith("#EXTM3U") || headPreview.startsWith("#EXTINF")) {
+                return buildConfigFromM3UBytes(data, normalizedSource, trimmed);
             }
-            return config;
+            dict = parseLenientJsonData(data);
+        } else {
+            Exception okhttpErr = null;
+            try {
+                data = readBytesFromUrlWithRedirects(normalizedSource, TVBOX_USER_AGENT);
+                String headPreview = new String(data, 0, Math.min(data.length, 64), StandardCharsets.UTF_8).trim();
+                if (headPreview.startsWith("#EXTM3U") || headPreview.startsWith("#EXTINF")) {
+                    return buildConfigFromM3UBytes(data, normalizedSource, trimmed);
+                }
+                dict = parseLenientJsonData(data);
+            } catch (Exception e) {
+                okhttpErr = e;
+                try {
+                    data = readBytesFromUrlWithRedirects(normalizedSource, USER_AGENT);
+                    String headPreview = new String(data, 0, Math.min(data.length, 64), StandardCharsets.UTF_8).trim();
+                    if (headPreview.startsWith("#EXTM3U") || headPreview.startsWith("#EXTINF")) {
+                        return buildConfigFromM3UBytes(data, normalizedSource, trimmed);
+                    }
+                    dict = parseLenientJsonData(data);
+                } catch (Exception fallbackErr) {
+                    throw okhttpErr != null ? okhttpErr : fallbackErr;
+                }
+            }
         }
-
-        JSONObject dict = parseLenientJsonData(data);
         TVBoxConfig config = new TVBoxConfig();
-        config.sourceUrl = trimmed;
+        config.sourceUrl = normalizedSource;
         config.title = guessTitleFromUrl(trimmed);
 
         // 1. Multi-repo (影视仓 urls)
@@ -736,6 +867,31 @@ public class TVBoxSourceManager {
             }
         }
 
+        return config;
+    }
+
+    private byte[] fetchConfigBytesWithFallback(String normalizedUrl) throws Exception {
+        try {
+            return readBytesFromUrlWithRedirects(normalizedUrl, TVBOX_USER_AGENT);
+        } catch (Exception firstErr) {
+            try {
+                return readBytesFromUrlWithRedirects(normalizedUrl, USER_AGENT);
+            } catch (Exception ignored) {
+                throw firstErr;
+            }
+        }
+    }
+
+    private TVBoxConfig buildConfigFromM3UBytes(byte[] data, String sourceUrl, String displayUrl) {
+        String m3uText = new String(data, StandardCharsets.UTF_8);
+        List<PlaylistItemMeta> channels = M3UParser.parseM3UContent(m3uText, sourceUrl, true);
+        TVBoxConfig config = new TVBoxConfig();
+        config.sourceUrl = sourceUrl;
+        config.title = guessTitleFromUrl(displayUrl);
+        config.lives.add(new LiveSource(config.title, sourceUrl));
+        if (!channels.isEmpty()) {
+            config.sites.add(buildInlineSiteFromM3UChannels(sourceUrl, config.title, channels));
+        }
         return config;
     }
 
