@@ -1475,12 +1475,15 @@ public final class MobileProfilePanel extends LinearLayout {
                     MobileUiKit.dp(ctx, 26), MobileUiKit.dp(ctx, 26)));
 
             MobileUiKit.PlayerIconView deleteBtn = new MobileUiKit.PlayerIconView(
-                    ctx, MobileUiKit.PlayerIconView.ICON_TRASH, 15f);
-            deleteBtn.setIconColor(MobileUiKit.COLOR_TEXT_MUTED);
+                    ctx, MobileUiKit.PlayerIconView.ICON_TRASH, 16.5f);
+            deleteBtn.setIconColor(Color.parseColor("#FF6B63"));
+            deleteBtn.setBackground(MobileUiKit.rippleRounded(
+                    Color.parseColor("#1AFF453A"), MobileUiKit.dp(ctx, 17),
+                    Color.parseColor("#40FF453A"), MobileUiKit.dp(ctx, 1)));
             deleteBtn.setContentDescription("删除整部专辑缓存");
             LinearLayout.LayoutParams delLp = new LinearLayout.LayoutParams(
-                    MobileUiKit.dp(ctx, 30), MobileUiKit.dp(ctx, 30));
-            delLp.leftMargin = MobileUiKit.dp(ctx, 4);
+                    MobileUiKit.dp(ctx, 34), MobileUiKit.dp(ctx, 34));
+            delLp.leftMargin = MobileUiKit.dp(ctx, 6);
             card.addView(deleteBtn, delLp);
 
             return new AlbumVH(card, posterImg, monogram, statusCorner, titleTv,
@@ -1559,12 +1562,15 @@ public final class MobileProfilePanel extends LinearLayout {
             card.addView(statusIconBtn, siLp);
 
             MobileUiKit.PlayerIconView deleteBtn = new MobileUiKit.PlayerIconView(
-                    ctx, MobileUiKit.PlayerIconView.ICON_TRASH, 14.5f);
-            deleteBtn.setIconColor(MobileUiKit.COLOR_TEXT_MUTED);
+                    ctx, MobileUiKit.PlayerIconView.ICON_TRASH, 15.5f);
+            deleteBtn.setIconColor(Color.parseColor("#FF6B63"));
+            deleteBtn.setBackground(MobileUiKit.rippleRounded(
+                    Color.parseColor("#1AFF453A"), MobileUiKit.dp(ctx, 16),
+                    Color.parseColor("#40FF453A"), MobileUiKit.dp(ctx, 1)));
             deleteBtn.setContentDescription("删除下载");
             LinearLayout.LayoutParams delLp = new LinearLayout.LayoutParams(
-                    MobileUiKit.dp(ctx, 30), MobileUiKit.dp(ctx, 30));
-            delLp.leftMargin = MobileUiKit.dp(ctx, 4);
+                    MobileUiKit.dp(ctx, 32), MobileUiKit.dp(ctx, 32));
+            delLp.leftMargin = MobileUiKit.dp(ctx, 6);
             card.addView(deleteBtn, delLp);
 
             return new EpisodeVH(card, accentBar, epTv, progressTrack, progressFill,
@@ -1595,7 +1601,7 @@ public final class MobileProfilePanel extends LinearLayout {
                 holder.statusCorner.setBackground(MobileUiKit.roundedRect(
                         Color.parseColor("#CC30D158"), MobileUiKit.dp(mActivity, 5), 0, 0));
                 holder.progressTrack.setVisibility(GONE);
-                holder.summaryTv.setText("共 " + total + " 集 · 全部已离线 · "
+                holder.summaryTv.setText("全部已离线 · "
                         + MobileDownloadManager.formatFileSize(group.totalDownloadedBytes));
                 holder.summaryTv.setTextColor(MobileUiKit.COLOR_SUCCESS);
             } else {
@@ -1608,12 +1614,21 @@ public final class MobileProfilePanel extends LinearLayout {
                 holder.statusCorner.setBackground(MobileUiKit.roundedRect(badgeBg, MobileUiKit.dp(mActivity, 5), 0, 0));
 
                 StringBuilder sb = new StringBuilder();
-                sb.append("共 ").append(total).append(" 集");
-                if (group.completedCount > 0) sb.append(" · 已离线 ").append(group.completedCount);
-                if (group.activeCount > 0) sb.append(" · 下载中 ").append(group.activeCount);
-                if (group.pausedCount > 0) sb.append(" · 暂停 ").append(group.pausedCount);
-                if (group.failedCount > 0) sb.append(" · 失败 ").append(group.failedCount);
-                sb.append(" · ").append(MobileDownloadManager.formatFileSize(group.totalDownloadedBytes));
+                if (group.completedCount > 0) sb.append("已离线 ").append(group.completedCount);
+                if (group.activeCount > 0) {
+                    if (sb.length() > 0) sb.append(" · ");
+                    sb.append("下载中 ").append(group.activeCount);
+                }
+                if (group.pausedCount > 0) {
+                    if (sb.length() > 0) sb.append(" · ");
+                    sb.append("暂停 ").append(group.pausedCount);
+                }
+                if (group.failedCount > 0) {
+                    if (sb.length() > 0) sb.append(" · ");
+                    sb.append("失败 ").append(group.failedCount);
+                }
+                if (sb.length() > 0) sb.append(" · ");
+                sb.append(MobileDownloadManager.formatFileSize(group.totalDownloadedBytes));
                 holder.summaryTv.setText(sb.toString());
                 holder.summaryTv.setTextColor(group.activeCount > 0 ? MobileUiKit.COLOR_ACCENT_BRIGHT
                         : (group.pausedCount > 0 ? MobileUiKit.COLOR_WARNING : MobileUiKit.COLOR_DANGER));

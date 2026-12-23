@@ -944,29 +944,44 @@ public final class MobileUiKit {
                     break;
                 }
 
-                case ICON_TRASH:
-                    mPath.moveTo(ox + 5.0f * scale, oy + 7.2f * scale);
-                    mPath.lineTo(ox + 19.0f * scale, oy + 7.2f * scale);
+                case ICON_TRASH: {
+                    // Lid bar
+                    mPath.moveTo(ox + 3.5f * scale, oy + 6.5f * scale);
+                    mPath.lineTo(ox + 20.5f * scale, oy + 6.5f * scale);
 
-                    mPath.moveTo(ox + 9.3f * scale, oy + 7.2f * scale);
-                    mPath.lineTo(ox + 9.3f * scale, oy + 5.4f * scale);
-                    mPath.quadTo(ox + 9.3f * scale, oy + 4.4f * scale, ox + 10.3f * scale, oy + 4.4f * scale);
-                    mPath.lineTo(ox + 13.7f * scale, oy + 4.4f * scale);
-                    mPath.quadTo(ox + 14.7f * scale, oy + 4.4f * scale, ox + 14.7f * scale, oy + 5.4f * scale);
-                    mPath.lineTo(ox + 14.7f * scale, oy + 7.2f * scale);
+                    // Top handle arch
+                    mPath.moveTo(ox + 9.0f * scale, oy + 6.5f * scale);
+                    mPath.lineTo(ox + 9.0f * scale, oy + 4.4f * scale);
+                    mPath.quadTo(ox + 9.0f * scale, oy + 3.0f * scale, ox + 10.4f * scale, oy + 3.0f * scale);
+                    mPath.lineTo(ox + 13.6f * scale, oy + 3.0f * scale);
+                    mPath.quadTo(ox + 15.0f * scale, oy + 3.0f * scale, ox + 15.0f * scale, oy + 4.4f * scale);
+                    mPath.lineTo(ox + 15.0f * scale, oy + 6.5f * scale);
 
-                    mPath.moveTo(ox + 6.9f * scale, oy + 7.2f * scale);
-                    mPath.lineTo(ox + 7.6f * scale, oy + 18.2f * scale);
-                    mPath.quadTo(ox + 7.7f * scale, oy + 19.6f * scale, ox + 9.1f * scale, oy + 19.6f * scale);
-                    mPath.lineTo(ox + 14.9f * scale, oy + 19.6f * scale);
-                    mPath.quadTo(ox + 16.3f * scale, oy + 19.6f * scale, ox + 16.4f * scale, oy + 18.2f * scale);
-                    mPath.lineTo(ox + 17.1f * scale, oy + 7.2f * scale);
+                    // Bin body (wider & taller so inner ribs stay crisp at small sizes)
+                    mPath.moveTo(ox + 5.5f * scale, oy + 6.5f * scale);
+                    mPath.lineTo(ox + 6.4f * scale, oy + 19.2f * scale);
+                    mPath.quadTo(ox + 6.5f * scale, oy + 21.0f * scale, ox + 8.3f * scale, oy + 21.0f * scale);
+                    mPath.lineTo(ox + 15.7f * scale, oy + 21.0f * scale);
+                    mPath.quadTo(ox + 17.5f * scale, oy + 21.0f * scale, ox + 17.6f * scale, oy + 19.2f * scale);
+                    mPath.lineTo(ox + 18.5f * scale, oy + 6.5f * scale);
 
-                    mPath.moveTo(ox + 10.2f * scale, oy + 10.8f * scale);
-                    mPath.lineTo(ox + 10.4f * scale, oy + 16.1f * scale);
-                    mPath.moveTo(ox + 13.8f * scale, oy + 10.8f * scale);
-                    mPath.lineTo(ox + 13.6f * scale, oy + 16.1f * scale);
+                    // Subtle body tint
+                    mFillPath.moveTo(ox + 5.8f * scale, oy + 6.8f * scale);
+                    mFillPath.lineTo(ox + 6.6f * scale, oy + 19.1f * scale);
+                    mFillPath.quadTo(ox + 6.7f * scale, oy + 20.7f * scale, ox + 8.3f * scale, oy + 20.7f * scale);
+                    mFillPath.lineTo(ox + 15.7f * scale, oy + 20.7f * scale);
+                    mFillPath.quadTo(ox + 17.3f * scale, oy + 20.7f * scale, ox + 17.4f * scale, oy + 19.1f * scale);
+                    mFillPath.lineTo(ox + 18.2f * scale, oy + 6.8f * scale);
+                    mFillPath.close();
+                    fillAlpha = 28;
+
+                    // Two evenly spaced inner vertical ribs
+                    mPath.moveTo(ox + 10.0f * scale, oy + 10.5f * scale);
+                    mPath.lineTo(ox + 10.0f * scale, oy + 17.0f * scale);
+                    mPath.moveTo(ox + 14.0f * scale, oy + 10.5f * scale);
+                    mPath.lineTo(ox + 14.0f * scale, oy + 17.0f * scale);
                     break;
+                }
 
                 case ICON_REFRESH: {
                     float cx = ox + 12.0f * scale;
@@ -1039,7 +1054,19 @@ public final class MobileUiKit {
                 mFillPaint.setColor(Color.argb(fillAlpha, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor)));
                 canvas.drawPath(mFillPath, mFillPaint);
             }
-            canvas.drawPath(mPath, mPaint);
+            if (mIconType == ICON_TRASH) {
+                float origStroke = mPaint.getStrokeWidth();
+                float maxCrispStroke = 2.0f * scale;
+                if (origStroke > maxCrispStroke) {
+                    mPaint.setStrokeWidth(maxCrispStroke);
+                    canvas.drawPath(mPath, mPaint);
+                    mPaint.setStrokeWidth(origStroke);
+                } else {
+                    canvas.drawPath(mPath, mPaint);
+                }
+            } else {
+                canvas.drawPath(mPath, mPaint);
+            }
         }
     }
 }

@@ -1901,14 +1901,14 @@ public final class TvLibraryActivity extends Activity {
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
             MobileUiKit.PlayerIconView deleteBtn = buildCircularActionIcon(
-                    ctx, MobileUiKit.PlayerIconView.ICON_TRASH, 15.5f);
-            deleteBtn.setIconColor(TvUiKit.COLOR_TEXT_MUTED);
+                    ctx, MobileUiKit.PlayerIconView.ICON_TRASH, 17f);
+            deleteBtn.setIconColor(Color.parseColor("#FF6B63"));
             deleteBtn.setContentDescription("删除整部专辑缓存");
             applyStatefulTvFocusStyle(
                     deleteBtn,
-                    TvUiKit.COLOR_BG_CARD,
-                    Color.parseColor("#38FF453A"),
-                    TvUiKit.COLOR_BORDER_SUBTLE,
+                    Color.parseColor("#1AFF453A"),
+                    Color.parseColor("#4DFF453A"),
+                    Color.parseColor("#40FF453A"),
                     Color.WHITE,
                     18f,
                     1.10f
@@ -2005,14 +2005,14 @@ public final class TvLibraryActivity extends Activity {
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
             MobileUiKit.PlayerIconView deleteBtn = buildCircularActionIcon(
-                    ctx, MobileUiKit.PlayerIconView.ICON_TRASH, 14.5f);
-            deleteBtn.setIconColor(TvUiKit.COLOR_TEXT_MUTED);
+                    ctx, MobileUiKit.PlayerIconView.ICON_TRASH, 15.5f);
+            deleteBtn.setIconColor(Color.parseColor("#FF6B63"));
             deleteBtn.setContentDescription("删除单集缓存");
             applyStatefulTvFocusStyle(
                     deleteBtn,
-                    Color.parseColor("#161B26"),
-                    Color.parseColor("#38FF453A"),
-                    Color.parseColor("#252E40"),
+                    Color.parseColor("#1AFF453A"),
+                    Color.parseColor("#4DFF453A"),
+                    Color.parseColor("#40FF453A"),
                     Color.WHITE,
                     16f,
                     1.10f
@@ -2050,7 +2050,7 @@ public final class TvLibraryActivity extends Activity {
                 holder.badgeTv.setBackground(TvUiKit.roundedRect(
                         Color.parseColor("#CC34C759"), TvUiKit.dp(TvLibraryActivity.this, 5), 0, 0));
                 holder.progressTrack.setVisibility(View.GONE);
-                holder.summaryTv.setText("共 " + total + " 集 · 全部已离线 · "
+                holder.summaryTv.setText("全部已离线 · "
                         + MobileDownloadManager.formatFileSize(group.totalDownloadedBytes));
                 holder.summaryTv.setTextColor(TvUiKit.COLOR_SUCCESS);
             } else {
@@ -2063,12 +2063,21 @@ public final class TvLibraryActivity extends Activity {
                 holder.badgeTv.setBackground(TvUiKit.roundedRect(badgeBg, TvUiKit.dp(TvLibraryActivity.this, 5), 0, 0));
 
                 StringBuilder sb = new StringBuilder();
-                sb.append("共 ").append(total).append(" 集");
-                if (group.completedCount > 0) sb.append(" · 已离线 ").append(group.completedCount);
-                if (group.activeCount > 0) sb.append(" · 下载中 ").append(group.activeCount);
-                if (group.pausedCount > 0) sb.append(" · 暂停 ").append(group.pausedCount);
-                if (group.failedCount > 0) sb.append(" · 失败 ").append(group.failedCount);
-                sb.append(" · ").append(MobileDownloadManager.formatFileSize(group.totalDownloadedBytes));
+                if (group.completedCount > 0) sb.append("已离线 ").append(group.completedCount);
+                if (group.activeCount > 0) {
+                    if (sb.length() > 0) sb.append(" · ");
+                    sb.append("下载中 ").append(group.activeCount);
+                }
+                if (group.pausedCount > 0) {
+                    if (sb.length() > 0) sb.append(" · ");
+                    sb.append("暂停 ").append(group.pausedCount);
+                }
+                if (group.failedCount > 0) {
+                    if (sb.length() > 0) sb.append(" · ");
+                    sb.append("失败 ").append(group.failedCount);
+                }
+                if (sb.length() > 0) sb.append(" · ");
+                sb.append(MobileDownloadManager.formatFileSize(group.totalDownloadedBytes));
                 holder.summaryTv.setText(sb.toString());
                 holder.summaryTv.setTextColor(group.activeCount > 0 ? TvUiKit.COLOR_ACCENT_BRIGHT
                         : (group.pausedCount > 0 ? TvUiKit.COLOR_WARNING : TvUiKit.COLOR_DANGER));

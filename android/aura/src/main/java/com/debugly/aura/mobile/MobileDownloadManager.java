@@ -135,6 +135,7 @@ public final class MobileDownloadManager {
         public int pausedCount = 0;
         public int failedCount = 0;
         public long totalDownloadedBytes = 0L;
+        public long latestCreatedAt = 0L;
         public long latestUpdatedAt = 0L;
         public int aggregateProgress = 0;
 
@@ -187,6 +188,9 @@ public final class MobileDownloadManager {
                 g.failedCount++;
             }
             g.totalDownloadedBytes += Math.max(0L, t.downloadedBytes);
+            if (t.createdAt > g.latestCreatedAt) {
+                g.latestCreatedAt = t.createdAt;
+            }
             long ts = Math.max(t.updatedAt, t.createdAt);
             if (ts > g.latestUpdatedAt) {
                 g.latestUpdatedAt = ts;
@@ -210,7 +214,7 @@ public final class MobileDownloadManager {
         Collections.sort(groups, new Comparator<DownloadAlbumGroup>() {
             @Override
             public int compare(DownloadAlbumGroup a, DownloadAlbumGroup b) {
-                return Long.compare(b.latestUpdatedAt, a.latestUpdatedAt);
+                return Long.compare(b.latestCreatedAt, a.latestCreatedAt);
             }
         });
         return groups;
