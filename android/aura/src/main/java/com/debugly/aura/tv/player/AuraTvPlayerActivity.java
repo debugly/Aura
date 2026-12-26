@@ -36,6 +36,7 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -127,6 +128,7 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
     // Core Player & Surface
     private FSPlayer mPlayer;
     private FrameLayout mVideoViewport;
+    private ImageView mRetroTvFrameView;
     private SurfaceView mSurfaceView;
     private SurfaceHolder mSurfaceHolder;
     private FSHudView mHudView;
@@ -139,6 +141,7 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
     private LinearLayout mTopBar;
     private TextView mTitleLabel;
     private TextView mRecordBtn;
+    private TextView mRetroTvBtn;
     private TextView mFavBtn;
     private TextView mDownloadBtn;
     private TextView mPlaylistToggleBtn;
@@ -215,6 +218,8 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
     private SharedPreferences mHistoryPrefs;
     private int mAspectRatioMode = 0; // 0: 原始, 1: 4:3, 2: 16:9, 3: 1:1
     private int mScalingMode = FSPlayer.FS_SCALING_MODE_ASPECT_FIT; // 0: 适应, 1: 填充, 2: 拉伸
+    private boolean mIs4kDisplay = false;
+    private boolean mRetroTvMode = false;
     private int mRotateZIndex = 0; // 0: 0°, 1: 90°, 2: 180°, 3: 270°
     private boolean mFlipHorizontal = false;
     private boolean mFlipVertical = false;
@@ -316,6 +321,7 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
 
         mPrefs = getSharedPreferences(PREFS_PLAYER, Context.MODE_PRIVATE);
         mHistoryPrefs = getSharedPreferences(PREFS_HISTORY, Context.MODE_PRIVATE);
+        mIs4kDisplay = TvRetroFrameHelper.is4kDisplay(this);
         loadPersistedPreferences();
 
         FSPlayer.loadLibrariesOnce(null);
@@ -329,6 +335,7 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
     private void loadPersistedPreferences() {
         mAspectRatioMode = mPrefs.getInt("picture_wh_ratio", 0);
         mScalingMode = mPrefs.getInt("picture_fill_mode", FSPlayer.FS_SCALING_MODE_ASPECT_FIT);
+        mRetroTvMode = mIs4kDisplay && mPrefs.getBoolean(TvRetroFrameHelper.PREF_KEY_RETRO_TV_MODE, false);
         mUseMediaCodec = mPrefs.getBoolean("enable_hw_decode", true);
         mRendererBackend = mPrefs.getString("video_renderer", "auto");
         mAllowHdrDirect = mPrefs.getBoolean("allow_hdr_direct", true);
@@ -357,6 +364,8 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         mPrefs.edit().clear().apply();
         mAspectRatioMode = 0;
         mScalingMode = FSPlayer.FS_SCALING_MODE_ASPECT_FIT;
+        mRetroTvMode = false;
+        updateRetroTvButtonUi();
         mRotateZIndex = 0;
         mFlipHorizontal = false;
         mFlipVertical = false;
@@ -403,6 +412,11 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         // 1. Full-width Video Viewport (remains full width behind docked sidebar like macOS Aura!)
         mVideoViewport = new FrameLayout(this);
         mVideoViewport.setBackgroundColor(Color.BLACK);
+        mRetroTvFrameView = TvRetroFrameHelper.createFrameView(this);
+        mVideoViewport.addView(mRetroTvFrameView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+        ));
         mSurfaceView = new SurfaceView(this);
         mSurfaceView.getHolder().addCallback(this);
         mVideoViewport.addView(mSurfaceView, new FrameLayout.LayoutParams(
@@ -410,6 +424,16 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 Gravity.CENTER
         ));
+        mVideoViewport.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int left, int top, int right, int bottom,
+                                       int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                if ((right - left) != (oldRight - oldLeft)
+                        || (bottom - top) != (oldBottom - oldTop)) {
+                    applyVideoViewportLayout();
+                }
+            }
+        });
         root.addView(mVideoViewport, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -429,6 +453,10 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
 
         // 3. HUD Statistics Card (top-left/right below top bar)
         mHudView = new FSHudView(this);
+        mHudView.setFocusable(false);
+        mHudView.setFocusableInTouchMode(false);
+        mHudView.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        mHudView.setVisibility(mShowHud ? View.VISIBLE : View.GONE);
         FrameLayout.LayoutParams hudLp = new FrameLayout.LayoutParams(
                 TvUiKit.dp(this, 310), ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP | Gravity.START);
@@ -538,6 +566,21 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
             }
         });
         mTopBar.addView(mRecordBtn, recLp);
+
+        if (mIs4kDisplay) {
+            mRetroTvBtn = TvUiKit.makeActionButton(this, "复古电视", false);
+            LinearLayout.LayoutParams retroLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            retroLp.leftMargin = TvUiKit.dp(this, 8);
+            mRetroTvBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    toggleRetroTvMode();
+                }
+            });
+            updateRetroTvButtonUi();
+            mTopBar.addView(mRetroTvBtn, retroLp);
+        }
 
         if (isPictureInPictureSupported()) {
             TextView pipBtn = TvUiKit.makeActionButton(this, "画中画", false);
@@ -1004,6 +1047,15 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
                     }
                 }
         );
+        if (mIs4kDisplay) {
+            addToggleRow(picCard, "复古电视模式（4K 专属）", mRetroTvMode, new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    toggleRetroTvMode();
+                    buildActiveSettingsPage();
+                }
+            });
+        }
         addOptionButtonsRow(
                 picCard,
                 "画面旋转",
@@ -2420,30 +2472,55 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         mPlayer.setRotateDegrees(rx, ry, rz);
     }
 
+    private boolean isRetroTvActive() {
+        if (!mIs4kDisplay || !mRetroTvMode) return false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode()) {
+            return false;
+        }
+        return true;
+    }
+
+    private void toggleRetroTvMode() {
+        if (!mIs4kDisplay) return;
+        mRetroTvMode = !mRetroTvMode;
+        mPrefs.edit().putBoolean(TvRetroFrameHelper.PREF_KEY_RETRO_TV_MODE, mRetroTvMode).apply();
+        updateRetroTvButtonUi();
+        applyVideoViewportLayout();
+        showCenterBadge(mRetroTvMode ? "复古电视模式：开启" : "复古电视模式：关闭");
+        scheduleOsdAutoHide();
+    }
+
+    private void updateRetroTvButtonUi() {
+        if (mRetroTvBtn == null) return;
+        mRetroTvBtn.setText(mRetroTvMode ? "复古电视 ✓" : "复古电视");
+        mRetroTvBtn.setTextColor(mRetroTvMode ? Color.WHITE : TvUiKit.COLOR_TEXT_PRIMARY);
+        TvUiKit.bindTvFocusStyle(
+                mRetroTvBtn,
+                mRetroTvMode ? Color.parseColor("#CC0A84FF") : Color.parseColor("#232836"),
+                mRetroTvMode ? Color.parseColor("#FF2997FF") : Color.parseColor("#30384C"),
+                mRetroTvMode ? Color.parseColor("#FF5AC8FA") : Color.parseColor("#363F54"),
+                Color.WHITE,
+                8f,
+                1.04f
+        );
+    }
+
     private void applyVideoViewportLayout() {
         if (mSurfaceView == null || mVideoViewport == null) return;
         int parentW = mVideoViewport.getWidth();
         int parentH = mVideoViewport.getHeight();
         if (parentW <= 0 || parentH <= 0) return;
 
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mSurfaceView.getLayoutParams();
-        if (mAspectRatioMode == 0) {
-            lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
-            lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
-        } else {
-            float targetRatio = (mAspectRatioMode == 1) ? (4f / 3f)
-                    : ((mAspectRatioMode == 2) ? (16f / 9f) : 1.0f);
-            float screenRatio = (float) parentW / (float) parentH;
-            if (screenRatio > targetRatio) {
-                lp.height = parentH;
-                lp.width = (int) (parentH * targetRatio);
-            } else {
-                lp.width = parentW;
-                lp.height = (int) (parentW / targetRatio);
-            }
-        }
-        lp.gravity = Gravity.CENTER;
-        mSurfaceView.setLayoutParams(lp);
+        boolean retroActive = isRetroTvActive();
+        TvRetroFrameHelper.applySurfaceLayout(
+                mSurfaceView,
+                mRetroTvFrameView,
+                parentW,
+                parentH,
+                mAspectRatioMode,
+                retroActive
+        );
+        TvRetroFrameHelper.applySubtitleLayout(mSubtitleOverlay, parentW, parentH, retroActive);
     }
 
     // ==================== Transport Controls & Actions ====================
@@ -2626,6 +2703,9 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         mPrefs.edit().putBoolean("show_hud", mShowHud).apply();
         if (mPlayer != null) {
             mPlayer.setShouldShowHudView(mShowHud);
+        }
+        if (mHudView != null) {
+            mHudView.setVisibility(mShowHud ? View.VISIBLE : View.GONE);
         }
         showCenterBadge(mShowHud ? "已开启统计 HUD" : "已关闭统计 HUD");
     }
