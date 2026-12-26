@@ -70,6 +70,7 @@ static NSString *MRFormatPlayedTime(double currentPosition, double duration) {
 }
 
 static const CGFloat MRPlaybackControlsHeight = 70;
+static const NSTimeInterval MRFullScreenControlsAutoHideDelay = 3.0;
 
 @class MRVolumeHoverPillView;
 
@@ -139,6 +140,13 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
 @property (nonatomic, copy) NSDictionary *playingLibraryRecord;
 @property (nonatomic, strong, nullable) MRSourceHubViewController *sourceHubVC;
 
+@property (nonatomic, assign) BOOL playbackControlsHidden;
+@property (nonatomic, assign) BOOL fullScreenCursorHidden;
+@property (nonatomic, assign) BOOL isContextMenuOpen;
+@property (nonatomic, strong, nullable) NSTimer *fullScreenAutoHideTimer;
+@property (nonatomic, strong, nullable) id fullScreenMouseMonitor;
+@property (nonatomic, assign) NSPoint lastMouseScreenLocation;
+
 @end
 
 @interface MRVolumeHoverPillView : NSView {
@@ -150,6 +158,7 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
 @property (nonatomic, strong) NSSlider *volumeSlider;
 @property (nonatomic, weak) id target;
 @property (nonatomic, assign) SEL action;
+- (void)hideSliderContainerImmediately;
 @end
 
 @implementation MRVolumeHoverPillView
@@ -288,6 +297,13 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     }];
 }
 
+- (void)hideSliderContainerImmediately {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(hideSliderContainerIfNeeded) object:nil];
+    _sliderVisible = NO;
+    self.sliderContainer.alphaValue = 0.0;
+    self.sliderContainer.hidden = YES;
+}
+
 - (NSView *)hitTest:(NSPoint)point {
     if (self.isHidden || self.alphaValue < 0.01) return nil;
     
@@ -356,6 +372,10 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
 
 - (void)dealloc
 {
+    [self cancelFullScreenControlsAutoHide];
+    [self removeFullScreenMouseMonitor];
+    [self setFullScreenCursorHidden:NO];
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
     if (self.tickTimer) {
         [self.tickTimer invalidate];
         self.tickTimer = nil;
@@ -389,6 +409,14 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     OBSERVER_NOTIFICATION(self, _handleRemoteCast:, MRRemoteCastPlaybackNotification, nil);
     OBSERVER_NOTIFICATION(self, _appWillTerminate:, NSApplicationWillTerminateNotification, nil);
     OBSERVER_NOTIFICATION(self, _playerWindowWillClose:, NSWindowWillCloseNotification, nil);
+    OBSERVER_NOTIFICATION(self, _playerWindowWillEnterFullScreen:, NSWindowWillEnterFullScreenNotification, nil);
+    OBSERVER_NOTIFICATION(self, _playerWindowDidEnterFullScreen:, NSWindowDidEnterFullScreenNotification, nil);
+    OBSERVER_NOTIFICATION(self, _playerWindowWillExitFullScreen:, NSWindowWillExitFullScreenNotification, nil);
+    OBSERVER_NOTIFICATION(self, _playerWindowDidExitFullScreen:, NSWindowDidExitFullScreenNotification, nil);
+    OBSERVER_NOTIFICATION(self, _playerWindowDidResignKey:, NSWindowDidResignKeyNotification, nil);
+    OBSERVER_NOTIFICATION(self, _playerWindowDidBecomeKey:, NSWindowDidBecomeKeyNotification, nil);
+    OBSERVER_NOTIFICATION(self, _appDidResignActive:, NSApplicationDidResignActiveNotification, nil);
+    OBSERVER_NOTIFICATION(self, _appDidBecomeActive:, NSApplicationDidBecomeActiveNotification, nil);
     [self prepareRightMenu];
     __weakSelf__
     [self.playerSlider onDraggedIndicator:^(double progress, MRProgressIndicator * _Nonnull indicator, BOOL isEndDrag) {
@@ -424,6 +452,9 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
 - (void)_playerWindowWillClose:(NSNotification *)notifi
 {
     if (notifi.object == self.view.window) {
+        [self cancelFullScreenControlsAutoHide];
+        [self removeFullScreenMouseMonitor];
+        [self setFullScreenCursorHidden:NO];
         if (self.player) {
             [self.player destroyPictureInPictureController];
         }
@@ -820,6 +851,9 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
 - (void)menuWillOpen:(NSMenu *)menu
 {
     if (menu == self.view.menu) {
+        self.isContextMenuOpen = YES;
+        [self cancelFullScreenControlsAutoHide];
+        [self setFullScreenCursorHidden:NO];
         
         [menu removeAllItems];
         
@@ -868,6 +902,16 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
         [menu addItemWithTitle:@"4.0x" action:@selector(updateSpeed:) keyEquivalent:@""].tag = 400;
         [menu addItemWithTitle:@"5.0x" action:@selector(updateSpeed:) keyEquivalent:@""].tag = 500;
         [menu addItemWithTitle:@"20x" action:@selector(updateSpeed:) keyEquivalent:@""].tag = 2000;
+    }
+}
+
+- (void)menuDidClose:(NSMenu *)menu
+{
+    if (menu == self.view.menu) {
+        self.isContextMenuOpen = NO;
+        if ([self isWindowFullScreen]) {
+            [self scheduleFullScreenControlsAutoHide];
+        }
     }
 }
 
@@ -1307,6 +1351,8 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     self.activeSidebarPanel = panel;
     self.activeSidebarType = type;
     [self updateSidebarButtonsHighlight];
+    [self cancelFullScreenControlsAutoHide];
+    [self setFullScreenCursorHidden:NO];
     [self toggleTitleBar:YES];
 }
 
@@ -1317,6 +1363,9 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     self.activeSidebarType = MRSidebarTypeNone;
     self.siderBarWidthConstraint.constant = 0;
     [self updateSidebarButtonsHighlight];
+    if ([self isWindowFullScreen]) {
+        [self scheduleFullScreenControlsAutoHide];
+    }
 }
 
 - (void)setupPlayerTitleBar
@@ -1348,6 +1397,220 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     ]];
 }
 
+- (BOOL)isWindowFullScreen
+{
+    return self.view.window && ((self.view.window.styleMask & NSWindowStyleMaskFullScreen) != 0);
+}
+
+- (void)setStandardWindowButtonsHidden:(BOOL)hidden
+{
+    [[self.view.window standardWindowButton:NSWindowCloseButton] setHidden:hidden];
+    [[self.view.window standardWindowButton:NSWindowMiniaturizeButton] setHidden:hidden];
+    [[self.view.window standardWindowButton:NSWindowZoomButton] setHidden:hidden];
+}
+
+- (void)setFullScreenCursorHidden:(BOOL)hidden
+{
+    if (hidden) {
+        if (![NSApp isActive] || ![self.view.window isKeyWindow]) {
+            return;
+        }
+        self.fullScreenCursorHidden = YES;
+        [NSCursor setHiddenUntilMouseMoves:YES];
+    } else if (self.fullScreenCursorHidden) {
+        self.fullScreenCursorHidden = NO;
+        [NSCursor setHiddenUntilMouseMoves:NO];
+    }
+}
+
+- (BOOL)canAutoHideControlsInFullScreen
+{
+    if (![self isWindowFullScreen]) return NO;
+    if (self.playingUrl.length == 0) return NO;
+    if (self.activeSidebarPanel != nil) return NO;
+    if (self.isContextMenuOpen) return NO;
+    if (self.view.window.attachedSheet != nil) return NO;
+    if ([NSApp modalWindow] != nil) return NO;
+    if (![NSApp isActive]) return NO;
+    if (![self.view.window isKeyWindow]) return NO;
+    return YES;
+}
+
+- (void)cancelFullScreenControlsAutoHide
+{
+    if (self.fullScreenAutoHideTimer) {
+        [self.fullScreenAutoHideTimer invalidate];
+        self.fullScreenAutoHideTimer = nil;
+    }
+}
+
+- (void)scheduleFullScreenControlsAutoHide
+{
+    [self cancelFullScreenControlsAutoHide];
+    if (![self canAutoHideControlsInFullScreen]) {
+        return;
+    }
+    __weakSelf__
+    self.fullScreenAutoHideTimer = [NSTimer scheduledTimerWithTimeInterval:MRFullScreenControlsAutoHideDelay
+                                                                   repeats:NO
+                                                                     block:^(NSTimer * _Nonnull timer) {
+        __strongSelf__
+        [self onFullScreenAutoHideTimerFired];
+    }];
+}
+
+- (void)onFullScreenAutoHideTimerFired
+{
+    self.fullScreenAutoHideTimer = nil;
+    if (![self canAutoHideControlsInFullScreen]) {
+        return;
+    }
+    if ([NSEvent pressedMouseButtons] != 0) {
+        [self scheduleFullScreenControlsAutoHide];
+        return;
+    }
+    NSPoint mouseScreenLoc = [NSEvent mouseLocation];
+    NSScreen *screen = self.view.window.screen;
+    if (screen && (NSMaxY(screen.frame) - mouseScreenLoc.y <= 32.0)) {
+        [self scheduleFullScreenControlsAutoHide];
+        return;
+    }
+    self.lastMouseScreenLocation = mouseScreenLoc;
+    [self toggleTitleBar:NO];
+    if (NSPointInRect(mouseScreenLoc, self.view.window.frame)) {
+        [self setFullScreenCursorHidden:YES];
+    }
+}
+
+- (void)installFullScreenMouseMonitor
+{
+    if (self.fullScreenMouseMonitor) {
+        return;
+    }
+    NSEventMask mask = (NSEventMaskMouseMoved |
+                        NSEventMaskLeftMouseDown |
+                        NSEventMaskRightMouseDown |
+                        NSEventMaskOtherMouseDown |
+                        NSEventMaskLeftMouseDragged |
+                        NSEventMaskLeftMouseUp |
+                        NSEventMaskScrollWheel);
+    __weakSelf__
+    self.fullScreenMouseMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:mask handler:^NSEvent * _Nullable(NSEvent * _Nonnull event) {
+        __strongSelf__
+        if (self && event.window == self.view.window && [self isWindowFullScreen]) {
+            [self handleFullScreenMouseEvent:event];
+        }
+        return event;
+    }];
+}
+
+- (void)removeFullScreenMouseMonitor
+{
+    if (self.fullScreenMouseMonitor) {
+        [NSEvent removeMonitor:self.fullScreenMouseMonitor];
+        self.fullScreenMouseMonitor = nil;
+    }
+}
+
+- (void)handleFullScreenMouseEvent:(NSEvent *)event
+{
+    if (!event) {
+        return;
+    }
+    NSPoint screenLoc = [NSEvent mouseLocation];
+    if (event.type == NSEventTypeMouseMoved && (self.playbackControlsHidden || self.fullScreenCursorHidden)) {
+        CGFloat dist = hypot(screenLoc.x - self.lastMouseScreenLocation.x, screenLoc.y - self.lastMouseScreenLocation.y);
+        if (fabs(event.deltaX) < 0.01 && fabs(event.deltaY) < 0.01 && dist < 1.0) {
+            return;
+        }
+    }
+    self.lastMouseScreenLocation = screenLoc;
+    if (self.fullScreenCursorHidden) {
+        [self setFullScreenCursorHidden:NO];
+    }
+    if (self.playbackControlsHidden) {
+        if (event.type == NSEventTypeLeftMouseDown ||
+            event.type == NSEventTypeRightMouseDown ||
+            event.type == NSEventTypeOtherMouseDown) {
+            __weakSelf__
+            dispatch_async(dispatch_get_main_queue(), ^{
+                __strongSelf__
+                if (self && [self isWindowFullScreen]) {
+                    [self toggleTitleBar:YES];
+                    [self scheduleFullScreenControlsAutoHide];
+                }
+            });
+            return;
+        }
+        [self toggleTitleBar:YES];
+    }
+    [self scheduleFullScreenControlsAutoHide];
+}
+
+- (void)_playerWindowWillEnterFullScreen:(NSNotification *)notifi
+{
+    if (notifi.object != self.view.window) return;
+    [self cancelFullScreenControlsAutoHide];
+    [self setStandardWindowButtonsHidden:NO];
+}
+
+- (void)_playerWindowDidEnterFullScreen:(NSNotification *)notifi
+{
+    if (notifi.object != self.view.window) return;
+    [self updateFullscreenButtonImage:YES];
+    [self installFullScreenMouseMonitor];
+    self.lastMouseScreenLocation = [NSEvent mouseLocation];
+    [self scheduleFullScreenControlsAutoHide];
+}
+
+- (void)_playerWindowWillExitFullScreen:(NSNotification *)notifi
+{
+    if (notifi.object != self.view.window) return;
+    [self cancelFullScreenControlsAutoHide];
+    [self removeFullScreenMouseMonitor];
+    [self setFullScreenCursorHidden:NO];
+    [self setStandardWindowButtonsHidden:NO];
+    [self toggleTitleBar:YES];
+}
+
+- (void)_playerWindowDidExitFullScreen:(NSNotification *)notifi
+{
+    if (notifi.object != self.view.window) return;
+    [self updateFullscreenButtonImage:NO];
+    [self cancelFullScreenControlsAutoHide];
+    [self removeFullScreenMouseMonitor];
+    [self setFullScreenCursorHidden:NO];
+    [self setStandardWindowButtonsHidden:NO];
+}
+
+- (void)_playerWindowDidResignKey:(NSNotification *)notifi
+{
+    if (notifi.object != self.view.window) return;
+    [self cancelFullScreenControlsAutoHide];
+    [self setFullScreenCursorHidden:NO];
+}
+
+- (void)_playerWindowDidBecomeKey:(NSNotification *)notifi
+{
+    if (notifi.object != self.view.window) return;
+    if ([self isWindowFullScreen]) {
+        [self scheduleFullScreenControlsAutoHide];
+    }
+}
+
+- (void)_appDidResignActive:(NSNotification *)notifi
+{
+    [self cancelFullScreenControlsAutoHide];
+    [self setFullScreenCursorHidden:NO];
+}
+
+- (void)_appDidBecomeActive:(NSNotification *)notifi
+{
+    if ([self isWindowFullScreen]) {
+        [self scheduleFullScreenControlsAutoHide];
+    }
+}
+
 - (void)toggleTitleBar:(BOOL)show
 {
     if (self.activeSidebarPanel) {
@@ -1358,37 +1621,82 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
         return;
     }
     
-    if (show == self.playerTitleBar.hidden) {
-        self.playerTitleBar.hidden = !show;
-        [[self.view.window standardWindowButton:NSWindowCloseButton] setHidden:!show];
-        [[self.view.window standardWindowButton:NSWindowMiniaturizeButton] setHidden:!show];
-        [[self.view.window standardWindowButton:NSWindowZoomButton] setHidden:!show];
-        
-        [NSAnimationContext runAnimationGroup:^(NSAnimationContext * _Nonnull context) {
-            context.duration = 0.45;
-            self.playerCtrlPanel.animator.alphaValue = show ? 1.0 : 0.0;
-            self.volumePillView.animator.alphaValue = show ? 1.0 : 0.0;
-            self.leftScreenshotPillView.animator.alphaValue = show ? 1.0 : 0.0;
-        }];
+    if (show) {
+        [self setFullScreenCursorHidden:NO];
+    }
+    
+    if (![self isWindowFullScreen]) {
+        [self setStandardWindowButtonsHidden:!show];
+    }
+    
+    if (show == self.playbackControlsHidden) {
+        self.playbackControlsHidden = !show;
+        if (show) {
+            self.playerTitleBar.hidden = NO;
+            self.playerCtrlPanel.hidden = NO;
+            self.volumePillView.hidden = NO;
+            self.leftScreenshotPillView.hidden = NO;
+            [NSAnimationContext runAnimationGroup:^(NSAnimationContext * _Nonnull context) {
+                context.duration = 0.25;
+                self.playerTitleBar.animator.alphaValue = 1.0;
+                self.playerCtrlPanel.animator.alphaValue = 1.0;
+                self.volumePillView.animator.alphaValue = 1.0;
+                self.leftScreenshotPillView.animator.alphaValue = 1.0;
+            }];
+        } else {
+            self.hoverTimePill.hidden = YES;
+            [self.volumePillView hideSliderContainerImmediately];
+            __weakSelf__
+            [NSAnimationContext runAnimationGroup:^(NSAnimationContext * _Nonnull context) {
+                context.duration = 0.45;
+                self.playerTitleBar.animator.alphaValue = 0.0;
+                self.playerCtrlPanel.animator.alphaValue = 0.0;
+                self.volumePillView.animator.alphaValue = 0.0;
+                self.leftScreenshotPillView.animator.alphaValue = 0.0;
+            } completionHandler:^{
+                __strongSelf__
+                if (self && self.playbackControlsHidden) {
+                    self.playerTitleBar.hidden = YES;
+                    self.playerCtrlPanel.hidden = YES;
+                    self.volumePillView.hidden = YES;
+                    self.leftScreenshotPillView.hidden = YES;
+                }
+            }];
+        }
     }
 }
 
 - (void)trackingView:(MRTrackingView *)view mouseEntered:(NSEvent *)event
 {
+    if ([self isWindowFullScreen]) {
+        [self handleFullScreenMouseEvent:event];
+        return;
+    }
     [self toggleTitleBar:YES];
 }
 
 - (void)trackingView:(MRTrackingView *)view mouseMoved:(NSEvent *)event
 {
+    if ([self isWindowFullScreen]) {
+        [self handleFullScreenMouseEvent:event];
+        return;
+    }
     [self toggleTitleBar:YES];
 }
 
 - (void)trackingView:(MRTrackingView *)view mouseExited:(NSEvent *)event
 {
+    if (!event) {
+        return;
+    }
     NSPoint location = [event locationInWindow];
     NSPoint localPoint = [self.view convertPoint:location fromView:nil];
     if (NSPointInRect(localPoint, self.view.bounds)) {
         return;
+    }
+    if ([self isWindowFullScreen]) {
+        [self cancelFullScreenControlsAutoHide];
+        [self setFullScreenCursorHidden:NO];
     }
     [self toggleTitleBar:NO];
 }
@@ -2226,6 +2534,8 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
             }
             [alert addButtonWithTitle:@"Retry"];
             [alert addButtonWithTitle:@"OK"];
+            [self cancelFullScreenControlsAutoHide];
+            [self setFullScreenCursorHidden:NO];
             [alert beginSheetModalForWindow:self.view.window completionHandler:^(NSModalResponse returnCode) {
                 if ([[alert buttons] count] == 3) {
                     if (returnCode == NSAlertFirstButtonReturn) {
@@ -2464,6 +2774,9 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     
     [self savePlaylist];
     [self onTick:nil];
+    if ([self isWindowFullScreen]) {
+        [self scheduleFullScreenControlsAutoHide];
+    }
 }
 
 - (NSString *)existingInPlayList:(NSString *)url
@@ -2717,9 +3030,15 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
             [self.player pause];
             [self toggleTitleBar:YES];
             [self updatePlayPauseBtnState:YES];
+            if ([self isWindowFullScreen]) {
+                [self scheduleFullScreenControlsAutoHide];
+            }
         } else {
             [self.player play];
             [self updatePlayPauseBtnState:NO];
+            if ([self isWindowFullScreen]) {
+                [self scheduleFullScreenControlsAutoHide];
+            }
         }
     } else {
         [self playNext:nil];
@@ -3002,6 +3321,8 @@ typedef NS_ENUM(NSInteger, MRSidebarType) {
     
     [self.view.window setTitle:self.title];
     self.playerTitleLabel.stringValue = self.title;
+    [self cancelFullScreenControlsAutoHide];
+    [self setFullScreenCursorHidden:NO];
     [self toggleTitleBar:YES];
     self.playedTimeLb.stringValue = @"--:-- / --:--";
     self.playerSlider.playedValue = 0;
