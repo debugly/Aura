@@ -75,7 +75,9 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Full-featured Android TV Player (1:1 port of macOS Aura MRRootViewController +
@@ -2437,7 +2439,14 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         });
 
         try {
-            mPlayer.setDataSource(urlStr);
+            // B站 bilivideo CDN 校验 Referer，不带会 403
+            if (urlStr.contains(".bilivideo.com")) {
+                Map<String, String> headers = new HashMap<>();
+                headers.put("Referer", "https://www.bilibili.com/");
+                mPlayer.setDataSource(urlStr, headers);
+            } else {
+                mPlayer.setDataSource(urlStr);
+            }
             mPlayer.prepareAsync();
         } catch (Exception e) {
             mBufferingSpinner.setVisibility(View.GONE);
