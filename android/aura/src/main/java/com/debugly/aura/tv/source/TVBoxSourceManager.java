@@ -820,6 +820,12 @@ public class TVBoxSourceManager {
                 site.searchable = item.optInt("searchable", 1) != 0 && item.optBoolean("searchable", true);
                 site.ext = TVBoxModels.safeString(item, "ext");
                 if (!site.name.isEmpty() && !site.api.isEmpty()) {
+                    // Static MacCMS JSON file as site api (e.g. cctv.json in a
+                    // sites summary config): preload it as inline data so
+                    // category/search/detail filter locally instead of sending
+                    // ac=videolist params a static file would ignore (detail
+                    // would always return the first album).
+                    tryLoadInlineStaticSite(site, normalizedSource);
                     config.sites.add(site);
                 }
             }
@@ -868,6 +874,54 @@ public class TVBoxSourceManager {
         }
 
         return config;
+    }
+
+    /**
+     * If a site's api points at a static .json file containing MacCMS
+     * class/list data, fetch it once and populate the site's inline
+     * categories/vods. Relative api paths resolve against the config URL.
+     * Any failure leaves the site untouched (normal MacCMS requests).
+     */
+    private void tryLoadInlineStaticSite(Site site, String configUrl) {
+        try {
+            if (site.type != 1 || TextUtils.isEmpty(site.api)) {
+                return;
+            }
+            String api = site.api.trim();
+            String pathOnly = api.split("[?#]", 2)[0].toLowerCase(Locale.US);
+            if (!pathOnly.endsWith(".json")) {
+                return;
+            }
+            String resolved = api;
+            if (!api.startsWith("http://") && !api.startsWith("https://")
+                    && !api.startsWith("/") && !api.startsWith("file://")) {
+                resolved = new URL(new URL(configUrl), api).toString();
+            }
+            byte[] data = readBytesFromUrlOrFile(resolved);
+            JSONObject dict = parseLenientJsonData(data);
+            if (dict.optJSONArray("class") == null
+                    && dict.optJSONArray("list") == null) {
+                return;
+            }
+            List<Category> inlineCats = new ArrayList<>();
+            appendCategoriesFromJson(dict, inlineCats);
+            List<VodItem> inlineVods = new ArrayList<>();
+            JSONArray listArr = dict.optJSONArray("list");
+            if (listArr != null) {
+                for (int i = 0; i < listArr.length(); i++) {
+                    JSONObject v = listArr.optJSONObject(i);
+                    if (v != null) {
+                        inlineVods.add(VodItem.fromJson(v, site.key));
+                    }
+                }
+            }
+            if (!inlineCats.isEmpty() || !inlineVods.isEmpty()) {
+                site.inlineCategories = inlineCats;
+                site.inlineVods = inlineVods;
+            }
+        } catch (Exception ignored) {
+            // Fall back to treating the api as a live MacCMS endpoint.
+        }
     }
 
     private byte[] fetchConfigBytesWithFallback(String normalizedUrl) throws Exception {
