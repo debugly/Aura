@@ -55,6 +55,7 @@ static NSString *MRSafeString(id value) {
     item.vodName = MRSafeString(dict[@"vod_name"]);
     item.vodPic = MRSafeString(dict[@"vod_pic"]);
     item.vodRemarks = MRSafeString(dict[@"vod_remarks"]);
+    item.typeId = MRSafeString(dict[@"type_id"]);
     item.typeName = MRSafeString(dict[@"type_name"]);
     item.vodYear = MRSafeString(dict[@"vod_year"]);
     item.vodArea = MRSafeString(dict[@"vod_area"]);

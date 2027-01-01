@@ -1443,10 +1443,20 @@ public class TVBoxSourceManager {
                     final int pageCount = Math.max(1, json.optInt("pagecount", 1));
                     JSONArray list = json.optJSONArray("list");
                     if (list != null) {
+                        String apiLower = site.api != null ? site.api.toLowerCase(Locale.US) : "";
+                        int qIdx = apiLower.indexOf('?');
+                        if (qIdx >= 0) apiLower = apiLower.substring(0, qIdx);
+                        boolean isStaticJson = apiLower.endsWith(".json");
+                        String kwLower = keyword != null ? keyword.trim().toLowerCase(Locale.US) : "";
                         for (int i = 0; i < list.length(); i++) {
                             JSONObject v = list.optJSONObject(i);
                             if (v != null) {
-                                items.add(VodItem.fromJson(v, site.key));
+                                VodItem item = VodItem.fromJson(v, site.key);
+                                if (!isStaticJson || kwLower.isEmpty()
+                                        || (item.vodName != null && item.vodName.toLowerCase(Locale.US).contains(kwLower))
+                                        || (item.typeName != null && item.typeName.toLowerCase(Locale.US).contains(kwLower))) {
+                                    items.add(item);
+                                }
                             }
                         }
                     }
@@ -1517,9 +1527,21 @@ public class TVBoxSourceManager {
                     VodItem detail = null;
                     JSONArray list = json.optJSONArray("list");
                     if (list != null && list.length() > 0) {
-                        JSONObject first = list.optJSONObject(0);
-                        if (first != null) {
-                            detail = VodItem.fromJson(first, site.key);
+                        for (int i = 0; i < list.length(); i++) {
+                            JSONObject obj = list.optJSONObject(i);
+                            if (obj != null) {
+                                VodItem candidate = VodItem.fromJson(obj, site.key);
+                                if (vodId.equals(candidate.vodId)) {
+                                    detail = candidate;
+                                    break;
+                                }
+                            }
+                        }
+                        if (detail == null) {
+                            JSONObject first = list.optJSONObject(0);
+                            if (first != null) {
+                                detail = VodItem.fromJson(first, site.key);
+                            }
                         }
                     }
                     final VodItem finalDetail = detail;

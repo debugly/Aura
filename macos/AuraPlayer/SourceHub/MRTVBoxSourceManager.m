@@ -1111,7 +1111,10 @@ static NSString * const kAuraTVBoxUserAgent = @"okhttp/3.15";
         }
         for (id v in list) {
             if ([v isKindOfClass:[NSDictionary class]]) {
-                [items addObject:[MRTVBoxVodItem itemFromDictionary:v siteKey:site.key]];
+                MRTVBoxVodItem *item = [MRTVBoxVodItem itemFromDictionary:v siteKey:site.key];
+                if (typeId.length == 0 || item.typeId.length == 0 || [item.typeId isEqualToString:typeId]) {
+                    [items addObject:item];
+                }
             }
         }
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -1160,9 +1163,17 @@ static NSString * const kAuraTVBoxUserAgent = @"okhttp/3.15";
                 pageCount = MAX(1, [json[@"pagecount"] integerValue]);
             }
             if ([json[@"list"] isKindOfClass:[NSArray class]]) {
+                NSString *apiPathLower = [NSURL URLWithString:site.api ?: @""].path.lowercaseString ?: site.api.lowercaseString;
+                BOOL isStaticJson = [apiPathLower hasSuffix:@".json"];
+                NSString *kwTrimmed = [keyword stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
                 for (id v in json[@"list"]) {
                     if ([v isKindOfClass:[NSDictionary class]]) {
-                        [items addObject:[MRTVBoxVodItem itemFromDictionary:v siteKey:site.key]];
+                        MRTVBoxVodItem *item = [MRTVBoxVodItem itemFromDictionary:v siteKey:site.key];
+                        if (!isStaticJson || kwTrimmed.length == 0 ||
+                            [item.vodName localizedCaseInsensitiveContainsString:kwTrimmed] ||
+                            [item.typeName localizedCaseInsensitiveContainsString:kwTrimmed]) {
+                            [items addObject:item];
+                        }
                     }
                 }
             }
@@ -1198,9 +1209,21 @@ static NSString * const kAuraTVBoxUserAgent = @"okhttp/3.15";
         id json = [MRTVBoxSourceManager parseLenientJSONData:data error:&parseErr];
         MRTVBoxVodItem *detail = nil;
         if ([json isKindOfClass:[NSDictionary class]] && [json[@"list"] isKindOfClass:[NSArray class]]) {
-            id first = [(NSArray *)json[@"list"] firstObject];
-            if ([first isKindOfClass:[NSDictionary class]]) {
-                detail = [MRTVBoxVodItem itemFromDictionary:first siteKey:site.key];
+            NSArray *list = (NSArray *)json[@"list"];
+            for (id entry in list) {
+                if ([entry isKindOfClass:[NSDictionary class]]) {
+                    MRTVBoxVodItem *candidate = [MRTVBoxVodItem itemFromDictionary:entry siteKey:site.key];
+                    if ([candidate.vodId isEqualToString:vodId]) {
+                        detail = candidate;
+                        break;
+                    }
+                }
+            }
+            if (!detail) {
+                id first = [list firstObject];
+                if ([first isKindOfClass:[NSDictionary class]]) {
+                    detail = [MRTVBoxVodItem itemFromDictionary:first siteKey:site.key];
+                }
             }
         }
         if (!detail) {

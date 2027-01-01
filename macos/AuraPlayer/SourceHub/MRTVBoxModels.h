@@ -51,6 +51,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy) NSString *vodName;
 @property (nonatomic, copy, nullable) NSString *vodPic;
 @property (nonatomic, copy, nullable) NSString *vodRemarks;
+@property (nonatomic, copy, nullable) NSString *typeId;
 @property (nonatomic, copy, nullable) NSString *typeName;
 @property (nonatomic, copy, nullable) NSString *vodYear;
 @property (nonatomic, copy, nullable) NSString *vodArea;
