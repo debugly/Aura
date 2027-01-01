@@ -58,6 +58,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadFactory;
 
 /**
  * Dedicated Android TV IPTV Live Player Activity with authentic IPTV UX:
@@ -69,7 +72,6 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
 
     private static final String PREFS_PLAYER = "aura_tv_player_prefs_v1";
     private static final String KEY_LAST_LIVE_CHANNEL_URL = "last_live_channel_url";
-    private static final int INFO_BANNER_AUTO_HIDE_MS = 4500;
     private static final int DRAWER_AUTO_HIDE_MS = 12000;
     private static final int NUMBER_TUNE_COMMIT_MS = 1800;
 
@@ -114,19 +116,22 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
     private boolean mAutoPausedOnStop = false;
     private boolean mIsRecording = false;
     private Object mBackInvokedCallback;
+    private String mPendingPlayUrl;
+    private int mPlaySessionSeq = 0;
+    private final ExecutorService mReleaseExecutor = Executors.newSingleThreadExecutor(new ThreadFactory() {
+        @Override
+        public Thread newThread(Runnable r) {
+            Thread t = new Thread(r, "aura-tv-live-release");
+            t.setDaemon(true);
+            return t;
+        }
+    });
 
     // Top-Right Digital Channel Number Input Overlay ("001" + target channel preview)
     private LinearLayout mNumberTuneOverlay;
     private TextView mNumberDigitsLabel;
     private TextView mNumberPreviewNameLabel;
     private final StringBuilder mNumberInputBuffer = new StringBuilder();
-
-    // Bottom IPTV Channel Info Banner (auto-shows on channel switch, auto-hides after 4.5s)
-    private LinearLayout mChannelInfoBanner;
-    private ImageView mBannerChannelLogo;
-    private TextView mBannerGroupBadge;
-    private TextView mBannerDecoderBadge;
-    private TextView mBannerClockLabel;
 
     // Left Dual-Column Channel Selector Drawer (OK / Single Tap)
     private LinearLayout mChannelSelectorOverlay;
@@ -187,15 +192,6 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
 
     private final Handler mHandler = new Handler(Looper.getMainLooper());
 
-    private final Runnable mHideInfoBannerRunnable = new Runnable() {
-        @Override
-        public void run() {
-            if (mChannelInfoBanner != null) {
-                mChannelInfoBanner.setVisibility(View.GONE);
-            }
-        }
-    };
-
     private final Runnable mAutoHideChannelSelectorRunnable = new Runnable() {
         @Override
         public void run() {
@@ -216,17 +212,6 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         @Override
         public void run() {
             commitNumberChannelTune();
-        }
-    };
-
-    private final Runnable mClockUpdateRunnable = new Runnable() {
-        @Override
-        public void run() {
-            if (mBannerClockLabel != null && mChannelInfoBanner != null
-                    && mChannelInfoBanner.getVisibility() == View.VISIBLE) {
-                mBannerClockLabel.setText(new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date()));
-            }
-            mHandler.postDelayed(this, 1000);
         }
     };
 
@@ -436,10 +421,7 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         // 2. Top-Right Number Key Channel Tuning Overlay
         buildNumberTuneOverlay(root);
 
-        // 3. Bottom IPTV Channel Info Banner
-        buildChannelInfoBanner(root);
-
-        // 4. Left Dual-Column Channel Selector Drawer (Group + Channel list)
+        // 3. Left Dual-Column Channel Selector Drawer (Group + Channel list)
         buildChannelSelectorDrawer(root);
 
         // 5. Right IPTV Settings Drawer
@@ -482,67 +464,6 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         lp.topMargin = TvUiKit.dp(this, 28);
         lp.rightMargin = TvUiKit.dp(this, 32);
         root.addView(mNumberTuneOverlay, lp);
-    }
-
-    private void buildChannelInfoBanner(FrameLayout root) {
-        mChannelInfoBanner = new LinearLayout(this);
-        mChannelInfoBanner.setOrientation(LinearLayout.HORIZONTAL);
-        mChannelInfoBanner.setGravity(Gravity.CENTER_VERTICAL);
-        mChannelInfoBanner.setBackground(TvUiKit.roundedRect(
-                Color.parseColor("#E6101520"),
-                TvUiKit.dp(this, 14),
-                Color.parseColor("#32405A"),
-                TvUiKit.dp(this, 1.5f)
-        ));
-        int padH = TvUiKit.dp(this, 24);
-        int padV = TvUiKit.dp(this, 16);
-        mChannelInfoBanner.setPadding(padH, padV, padH, padV);
-
-        // Optional Channel Logo
-        mBannerChannelLogo = new ImageView(this);
-        mBannerChannelLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(
-                TvUiKit.dp(this, 56), TvUiKit.dp(this, 42));
-        logoLp.rightMargin = TvUiKit.dp(this, 16);
-        mBannerChannelLogo.setVisibility(View.GONE);
-        mChannelInfoBanner.addView(mBannerChannelLogo, logoLp);
-
-        // Center Badges
-        LinearLayout titleRow = new LinearLayout(this);
-        titleRow.setOrientation(LinearLayout.HORIZONTAL);
-        titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams centerLp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-
-        mBannerGroupBadge = TvUiKit.makeBadge(this, "直播", TvUiKit.COLOR_LIVE_CYAN);
-        titleRow.addView(mBannerGroupBadge);
-
-        mBannerDecoderBadge = TvUiKit.makeBadge(this, "硬解", TvUiKit.COLOR_SUCCESS);
-        LinearLayout.LayoutParams decLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        decLp.leftMargin = TvUiKit.dp(this, 8);
-        titleRow.addView(mBannerDecoderBadge, decLp);
-
-        mChannelInfoBanner.addView(titleRow, centerLp);
-
-        // Right Clock
-        mBannerClockLabel = new TextView(this);
-        mBannerClockLabel.setText(new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date()));
-        mBannerClockLabel.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
-        mBannerClockLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
-        mBannerClockLabel.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        mChannelInfoBanner.addView(mBannerClockLabel);
-
-        FrameLayout.LayoutParams bannerLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM
-        );
-        int marginH = TvUiKit.dp(this, 48);
-        bannerLp.leftMargin = marginH;
-        bannerLp.rightMargin = marginH;
-        bannerLp.bottomMargin = TvUiKit.dp(this, 28);
-        root.addView(mChannelInfoBanner, bannerLp);
     }
 
     private void buildChannelSelectorDrawer(FrameLayout root) {
@@ -931,24 +852,6 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         playChannelAt(nextIdx);
     }
 
-    private void updateAndShowChannelInfoBanner(PlaylistItemMeta channel) {
-        String grp = !TextUtils.isEmpty(channel.group) ? channel.group : "直播";
-        mBannerGroupBadge.setText(grp);
-        mBannerDecoderBadge.setText(mUseMediaCodec ? "硬解" : "软解");
-        mBannerClockLabel.setText(new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date()));
-
-        if (!TextUtils.isEmpty(channel.logo)) {
-            mBannerChannelLogo.setVisibility(View.VISIBLE);
-            TVBoxSourceManager.getInstance(this).loadImage(channel.logo, mBannerChannelLogo);
-        } else {
-            mBannerChannelLogo.setVisibility(View.GONE);
-        }
-
-        mChannelInfoBanner.setVisibility(View.VISIBLE);
-        mHandler.removeCallbacks(mHideInfoBannerRunnable);
-        mHandler.postDelayed(mHideInfoBannerRunnable, INFO_BANNER_AUTO_HIDE_MS);
-    }
-
     private void recreateSurfaceView() {
         if (mVideoViewport == null) return;
         int insertIdx = 0;
@@ -975,13 +878,46 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
 
     private void prepareLiveFSPlayer(final String urlStr) {
         mAutoPausedOnStop = false;
-        releasePlayer();
+        final int sessionSeq = ++mPlaySessionSeq;
         if (TextUtils.isEmpty(urlStr)) {
+            mPendingPlayUrl = null;
+            releasePlayer();
             mBufferingSpinner.setVisibility(View.GONE);
+            return;
+        }
+        if (mSurfaceHolder == null || mSurfaceHolder.getSurface() == null || !mSurfaceHolder.getSurface().isValid()) {
+            mPendingPlayUrl = urlStr;
+            releasePlayer();
+            return;
+        }
+        mPendingPlayUrl = null;
+
+        releasePlayer();
+        // Serialize behind any previously queued stop/release so single-instance
+        // hardware decoders (e.g. Amlogic) are freed before the next prepareAsync.
+        mReleaseExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                mHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing() || mPlaySessionSeq != sessionSeq) return;
+                        startLiveFSPlayerInternal(urlStr);
+                    }
+                });
+            }
+        });
+    }
+
+    private void startLiveFSPlayerInternal(final String urlStr) {
+        if (mSurfaceHolder == null || mSurfaceHolder.getSurface() == null || !mSurfaceHolder.getSurface().isValid()) {
+            mPendingPlayUrl = urlStr;
             return;
         }
         if (mSurfaceRendererBackend != null && !mSurfaceRendererBackend.equals(mRendererBackend)) {
             recreateSurfaceView();
+            mPendingPlayUrl = urlStr;
+            return;
         }
 
         mPlayer = new FSPlayer();
@@ -992,7 +928,8 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         // Low-latency live stream options (matching macOS Aura live branch)
         mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "infbuf", 1);
         mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "packet-buffering", 0);
-        mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "analyzeduration", "600000");
+        mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "analyzeduration", "1000000");
+        mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "fpsprobesize", "0");
         mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "rw_timeout", "5000000");
         mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "framedrop", 1);
         mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "video-pictq-size", 6);
@@ -2073,21 +2010,13 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
                 return true;
             }
 
-            // LEFT / RIGHT D-Pad keys in full-screen: Show channel info banner or open channel list
+            // LEFT / RIGHT D-Pad keys in full-screen: Open channel list or settings drawer
             if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
-                if (mChannelInfoBanner.getVisibility() != View.VISIBLE) {
-                    updateAndShowChannelInfoBanner(mAllChannels.get(mCurrentChannelIndex));
-                } else {
-                    showChannelSelector();
-                }
+                showChannelSelector();
                 return true;
             }
             if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                if (mChannelInfoBanner.getVisibility() != View.VISIBLE) {
-                    updateAndShowChannelInfoBanner(mAllChannels.get(mCurrentChannelIndex));
-                } else {
-                    showSettingsDrawer();
-                }
+                showSettingsDrawer();
                 return true;
             }
         }
@@ -2148,10 +2077,9 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
                 old.setOnErrorListener(null);
                 old.setShouldShowHudView(false);
                 old.attachHudView(null);
-                old.setDisplay(null);
             } catch (Exception ignored) {
             }
-            new Thread(new Runnable() {
+            mReleaseExecutor.execute(new Runnable() {
                 @Override
                 public void run() {
                     try {
@@ -2163,11 +2091,15 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
                     } catch (Exception ignored) {
                     }
                     try {
+                        old.setDisplay(null);
+                    } catch (Exception ignored) {
+                    }
+                    try {
                         old.release();
                     } catch (Exception ignored) {
                     }
                 }
-            }, "aura-tv-live-release").start();
+            });
         }
     }
 
@@ -2182,17 +2114,9 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
     }
 
     @Override
-    protected void onResume() {
-        super.onResume();
-        mHandler.post(mClockUpdateRunnable);
-    }
-
-    @Override
     protected void onStop() {
         super.onStop();
         mIsActivityStarted = false;
-        mHandler.removeCallbacks(mClockUpdateRunnable);
-        mHandler.removeCallbacks(mHideInfoBannerRunnable);
         mHandler.removeCallbacks(mAutoHideChannelSelectorRunnable);
         mHandler.removeCallbacks(mCommitNumberTuneRunnable);
         if (isFinishing()) {
@@ -2222,10 +2146,6 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         }
         if (isChannelSelectorVisible()) {
             hideChannelSelector();
-            return;
-        }
-        if (mChannelInfoBanner != null && mChannelInfoBanner.getVisibility() == View.VISIBLE) {
-            mChannelInfoBanner.setVisibility(View.GONE);
             return;
         }
         finish();
@@ -2282,8 +2202,11 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         if (sActiveInstance != null && sActiveInstance.get() == this) {
             sActiveInstance = null;
         }
+        mPlaySessionSeq++;
+        mPendingPlayUrl = null;
         unregisterPredictiveBackHandler();
         releasePlayer();
+        mReleaseExecutor.shutdown();
         super.onDestroy();
     }
 
@@ -2293,6 +2216,10 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         mSurfaceHolder = holder;
         if (mPlayer != null) {
             mPlayer.setDisplay(holder);
+        } else if (!TextUtils.isEmpty(mPendingPlayUrl)) {
+            String pending = mPendingPlayUrl;
+            mPendingPlayUrl = null;
+            prepareLiveFSPlayer(pending);
         }
     }
 

@@ -2266,7 +2266,8 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         if (isLive) {
             mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "infbuf", 1);
             mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "packet-buffering", 0);
-            mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "analyzeduration", "600000");
+            mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "analyzeduration", "1000000");
+            mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "fpsprobesize", "0");
             mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "rw_timeout", "5000000");
         } else {
             mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "infbuf", 0);

@@ -974,7 +974,8 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
         mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "video-renderer", mRendererBackend);
         mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "infbuf", 1);
         mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "packet-buffering", 0);
-        mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "analyzeduration", "600000");
+        mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "analyzeduration", "1000000");
+        mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "fpsprobesize", "0");
         mPlayer.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "rw_timeout", "5000000");
         mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "framedrop", 1);
         mPlayer.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "video-pictq-size", 6);
