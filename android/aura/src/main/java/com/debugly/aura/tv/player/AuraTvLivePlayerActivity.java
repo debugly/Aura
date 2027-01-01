@@ -149,6 +149,7 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
     private ScrollView mSettingsScroll;
     private LinearLayout mSettingsContentContainer;
     private int mActiveSettingsTab = 0;
+    private boolean mSuppressSettingsTabFocusSwitch = false;
 
     // Channel Data & Group Organization
     private final List<PlaylistItemMeta> mAllChannels = new ArrayList<>();
@@ -370,7 +371,7 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
             }
         });
 
-        // HUD Overlay (top-right when enabled)
+        // HUD Overlay (top-left when enabled)
         mHudView = new FSHudView(this);
         mHudView.setFocusable(false);
         mHudView.setFocusableInTouchMode(false);
@@ -379,10 +380,10 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         FrameLayout.LayoutParams hudLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.END
+                Gravity.TOP | Gravity.START
         );
-        hudLp.topMargin = TvUiKit.dp(this, 84);
-        hudLp.rightMargin = TvUiKit.dp(this, 24);
+        hudLp.topMargin = TvUiKit.dp(this, 24);
+        hudLp.leftMargin = TvUiKit.dp(this, 24);
         mVideoViewport.addView(mHudView, hudLp);
 
         // Center Buffering Spinner
@@ -580,6 +581,7 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         mSettingsDrawerOverlay.setClickable(true);
         mSettingsDrawerOverlay.setFocusable(false);
         mSettingsDrawerOverlay.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        mSettingsDrawerOverlay.setClipChildren(false);
 
         // Header
         LinearLayout header = new LinearLayout(this);
@@ -610,6 +612,8 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         // 3 Tabs: 画面与解码 / 音频与声道 / 录制与换台
         LinearLayout tabBar = new LinearLayout(this);
         tabBar.setOrientation(LinearLayout.HORIZONTAL);
+        tabBar.setClipChildren(false);
+        tabBar.setClipToPadding(false);
         tabBar.setPadding(TvUiKit.dp(this, 12), 0, TvUiKit.dp(this, 12), TvUiKit.dp(this, 10));
         String[] tabNames = new String[]{"画面与解码", "音频与音轨", "换台与工具"};
         for (int i = 0; i < 3; i++) {
@@ -622,7 +626,9 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
             tabBtn.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    switchSettingsTab(tabIdx);
+                    if (mActiveSettingsTab != tabIdx) {
+                        switchSettingsTab(tabIdx);
+                    }
                 }
             });
             mSettingsTabBtns[i] = tabBtn;
@@ -1169,9 +1175,11 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
 
     private void showSettingsDrawer() {
         hideChannelSelector();
+        mSuppressSettingsTabFocusSwitch = true;
         mSettingsDrawerOverlay.setVisibility(View.VISIBLE);
         switchSettingsTab(mActiveSettingsTab);
         mSettingsTabBtns[mActiveSettingsTab].requestFocus();
+        mSuppressSettingsTabFocusSwitch = false;
     }
 
     private void hideSettingsDrawer() {
@@ -1181,9 +1189,11 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
     }
 
     private void switchSettingsTab(int tabIdx) {
+        boolean tabChanged = (mActiveSettingsTab != tabIdx);
         mActiveSettingsTab = tabIdx;
         String[] tabNames = new String[]{"画面与解码", "音频与音轨", "换台与工具"};
         for (int i = 0; i < 3; i++) {
+            final int idx = i;
             boolean active = (i == mActiveSettingsTab);
             TextView btn = mSettingsTabBtns[i];
             btn.setText(tabNames[i]);
@@ -1194,8 +1204,19 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
                     active ? TvUiKit.COLOR_ACCENT_BRIGHT : Color.parseColor("#363F54"),
                     Color.WHITE,
                     8f,
-                    1.04f
+                    1.04f,
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            if (!mSuppressSettingsTabFocusSwitch && mActiveSettingsTab != idx) {
+                                switchSettingsTab(idx);
+                            }
+                        }
+                    }
             );
+        }
+        if (tabChanged && mSettingsScroll != null) {
+            mSettingsScroll.scrollTo(0, 0);
         }
         buildActiveSettingsTabContent();
     }

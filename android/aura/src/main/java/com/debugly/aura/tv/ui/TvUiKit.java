@@ -76,6 +76,17 @@ public final class TvUiKit {
                                         final int focusedStroke,
                                         final float radiusDp,
                                         final float focusScale) {
+        bindTvFocusStyle(view, normalBg, focusedBg, normalStroke, focusedStroke, radiusDp, focusScale, null);
+    }
+
+    public static void bindTvFocusStyle(final View view,
+                                        final int normalBg,
+                                        final int focusedBg,
+                                        final int normalStroke,
+                                        final int focusedStroke,
+                                        final float radiusDp,
+                                        final float focusScale,
+                                        final Runnable onFocusGained) {
         final Context ctx = view.getContext();
         final float radiusPx = dp(ctx, radiusDp);
         final int strokeNormalPx = dp(ctx, 1f);
@@ -91,6 +102,7 @@ public final class TvUiKit {
                 focusedNow ? strokeFocusPx : strokeNormalPx
         ));
         float initScale = focusedNow ? focusScale : 1.0f;
+        view.animate().cancel();
         view.setScaleX(initScale);
         view.setScaleY(initScale);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
@@ -110,6 +122,9 @@ public final class TvUiKit {
                 v.animate().scaleX(targetScale).scaleY(targetScale).setDuration(130).start();
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                     v.setTranslationZ(hasFocus ? dp(ctx, 6) : 0f);
+                }
+                if (hasFocus && onFocusGained != null) {
+                    onFocusGained.run();
                 }
             }
         });

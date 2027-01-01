@@ -6,6 +6,8 @@ import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
@@ -61,6 +63,30 @@ public class SourceHubTvActivity extends Activity {
     private LinearLayout mLibraryBtn;
     private View mLibraryDownloadDot;
     private static final int REQ_LIBRARY = 1001;
+    private static final int CATEGORY_FOCUS_LOAD_DELAY_MS = 180;
+    private static final int CATEGORY_LOADING_SPINNER_DELAY_MS = 2000;
+
+    private final Handler mHandler = new Handler(Looper.getMainLooper());
+    private boolean mHasPendingCategoryLoad = false;
+    private boolean mIsLoading = false;
+    private final Runnable mPendingCategoryLoadRunnable = new Runnable() {
+        @Override
+        public void run() {
+            mHasPendingCategoryLoad = false;
+            if (isFinishing() || mLoadingConfig || mLoadingHome || !TextUtils.isEmpty(mActiveSearchKeyword)) {
+                return;
+            }
+            loadCurrentPage();
+        }
+    };
+    private final Runnable mShowLoadingSpinnerRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (isFinishing() || !mIsLoading) return;
+            hideEmptyState();
+            mLoadingSpinner.setVisibility(View.VISIBLE);
+        }
+    };
 
     private TextView mRepoBtn;
     private TextView mSiteBtn;
@@ -149,6 +175,14 @@ public class SourceHubTvActivity extends Activity {
         if (mLibraryBtn != null) {
             MobileDownloadManager.getInstance(this).removeListener(mDownloadListener);
         }
+    }
+
+    @Override
+    protected void onDestroy() {
+        cancelPendingCategoryLoad();
+        mHandler.removeCallbacks(mShowLoadingSpinnerRunnable);
+        mIsLoading = false;
+        super.onDestroy();
     }
 
     private void updateLibraryDownloadBadge() {
@@ -666,6 +700,7 @@ public class SourceHubTvActivity extends Activity {
     }
 
     private void clearDisplayedContent() {
+        cancelPendingCategoryLoad();
         mSelectedCategoryId = null;
         mActiveSearchKeyword = null;
         if (mSearchEdit != null) {
@@ -793,6 +828,7 @@ public class SourceHubTvActivity extends Activity {
     }
 
     private void loadAggregatedConfigsFromUrls(List<String> urls) {
+        cancelPendingCategoryLoad();
         final int token = ++mRequestToken;
         mLoadingConfig = true;
         mLoadingHome = false;
@@ -820,6 +856,7 @@ public class SourceHubTvActivity extends Activity {
     }
 
     private void loadConfigFromUrl(final String urlString, final boolean isSubRepo, final boolean append) {
+        cancelPendingCategoryLoad();
         final int token = ++mRequestToken;
         final Site previousSite = TVBoxSourceManager.getInstance(this).getCurrentSite();
         mLoadingConfig = true;
@@ -848,6 +885,7 @@ public class SourceHubTvActivity extends Activity {
     }
 
     private void loadHomeForSite(final Site site) {
+        cancelPendingCategoryLoad();
         final int token = ++mRequestToken;
         mLoadingHome = true;
         mSelectedCategoryId = null;
@@ -896,7 +934,7 @@ public class SourceHubTvActivity extends Activity {
                         mPosterGrid.post(new Runnable() {
                             @Override
                             public void run() {
-                                if (token != mRequestToken || mSearchEdit.hasFocus() || mSearchIcon.hasFocus()) return;
+                                if (token != mRequestToken || mSearchEdit.hasFocus() || mSearchIcon.hasFocus() || mCategoryContainer.hasFocus()) return;
                                 View first = mPosterGrid.getChildAt(0);
                                 if (first != null) {
                                     first.requestFocus();
@@ -915,10 +953,10 @@ public class SourceHubTvActivity extends Activity {
 
         final int token = ++mRequestToken;
         final String categoryId = mSelectedCategoryId;
-        mVodItems.clear();
-        mPosterAdapter.notifyDataSetChanged();
 
         if (!TextUtils.isEmpty(mActiveSearchKeyword)) {
+            mVodItems.clear();
+            mPosterAdapter.notifyDataSetChanged();
             setLoading(true, "正在「" + site.name + "」搜索「" + mActiveSearchKeyword + "」…");
             TVBoxSourceManager.getInstance(this).searchKeyword(
                     mActiveSearchKeyword,
@@ -943,7 +981,7 @@ public class SourceHubTvActivity extends Activity {
                     }
             );
         } else {
-            setLoading(true, "正在加载「" + site.name + "」第 " + mCurrentPage + " 页…");
+            setLoading(true, "正在加载「" + site.name + "」第 " + mCurrentPage + " 页…", CATEGORY_LOADING_SPINNER_DELAY_MS);
             TVBoxSourceManager.getInstance(this).fetchCategory(
                     categoryId,
                     site,
@@ -956,6 +994,9 @@ public class SourceHubTvActivity extends Activity {
                             mVodItems = vods != null ? new ArrayList<>(vods) : new ArrayList<VodItem>();
                             mTotalPages = Math.max(1, pageCount);
                             mPosterAdapter.notifyDataSetChanged();
+                            if (!mVodItems.isEmpty()) {
+                                mPosterGrid.scrollToPosition(0);
+                            }
                             updatePaginationUI();
                             mStatusLabel.setText(error != null
                                     ? (site.name + " · 频道加载失败")
@@ -1000,6 +1041,46 @@ public class SourceHubTvActivity extends Activity {
         updateTopBarDownFocus();
     }
 
+    private void cancelPendingCategoryLoad() {
+        if (mHasPendingCategoryLoad) {
+            mHandler.removeCallbacks(mPendingCategoryLoadRunnable);
+            mHasPendingCategoryLoad = false;
+        }
+    }
+
+    private void scheduleCategoryLoad() {
+        cancelPendingCategoryLoad();
+        mHasPendingCategoryLoad = true;
+        mHandler.postDelayed(mPendingCategoryLoadRunnable, CATEGORY_FOCUS_LOAD_DELAY_MS);
+    }
+
+    private void onCategoryFocused(String typeId) {
+        if (mLoadingConfig || mLoadingHome || !TextUtils.isEmpty(mActiveSearchKeyword)) return;
+        String normalized = TextUtils.isEmpty(typeId) ? null : typeId;
+        if (TextUtils.equals(normalized, mSelectedCategoryId)) return;
+        mSelectedCategoryId = normalized;
+        mCurrentPage = 1;
+        mTotalPages = 1;
+        updatePaginationUI();
+        updateCategoryHighlight();
+        scheduleCategoryLoad();
+    }
+
+    private void onCategoryClicked(String typeId) {
+        if (mLoadingConfig || mLoadingHome) return;
+        cancelPendingCategoryLoad();
+        mActiveSearchKeyword = null;
+        if (mSearchEdit.length() > 0) {
+            mSearchEdit.setText("");
+        }
+        mCurrentPage = 1;
+        mTotalPages = 1;
+        updatePaginationUI();
+        mSelectedCategoryId = TextUtils.isEmpty(typeId) ? null : typeId;
+        updateCategoryHighlight();
+        loadCurrentPage();
+    }
+
     private void addCategoryButton(final int tagIndex, final String typeId, String name) {
         TextView btn = new TextView(this);
         btn.setText(name);
@@ -1013,15 +1094,7 @@ public class SourceHubTvActivity extends Activity {
         btn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (mLoadingConfig || mLoadingHome) return;
-                mActiveSearchKeyword = null;
-                mSearchEdit.setText("");
-                mCurrentPage = 1;
-                mTotalPages = 1;
-                updatePaginationUI();
-                mSelectedCategoryId = TextUtils.isEmpty(typeId) ? null : typeId;
-                updateCategoryHighlight();
-                loadCurrentPage();
+                onCategoryClicked(typeId);
             }
         });
 
@@ -1038,6 +1111,7 @@ public class SourceHubTvActivity extends Activity {
         boolean isSearching = !TextUtils.isEmpty(mActiveSearchKeyword);
         for (int i = 0; i < mCategoryButtons.size(); i++) {
             TextView btn = mCategoryButtons.get(i);
+            final String typeId = (i == 0) ? "" : ((i - 1) < mCategories.size() ? mCategories.get(i - 1).typeId : "");
             boolean isSelected = false;
             if (!isSearching) {
                 if (i == 0 && TextUtils.isEmpty(mSelectedCategoryId)) {
@@ -1055,7 +1129,13 @@ public class SourceHubTvActivity extends Activity {
                     isSelected ? TvUiKit.COLOR_ACCENT_BRIGHT : Color.parseColor("#2C3446"),
                     Color.WHITE,
                     14f,
-                    1.05f
+                    1.05f,
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            onCategoryFocused(typeId);
+                        }
+                    }
             );
         }
     }
@@ -1086,6 +1166,7 @@ public class SourceHubTvActivity extends Activity {
 
     private void updateSearch() {
         if (mLoadingConfig || mLoadingHome) return;
+        cancelPendingCategoryLoad();
         String kw = mSearchEdit.getText().toString().trim();
         String keyword = kw.isEmpty() ? null : kw;
         if (TextUtils.equals(keyword, mActiveSearchKeyword)) return;
@@ -1430,9 +1511,20 @@ public class SourceHubTvActivity extends Activity {
     }
 
     private void setLoading(boolean loading, String status) {
+        setLoading(loading, status, 0);
+    }
+
+    private void setLoading(boolean loading, String status, int spinnerDelayMs) {
+        mHandler.removeCallbacks(mShowLoadingSpinnerRunnable);
+        mIsLoading = loading;
         if (loading) {
-            hideEmptyState();
-            mLoadingSpinner.setVisibility(View.VISIBLE);
+            if (spinnerDelayMs > 0) {
+                mLoadingSpinner.setVisibility(View.GONE);
+                mHandler.postDelayed(mShowLoadingSpinnerRunnable, spinnerDelayMs);
+            } else {
+                hideEmptyState();
+                mLoadingSpinner.setVisibility(View.VISIBLE);
+            }
             if (!TextUtils.isEmpty(status)) {
                 mStatusLabel.setText(status);
             }
@@ -1473,6 +1565,7 @@ public class SourceHubTvActivity extends Activity {
                 return true;
             }
             if (!TextUtils.isEmpty(mActiveSearchKeyword) || !TextUtils.isEmpty(mSelectedCategoryId)) {
+                cancelPendingCategoryLoad();
                 mActiveSearchKeyword = null;
                 mSelectedCategoryId = null;
                 mSearchEdit.setText("");
