@@ -1297,6 +1297,7 @@ public class SourceHubTvActivity extends Activity {
      */
     private void openLiveSourceUrl(final String liveUrl, final String liveName) {
         if (TextUtils.isEmpty(liveUrl)) return;
+        TVBoxSourceManager.getInstance(this).saveLastLiveSource(liveUrl, liveName);
         if (M3UParser.isM3UUrl(liveUrl)) {
             setLoading(true, "正在解析直播列表：" + (!TextUtils.isEmpty(liveName) ? liveName : liveUrl));
             M3UParser.parseM3UUrl(this, liveUrl, true, new M3UParser.Callback() {

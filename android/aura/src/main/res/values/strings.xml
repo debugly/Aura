@@ -2,6 +2,7 @@
 <resources>
 
     <string name="app_name">影视库</string>
+    <string name="iptv_app_name">IPTV</string>
 
     <string name="N_A">N/A</string>
     <string name="close">Close</string>

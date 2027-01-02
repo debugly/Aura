@@ -69,6 +69,8 @@ public class TVBoxSourceManager {
     private static final String KEY_ACTIVE_SUBSCRIPTION = "aura_tvbox_active_url_v1";
     private static final String KEY_ACTIVE_SUBSCRIPTIONS = "aura_tvbox_active_urls_v1";
     private static final String KEY_ACTIVE_SITE_KEY = "aura_tvbox_active_site_key_v1";
+    private static final String KEY_LAST_LIVE_URL = "aura_tvbox_last_live_url_v1";
+    private static final String KEY_LAST_LIVE_NAME = "aura_tvbox_last_live_name_v1";
 
     private static final int MAX_SHARE_PAGE_BYTES = 512 * 1024;
     private static final int MAX_HTTP_REDIRECTS = 5;
@@ -147,6 +149,55 @@ public class TVBoxSourceManager {
         mCurrentSite = site;
         if (site != null && !TextUtils.isEmpty(site.key)) {
             mPrefs.edit().putString(KEY_ACTIVE_SITE_KEY, site.key).apply();
+        }
+    }
+
+    public void saveLastLiveSource(String url, String name) {
+        String trimmedUrl = url != null ? url.trim() : "";
+        if (trimmedUrl.isEmpty()) {
+            return;
+        }
+        String trimmedName = name != null ? name.trim() : "";
+        mPrefs.edit()
+                .putString(KEY_LAST_LIVE_URL, trimmedUrl)
+                .putString(KEY_LAST_LIVE_NAME, trimmedName)
+                .apply();
+    }
+
+    public String getLastLiveSourceUrl() {
+        return mPrefs.getString(KEY_LAST_LIVE_URL, "");
+    }
+
+    public String getLastLiveSourceName() {
+        return mPrefs.getString(KEY_LAST_LIVE_NAME, "");
+    }
+
+    public void clearLastLiveSource() {
+        mPrefs.edit()
+                .remove(KEY_LAST_LIVE_URL)
+                .remove(KEY_LAST_LIVE_NAME)
+                .apply();
+    }
+
+    private void syncCachedLiveSource(TVBoxConfig config) {
+        if (config == null) {
+            return;
+        }
+        if (config.lives != null && !config.lives.isEmpty()) {
+            String cachedUrl = getLastLiveSourceUrl();
+            if (!TextUtils.isEmpty(cachedUrl)) {
+                for (LiveSource live : config.lives) {
+                    if (live != null && cachedUrl.equals(live.url)) {
+                        return;
+                    }
+                }
+            }
+            LiveSource first = config.lives.get(0);
+            if (first != null && !TextUtils.isEmpty(first.url)) {
+                saveLastLiveSource(first.url, first.name);
+            }
+        } else if (!config.isMultiRepo()) {
+            clearLastLiveSource();
         }
     }
 
@@ -355,6 +406,8 @@ public class TVBoxSourceManager {
             editor.putString(KEY_ACTIVE_SUBSCRIPTION, deduped.get(deduped.size() - 1));
         } else {
             editor.remove(KEY_ACTIVE_SUBSCRIPTION);
+            editor.remove(KEY_LAST_LIVE_URL);
+            editor.remove(KEY_LAST_LIVE_NAME);
         }
         editor.apply();
     }
@@ -435,6 +488,9 @@ public class TVBoxSourceManager {
             } else {
                 mPrefs.edit().remove(KEY_ACTIVE_SUBSCRIPTION).apply();
             }
+        }
+        if (getActiveSubscriptionUrls().isEmpty()) {
+            clearLastLiveSource();
         }
     }
 
@@ -1056,6 +1112,7 @@ public class TVBoxSourceManager {
                                 mCurrentSite = pickDefaultSiteFromConfig(finalConfig, null, null);
                             }
                             mCurrentConfig = finalConfig;
+                            syncCachedLiveSource(finalConfig);
                             if (callback != null) {
                                 callback.onResult(finalConfig, null);
                             }
@@ -1129,6 +1186,7 @@ public class TVBoxSourceManager {
                             return;
                         }
                         mCurrentConfig = finalMerged;
+                        syncCachedLiveSource(finalMerged);
                         mCurrentSite = pickDefaultSiteFromConfig(finalMerged, null, null);
                         if (callback != null) {
                             callback.onResult(finalMerged, null);

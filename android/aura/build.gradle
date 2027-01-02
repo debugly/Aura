@@ -58,6 +58,7 @@ android {
             // 不同，能并存）。resValue 覆盖 src/main 的 app_name，launcher 标签
             // 随之变成 影视库-D；release 不受影响。
             resValue "string", "app_name", "影视库-D"
+            resValue "string", "iptv_app_name", "IPTV-D"
         }
         release {
             minifyEnabled true

@@ -85,10 +85,24 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
     private static List<PlaylistItemMeta> sPendingLiveList;
     private static int sPendingStartIndex = -1;
 
+    private static java.lang.ref.WeakReference<MobileLivePlayerActivity> sActiveInstance;
+
+    /** Closes the currently open live player (used before a new IPTV launch replaces it). */
+    public static void finishActiveInstance() {
+        MobileLivePlayerActivity act = sActiveInstance != null ? sActiveInstance.get() : null;
+        if (act != null && !act.isFinishing()) {
+            act.finish();
+        }
+        sActiveInstance = null;
+    }
+
     public static void launchWithLiveList(Context context, List<PlaylistItemMeta> channels, int startIndex) {
         sPendingLiveList = channels != null ? new ArrayList<>(channels) : new ArrayList<PlaylistItemMeta>();
         sPendingStartIndex = startIndex;
         Intent intent = new Intent(context, MobileLivePlayerActivity.class);
+        if (!(context instanceof Activity)) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        }
         context.startActivity(intent);
     }
 
@@ -193,6 +207,7 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        sActiveInstance = new java.lang.ref.WeakReference<>(this);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
