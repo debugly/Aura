@@ -9,6 +9,8 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
@@ -143,6 +145,10 @@ public class MobileSourceHubActivity extends Activity {
     private String mActiveSearchKeyword = null;
     private int mCurrentPage = 1;
     private int mTotalPages = 1;
+    private static final long LIVE_SEARCH_DEBOUNCE_MS = 280L;
+
+    private final Handler mSearchHandler = new Handler(Looper.getMainLooper());
+    private Runnable mLiveSearchRunnable;
     private int mRequestToken = 0;
     private boolean mLoadingConfig = false;
     private boolean mLoadingHome = false;
@@ -211,6 +217,7 @@ public class MobileSourceHubActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        mSearchHandler.removeCallbacksAndMessages(null);
         MobileUserStore.getInstance(this).removeListener(mUserStoreListener);
         MobileDownloadManager.getInstance(this).removeListener(mDownloadListener);
         AuraConfigHttpServer.getInstance(this).setListener(null);
@@ -548,6 +555,26 @@ public class MobileSourceHubActivity extends Activity {
 
             @Override
             public void afterTextChanged(Editable s) {
+                cancelPendingLiveSearch();
+                if (mSearchBarRow == null || mSearchBarRow.getVisibility() != View.VISIBLE) {
+                    return;
+                }
+                final String kw = s != null ? s.toString().trim() : "";
+                String cur = mActiveSearchKeyword != null ? mActiveSearchKeyword : "";
+                if (kw.equals(cur)) {
+                    return;
+                }
+                if (kw.isEmpty()) {
+                    clearActiveSearch(false);
+                    return;
+                }
+                mLiveSearchRunnable = new Runnable() {
+                    @Override
+                    public void run() {
+                        performLiveSearch(kw);
+                    }
+                };
+                mSearchHandler.postDelayed(mLiveSearchRunnable, LIVE_SEARCH_DEBOUNCE_MS);
             }
         });
         searchBox.addView(mSearchInput, new LinearLayout.LayoutParams(
@@ -1405,12 +1432,13 @@ public class MobileSourceHubActivity extends Activity {
     // ==================== Search Interactions ====================
 
     private void openSearchBar() {
-        mTopBarRow.setVisibility(View.GONE);
-        mSearchBarRow.setVisibility(View.VISIBLE);
+        cancelPendingLiveSearch();
         if (!TextUtils.isEmpty(mActiveSearchKeyword)) {
             mSearchInput.setText(mActiveSearchKeyword);
             mSearchInput.setSelection(mActiveSearchKeyword.length());
         }
+        mTopBarRow.setVisibility(View.GONE);
+        mSearchBarRow.setVisibility(View.VISIBLE);
         mSearchInput.requestFocus();
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null) {
@@ -1419,6 +1447,7 @@ public class MobileSourceHubActivity extends Activity {
     }
 
     private void closeSearchBar(boolean clearIfSearching) {
+        cancelPendingLiveSearch();
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null && mSearchInput != null) {
             imm.hideSoftInputFromWindow(mSearchInput.getWindowToken(), 0);
@@ -1430,8 +1459,28 @@ public class MobileSourceHubActivity extends Activity {
         }
     }
 
+    private void cancelPendingLiveSearch() {
+        if (mLiveSearchRunnable != null) {
+            mSearchHandler.removeCallbacks(mLiveSearchRunnable);
+            mLiveSearchRunnable = null;
+        }
+    }
+
+    private void performLiveSearch(String kw) {
+        if (mLoadingConfig) return;
+        if (TextUtils.isEmpty(kw)) {
+            clearActiveSearch(false);
+            return;
+        }
+        if (kw.equals(mActiveSearchKeyword)) return;
+        mActiveSearchKeyword = kw;
+        updateCategoryHighlight();
+        loadFirstPage();
+    }
+
     private void submitSearch() {
-        if (mLoadingConfig || mLoadingHome) return;
+        cancelPendingLiveSearch();
+        if (mLoadingConfig) return;
         String kw = mSearchInput.getText() != null ? mSearchInput.getText().toString().trim() : "";
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null) {
@@ -1441,16 +1490,26 @@ public class MobileSourceHubActivity extends Activity {
             closeSearchBar(true);
             return;
         }
+        boolean changed = !kw.equals(mActiveSearchKeyword);
         mActiveSearchKeyword = kw;
         mSearchBarRow.setVisibility(View.GONE);
         mTopBarRow.setVisibility(View.VISIBLE);
-        updateCategoryHighlight();
-        loadFirstPage();
+        if (changed) {
+            updateCategoryHighlight();
+            loadFirstPage();
+        }
     }
 
     private void clearActiveSearch() {
+        clearActiveSearch(true);
+    }
+
+    private void clearActiveSearch(boolean clearInputText) {
+        cancelPendingLiveSearch();
         mActiveSearchKeyword = null;
-        mSearchInput.setText("");
+        if (clearInputText && mSearchInput != null) {
+            mSearchInput.setText("");
+        }
         mSearchContextBar.setVisibility(View.GONE);
         updateCategoryHighlight();
         loadFirstPage();
