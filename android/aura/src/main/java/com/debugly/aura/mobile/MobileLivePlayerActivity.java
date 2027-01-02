@@ -104,6 +104,7 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
     private TextView mChannelTitleTv;
     private int mInsetLeft = 0;
     private int mInsetTop = 0;
+    private int mCutoutTop = 0;
     private int mInsetRight = 0;
     private int mInsetBottom = 0;
     private boolean mIsPrepared = false;
@@ -344,21 +345,24 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
                 public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
                     int left = insets.getSystemWindowInsetLeft();
                     int top = insets.getSystemWindowInsetTop();
+                    int cutoutTop = 0;
                     int right = insets.getSystemWindowInsetRight();
                     int bottom = insets.getSystemWindowInsetBottom();
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                         DisplayCutout cutout = insets.getDisplayCutout();
                         if (cutout != null) {
                             left = Math.max(left, cutout.getSafeInsetLeft());
-                            top = Math.max(top, cutout.getSafeInsetTop());
+                            cutoutTop = cutout.getSafeInsetTop();
+                            top = Math.max(top, cutoutTop);
                             right = Math.max(right, cutout.getSafeInsetRight());
                             bottom = Math.max(bottom, cutout.getSafeInsetBottom());
                         }
                     }
-                    if (left != mInsetLeft || top != mInsetTop
+                    if (left != mInsetLeft || top != mInsetTop || cutoutTop != mCutoutTop
                             || right != mInsetRight || bottom != mInsetBottom) {
                         mInsetLeft = left;
                         mInsetTop = top;
+                        mCutoutTop = cutoutTop;
                         mInsetRight = right;
                         mInsetBottom = bottom;
                         if (mVideoContainer != null && mBrowserPanel != null) {
@@ -720,20 +724,25 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
             MobileUiKit.setupTranslucentBackdropBars(this);
         }
 
-        // Keep overlays clear of display cutouts / system bars
-        mTopBar.setPadding(mInsetLeft + MobileUiKit.dp(this, 8),
-                (land ? mInsetTop : 0) + MobileUiKit.dp(this, 8),
-                mInsetRight + MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 14));
-        mBottomBar.setPadding(mInsetLeft + MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 14),
-                mInsetRight + MobileUiKit.dp(this, 10),
+        // Keep overlays clear of display cutouts / system bars (symmetric in landscape)
+        int landSide = Math.max(Math.max(mInsetLeft, mInsetRight), MobileUiKit.dp(this, 20));
+        mTopBar.setPadding(
+                land ? landSide : (mInsetLeft + MobileUiKit.dp(this, 8)),
+                (land ? mCutoutTop : 0) + MobileUiKit.dp(this, land ? 12 : 8),
+                land ? landSide : (mInsetRight + MobileUiKit.dp(this, 10)),
+                MobileUiKit.dp(this, 14));
+        mBottomBar.setPadding(
+                land ? landSide : (mInsetLeft + MobileUiKit.dp(this, 10)),
+                MobileUiKit.dp(this, 14),
+                land ? landSide : (mInsetRight + MobileUiKit.dp(this, 10)),
                 (land ? mInsetBottom : 0) + MobileUiKit.dp(this, 8));
         FrameLayout.LayoutParams lockLp = (FrameLayout.LayoutParams) mLockBtn.getLayoutParams();
-        lockLp.rightMargin = mInsetRight + MobileUiKit.dp(this, 14);
+        lockLp.rightMargin = land ? landSide : (mInsetRight + MobileUiKit.dp(this, 14));
         mLockBtn.setLayoutParams(lockLp);
         FrameLayout.LayoutParams hudLp = (FrameLayout.LayoutParams) mHudView.getLayoutParams();
-        hudLp.leftMargin = mInsetLeft;
-        hudLp.rightMargin = mInsetRight + MobileUiKit.dp(this, 10);
-        hudLp.topMargin = (land ? mInsetTop : 0) + MobileUiKit.dp(this, 44);
+        hudLp.leftMargin = land ? landSide : mInsetLeft;
+        hudLp.rightMargin = land ? landSide : (mInsetRight + MobileUiKit.dp(this, 10));
+        hudLp.topMargin = (land ? mCutoutTop : 0) + MobileUiKit.dp(this, 48);
         mHudView.setLayoutParams(hudLp);
         mChannelRecycler.setPadding(mInsetLeft + MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 8),
                 mInsetRight + MobileUiKit.dp(this, 12), mInsetBottom + MobileUiKit.dp(this, 16));

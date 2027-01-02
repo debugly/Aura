@@ -45,10 +45,9 @@ import com.debugly.aura.ui.AuraPalette;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.util.HashMap;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 /**
@@ -75,10 +74,6 @@ public class MobileSourceConfigActivity extends Activity {
     private TextView mOverwriteTab;
     private boolean mShouldAppend = true;
     private boolean mActiveListModified = false;
-
-    private TextView mActiveCountLabel;
-    private TextView mClearActiveBtn;
-    private LinearLayout mActiveListContainer;
 
     private TextView mHistoryCountLabel;
     private LinearLayout mHistoryListContainer;
@@ -372,7 +367,7 @@ public class MobileSourceConfigActivity extends Activity {
         pLp.rightMargin = MobileUiKit.dp(this, 8);
         quickRow.addView(pasteBtn, pLp);
 
-        TextView localBtn = MobileUiKit.makePillButton(this, "导入本地文件…", false);
+        TextView localBtn = MobileUiKit.makePillButton(this, "选择文件", false);
         localBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -448,59 +443,12 @@ public class MobileSourceConfigActivity extends Activity {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
 
-        // Active Sources Header
-        LinearLayout activeHeader = new LinearLayout(this);
-        activeHeader.setOrientation(LinearLayout.HORIZONTAL);
-        activeHeader.setGravity(Gravity.CENTER_VERTICAL);
-
-        TextView activeTitle = new TextView(this);
-        activeTitle.setText("当前已启用源");
-        activeTitle.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        AuraFonts.apply(activeTitle, 15.5f, 700, true, -0.01f);
-        activeHeader.addView(activeTitle);
-
-        mActiveCountLabel = new TextView(this);
-        mActiveCountLabel.setTextColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
-        AuraFonts.apply(mActiveCountLabel, 12.5f, 500, false, 0f);
-        LinearLayout.LayoutParams acLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        acLp.leftMargin = MobileUiKit.dp(this, 8);
-        activeHeader.addView(mActiveCountLabel, acLp);
-
-        activeHeader.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
-
-        mClearActiveBtn = new TextView(this);
-        mClearActiveBtn.setText("全部清空");
-        mClearActiveBtn.setTextColor(MobileUiKit.COLOR_DANGER);
-        AuraFonts.apply(mClearActiveBtn, 12.5f, 600, false, 0f);
-        mClearActiveBtn.setPadding(MobileUiKit.dp(this, 8), MobileUiKit.dp(this, 4),
-                MobileUiKit.dp(this, 4), MobileUiKit.dp(this, 4));
-        mClearActiveBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                TVBoxSourceManager.getInstance(MobileSourceConfigActivity.this).clearActiveSubscriptions();
-                mActiveListModified = true;
-                reloadLists();
-                Toast.makeText(MobileSourceConfigActivity.this, "已清空所有启用源", Toast.LENGTH_SHORT).show();
-            }
-        });
-        activeHeader.addView(mClearActiveBtn);
-        col.addView(activeHeader);
-
-        mActiveListContainer = new LinearLayout(this);
-        mActiveListContainer.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams alLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        alLp.topMargin = MobileUiKit.dp(this, 8);
-        col.addView(mActiveListContainer, alLp);
-
         // History Header
         LinearLayout historyHeader = new LinearLayout(this);
         historyHeader.setOrientation(LinearLayout.HORIZONTAL);
         historyHeader.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams hhLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hhLp.topMargin = MobileUiKit.dp(this, 20);
 
         TextView historyTitle = new TextView(this);
         historyTitle.setText("历史订阅记录");
@@ -545,80 +493,38 @@ public class MobileSourceConfigActivity extends Activity {
     // ==================== Lists & Data ====================
 
     private void reloadLists() {
-        if (mActiveListContainer == null || mHistoryListContainer == null) return;
+        if (mHistoryListContainer == null) return;
         TVBoxSourceManager mgr = TVBoxSourceManager.getInstance(this);
         List<String> activeUrls = mgr.getActiveSubscriptionUrls();
         List<SubscriptionEntry> saved = mgr.getSavedSubscriptions();
 
-        Map<String, String> savedNames = new HashMap<>();
+        Set<String> activeSet = new HashSet<>(activeUrls);
+        Set<String> savedUrls = new HashSet<>();
         for (SubscriptionEntry e : saved) {
-            if (!TextUtils.isEmpty(e.url) && !TextUtils.isEmpty(e.name)) {
-                savedNames.put(e.url, e.name);
+            if (!TextUtils.isEmpty(e.url)) {
+                savedUrls.add(e.url);
             }
         }
-
-        // Active Sources
-        mActiveListContainer.removeAllViews();
-        mActiveCountLabel.setText(activeUrls.size() + " 个");
-        mClearActiveBtn.setVisibility(activeUrls.isEmpty() ? View.GONE : View.VISIBLE);
-
-        if (activeUrls.isEmpty()) {
-            mActiveListContainer.addView(makeEmptyCard("暂未启用任何影视源"));
-        } else {
-            for (final String url : activeUrls) {
-                boolean isLocal = url.startsWith("/") || url.startsWith("file://");
-                String name = savedNames.containsKey(url) ? savedNames.get(url) : shortName(url);
-
-                LinearLayout actions = new LinearLayout(this);
-                actions.setOrientation(LinearLayout.HORIZONTAL);
-                actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-
-                TextView copyBtn = makeMiniAction("复制", MobileUiKit.COLOR_TEXT_PRIMARY, AuraPalette.FILL);
-                copyBtn.setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        copyToClipboard(url);
-                    }
-                });
-                actions.addView(copyBtn);
-
-                TextView removeBtn = makeMiniAction("移除", MobileUiKit.COLOR_DANGER, AuraPalette.RED_SOFT);
-                LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                rLp.leftMargin = MobileUiKit.dp(this, 8);
-                removeBtn.setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        TVBoxSourceManager.getInstance(MobileSourceConfigActivity.this).removeActiveSubscriptionUrl(url);
-                        mActiveListModified = true;
-                        reloadLists();
-                        Toast.makeText(MobileSourceConfigActivity.this, "已移除该源", Toast.LENGTH_SHORT).show();
-                    }
-                });
-                actions.addView(removeBtn, rLp);
-
-                mActiveListContainer.addView(makeSourceCard(
-                        name,
-                        url,
-                        isLocal ? "本地" : "远程",
-                        isLocal ? MobileUiKit.COLOR_WARNING : MobileUiKit.COLOR_ACCENT_BRIGHT,
-                        actions
-                ));
+        List<SubscriptionEntry> entries = new ArrayList<>();
+        for (String activeUrl : activeUrls) {
+            if (!TextUtils.isEmpty(activeUrl) && !savedUrls.contains(activeUrl)) {
+                entries.add(new SubscriptionEntry(shortName(activeUrl), activeUrl));
+                savedUrls.add(activeUrl);
             }
         }
+        entries.addAll(saved);
 
         // History
         mHistoryListContainer.removeAllViews();
-        mHistoryCountLabel.setText(saved.size() + " 条");
-        Set<String> activeSet = new HashSet<>(activeUrls);
+        mHistoryCountLabel.setText(entries.size() + " 条");
 
-        if (saved.isEmpty()) {
+        if (entries.isEmpty()) {
             mHistoryListContainer.addView(makeEmptyCard("暂无历史订阅记录"));
         } else {
-            for (final SubscriptionEntry entry : saved) {
+            for (final SubscriptionEntry entry : entries) {
                 final String url = entry.url;
                 String name = !TextUtils.isEmpty(entry.name) ? entry.name : shortName(url);
-                boolean isActive = activeSet.contains(url);
+                final boolean isActive = activeSet.contains(url);
                 boolean isLocal = url.startsWith("/") || url.startsWith("file://");
 
                 LinearLayout actions = new LinearLayout(this);
@@ -655,7 +561,12 @@ public class MobileSourceConfigActivity extends Activity {
                 delBtn.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
-                        TVBoxSourceManager.getInstance(MobileSourceConfigActivity.this).removeSubscriptionWithUrl(url);
+                        TVBoxSourceManager manager = TVBoxSourceManager.getInstance(MobileSourceConfigActivity.this);
+                        if (isActive) {
+                            manager.removeActiveSubscriptionUrl(url);
+                            mActiveListModified = true;
+                        }
+                        manager.removeSubscriptionWithUrl(url);
                         reloadLists();
                     }
                 });

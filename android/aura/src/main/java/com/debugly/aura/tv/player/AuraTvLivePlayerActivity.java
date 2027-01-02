@@ -570,8 +570,8 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         mSettingsDrawerOverlay.setClickable(true);
         mSettingsDrawerOverlay.setFocusable(false);
         mSettingsDrawerOverlay.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
-        mSettingsDrawerOverlay.setClipChildren(false);
-        mSettingsDrawerOverlay.setClipToPadding(false);
+        mSettingsDrawerOverlay.setClipChildren(true);
+        mSettingsDrawerOverlay.setClipToPadding(true);
 
         // Header
         LinearLayout header = new LinearLayout(this);
@@ -639,7 +639,7 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
 
         mSettingsScroll = new ScrollView(this);
         mSettingsScroll.setClipChildren(true);
-        mSettingsScroll.setClipToPadding(false);
+        mSettingsScroll.setClipToPadding(true);
         mSettingsContentContainer = new LinearLayout(this);
         mSettingsContentContainer.setOrientation(LinearLayout.VERTICAL);
         int cPad = TvUiKit.dp(this, 14);
@@ -1352,18 +1352,6 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
                     }
                 }
         );
-        if (mIs4kDisplay) {
-            addToggleRow(picCard, "复古电视模式（4K 专属）", mRetroTvMode, new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    mRetroTvMode = !mRetroTvMode;
-                    mPrefs.edit().putBoolean(TvRetroFrameHelper.PREF_KEY_RETRO_TV_MODE, mRetroTvMode).apply();
-                    applyVideoViewportLayout();
-                    showCenterToast(mRetroTvMode ? "复古电视模式：开启" : "复古电视模式：关闭");
-                    buildActiveSettingsTabContent();
-                }
-            });
-        }
         addOptionButtonsRow(
                 picCard,
                 "画面旋转",
@@ -1630,6 +1618,18 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
                 buildActiveSettingsTabContent();
             }
         });
+        if (mIs4kDisplay) {
+            addToggleRow(habitCard, "复古电视模式（4K 专属）", mRetroTvMode, new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    mRetroTvMode = !mRetroTvMode;
+                    mPrefs.edit().putBoolean(TvRetroFrameHelper.PREF_KEY_RETRO_TV_MODE, mRetroTvMode).apply();
+                    applyVideoViewportLayout();
+                    showCenterToast(mRetroTvMode ? "复古电视模式：开启" : "复古电视模式：关闭");
+                    buildActiveSettingsTabContent();
+                }
+            });
+        }
         addActionRow(habitCard, "当前频道信号刷新", "重新连接", new View.OnClickListener() {
             @Override
             public void onClick(View v) {

@@ -144,8 +144,6 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
     // Top bar
     private LinearLayout mTopBar;
     private TextView mTitleLabel;
-    private TextView mRecordBtn;
-    private TextView mRetroTvBtn;
     private TextView mFavBtn;
     private TextView mDownloadBtn;
     private TextView mPlaylistToggleBtn;
@@ -371,7 +369,6 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         mAspectRatioMode = 0;
         mScalingMode = FSPlayer.FS_SCALING_MODE_ASPECT_FIT;
         mRetroTvMode = false;
-        updateRetroTvButtonUi();
         mRotateZIndex = 0;
         mFlipHorizontal = false;
         mFlipVertical = false;
@@ -535,7 +532,6 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         mDownloadBtn.setVisibility(View.GONE);
         LinearLayout.LayoutParams dlLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        dlLp.rightMargin = TvUiKit.dp(this, 8);
         mDownloadBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -543,42 +539,6 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
             }
         });
         mTopBar.addView(mDownloadBtn, dlLp);
-
-        TextView snapBtn = TvUiKit.makeActionButton(this, "截图", false);
-        snapBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                captureSnapshot();
-            }
-        });
-        mTopBar.addView(snapBtn);
-
-        mRecordBtn = TvUiKit.makeActionButton(this, "● 录制", false);
-        LinearLayout.LayoutParams recLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        recLp.leftMargin = TvUiKit.dp(this, 8);
-        mRecordBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                toggleRecording();
-            }
-        });
-        mTopBar.addView(mRecordBtn, recLp);
-
-        if (mIs4kDisplay) {
-            mRetroTvBtn = TvUiKit.makeActionButton(this, "复古电视", false);
-            LinearLayout.LayoutParams retroLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            retroLp.leftMargin = TvUiKit.dp(this, 8);
-            mRetroTvBtn.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    toggleRetroTvMode();
-                }
-            });
-            updateRetroTvButtonUi();
-            mTopBar.addView(mRetroTvBtn, retroLp);
-        }
 
         if (isPictureInPictureSupported()) {
             TextView pipBtn = TvUiKit.makeActionButton(this, "画中画", false);
@@ -757,7 +717,7 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
 
         ctrlRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
 
-        mSpeedQuickBtn = makeTransportButton("倍速 1.0x", false);
+        mSpeedQuickBtn = makeTransportButton("1.0x", false);
         LinearLayout.LayoutParams speedLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         speedLp.leftMargin = ctrlGap;
@@ -1065,15 +1025,6 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
                     }
                 }
         );
-        if (mIs4kDisplay) {
-            addToggleRow(picCard, "复古电视模式（4K 专属）", mRetroTvMode, new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    toggleRetroTvMode();
-                    buildActiveSettingsPage();
-                }
-            });
-        }
         addOptionButtonsRow(
                 picCard,
                 "画面旋转",
@@ -1560,6 +1511,15 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
                 buildActiveSettingsPage();
             }
         });
+        if (mIs4kDisplay) {
+            addToggleRow(expCard, "复古电视模式（4K 专属）", mRetroTvMode, new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    toggleRetroTvMode();
+                    buildActiveSettingsPage();
+                }
+            });
+        }
         addActionRow(expCard, "逐帧步进 (Step Frame)", "下一帧 ▶|", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -2512,25 +2472,9 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         if (!mIs4kDisplay) return;
         mRetroTvMode = !mRetroTvMode;
         mPrefs.edit().putBoolean(TvRetroFrameHelper.PREF_KEY_RETRO_TV_MODE, mRetroTvMode).apply();
-        updateRetroTvButtonUi();
         applyVideoViewportLayout();
         showCenterBadge(mRetroTvMode ? "复古电视模式：开启" : "复古电视模式：关闭");
         scheduleOsdAutoHide();
-    }
-
-    private void updateRetroTvButtonUi() {
-        if (mRetroTvBtn == null) return;
-        mRetroTvBtn.setText(mRetroTvMode ? "复古电视 ✓" : "复古电视");
-        mRetroTvBtn.setTextColor(AuraPalette.LABEL);
-        TvUiKit.bindTvWhitePlateFocus(
-                mRetroTvBtn,
-                mRetroTvMode ? AuraPalette.BLUE : AuraPalette.FILL,
-                mRetroTvMode ? 0x33FFFFFF : AuraPalette.HAIRLINE,
-                AuraPalette.LABEL,
-                10f,
-                1.04f,
-                null
-        );
     }
 
     private void applyVideoViewportLayout() {
@@ -2705,13 +2649,21 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         }
     }
 
+    private static String formatSpeedLabel(float speed) {
+        if (Math.abs(speed - Math.round(speed)) < 0.01f) {
+            return String.format(Locale.US, "%.1fx", speed);
+        }
+        return String.format(Locale.US, "%.2fx", speed).replaceAll("0x$", "x");
+    }
+
     private void setPlaybackSpeed(float speed) {
         mPlaybackSpeed = speed;
         if (mPlayer != null) {
             mPlayer.setSpeed(speed);
         }
-        mSpeedQuickBtn.setText(String.format(Locale.US, "倍速 %.2gx", speed));
-        showCenterBadge(String.format(Locale.US, "播放倍速：%.2gx", speed));
+        String label = formatSpeedLabel(speed);
+        mSpeedQuickBtn.setText(label);
+        showCenterBadge("播放倍速：" + label);
     }
 
     private void cyclePlaybackSpeed() {
@@ -2796,11 +2748,6 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
                     : mPlayer.startExactRecord(outFile.getAbsolutePath());
             if (rc >= 0) {
                 mIsRecording = true;
-                mRecordBtn.setText("⏹ 停止录制");
-                mRecordBtn.setTextColor(TvUiKit.COLOR_DANGER);
-                TvUiKit.bindTvWhitePlateFocus(
-                        mRecordBtn, AuraPalette.RED_SOFT, AuraPalette.RED_STROKE,
-                        TvUiKit.COLOR_DANGER, AuraPalette.DANGER_ON_FOCUS, 10f, 1.04f, null);
                 showCenterBadge("开始录制：" + outFile.getName());
             } else {
                 showCenterBadge("启动录制失败 (" + rc + ")");
@@ -2812,11 +2759,6 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
                 mPlayer.stopExactRecord();
             }
             mIsRecording = false;
-            mRecordBtn.setText("● 录制");
-            mRecordBtn.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
-            TvUiKit.bindTvWhitePlateFocus(
-                    mRecordBtn, AuraPalette.FILL, AuraPalette.HAIRLINE,
-                    TvUiKit.COLOR_TEXT_PRIMARY, AuraPalette.ON_FOCUS, 10f, 1.04f, null);
             showCenterBadge("录制已完成并保存");
         }
     }

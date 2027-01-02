@@ -309,6 +309,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
     private String mLoadedBackdropUrl = "";
     private int mInsetLeft = 0;
     private int mInsetTop = 0;
+    private int mCutoutTop = 0;
     private int mInsetRight = 0;
     private int mInsetBottom = 0;
     private final ExecutorService mBlurExecutor = Executors.newSingleThreadExecutor();
@@ -718,19 +719,6 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         otLp.rightMargin = MobileUiKit.dp(this, 8);
         mTopControlBar.addView(mOverlayTitleTv, otLp);
 
-        mOverlaySpeedBtn = makeOverlayChip("倍速");
-        mOverlaySpeedBtn.setVisibility(View.GONE);
-        mOverlaySpeedBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showSpeedSheet();
-            }
-        });
-        LinearLayout.LayoutParams osLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        osLp.rightMargin = MobileUiKit.dp(this, 6);
-        mTopControlBar.addView(mOverlaySpeedBtn, osLp);
-
         mOverlaySettingsBtn = makeOverlayChip("设置");
         mOverlaySettingsBtn.setVisibility(View.GONE);
         mOverlaySettingsBtn.setOnClickListener(new View.OnClickListener() {
@@ -739,23 +727,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                 showSettingsSheet();
             }
         });
-        LinearLayout.LayoutParams osetLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        osetLp.rightMargin = MobileUiKit.dp(this, 6);
-        mTopControlBar.addView(mOverlaySettingsBtn, osetLp);
-
-        mOverlayEpisodesBtn = makeOverlayChip("选集");
-        mOverlayEpisodesBtn.setVisibility(View.GONE);
-        mOverlayEpisodesBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showEpisodesSheet();
-            }
-        });
-        LinearLayout.LayoutParams epLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        epLp.rightMargin = MobileUiKit.dp(this, 6);
-        mTopControlBar.addView(mOverlayEpisodesBtn, epLp);
+        mTopControlBar.addView(mOverlaySettingsBtn);
 
         mOverlayCastBtn = RemoteCastHelper.makeOverlayCastButton(this, new View.OnClickListener() {
             @Override
@@ -875,6 +847,32 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         ttLp.rightMargin = MobileUiKit.dp(this, 2);
         mBottomControlBar.addView(mTotalTimeTv, ttLp);
 
+        mOverlaySpeedBtn = makeOverlayChip("倍速");
+        mOverlaySpeedBtn.setVisibility(View.GONE);
+        mOverlaySpeedBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showSpeedSheet();
+            }
+        });
+        LinearLayout.LayoutParams osLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        osLp.leftMargin = MobileUiKit.dp(this, 8);
+        mBottomControlBar.addView(mOverlaySpeedBtn, osLp);
+
+        mOverlayEpisodesBtn = makeOverlayChip("选集");
+        mOverlayEpisodesBtn.setVisibility(View.GONE);
+        mOverlayEpisodesBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showEpisodesSheet();
+            }
+        });
+        LinearLayout.LayoutParams epLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        epLp.leftMargin = MobileUiKit.dp(this, 6);
+        mBottomControlBar.addView(mOverlayEpisodesBtn, epLp);
+
         mFullscreenToggleBtn = new MobileUiKit.PlayerIconView(
                 this, MobileUiKit.PlayerIconView.ICON_FULLSCREEN_ENTER, 18f);
         mFullscreenToggleBtn.setContentDescription("切换全屏");
@@ -885,8 +883,10 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                 toggleOrientation();
             }
         });
-        mBottomControlBar.addView(mFullscreenToggleBtn, new LinearLayout.LayoutParams(
-                MobileUiKit.dp(this, 36), MobileUiKit.dp(this, 36)));
+        LinearLayout.LayoutParams fsLp = new LinearLayout.LayoutParams(
+                MobileUiKit.dp(this, 36), MobileUiKit.dp(this, 36));
+        fsLp.leftMargin = MobileUiKit.dp(this, 6);
+        mBottomControlBar.addView(mFullscreenToggleBtn, fsLp);
 
         mControlsOverlay.addView(mBottomControlBar, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
@@ -957,21 +957,24 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                 public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
                     int left = insets.getSystemWindowInsetLeft();
                     int top = insets.getSystemWindowInsetTop();
+                    int cutoutTop = 0;
                     int right = insets.getSystemWindowInsetRight();
                     int bottom = insets.getSystemWindowInsetBottom();
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                         DisplayCutout cutout = insets.getDisplayCutout();
                         if (cutout != null) {
                             left = Math.max(left, cutout.getSafeInsetLeft());
-                            top = Math.max(top, cutout.getSafeInsetTop());
+                            cutoutTop = cutout.getSafeInsetTop();
+                            top = Math.max(top, cutoutTop);
                             right = Math.max(right, cutout.getSafeInsetRight());
                             bottom = Math.max(bottom, cutout.getSafeInsetBottom());
                         }
                     }
-                    if (left != mInsetLeft || top != mInsetTop
+                    if (left != mInsetLeft || top != mInsetTop || cutoutTop != mCutoutTop
                             || right != mInsetRight || bottom != mInsetBottom) {
                         mInsetLeft = left;
                         mInsetTop = top;
+                        mCutoutTop = cutoutTop;
                         mInsetRight = right;
                         mInsetBottom = bottom;
                         applyOverlayInsets();
@@ -1296,31 +1299,32 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
 
     private void applyOverlayInsets() {
         boolean land = MobileUiKit.isLandscape(this);
+        int landSide = Math.max(Math.max(mInsetLeft, mInsetRight), MobileUiKit.dp(this, 20));
         if (mTopControlBar != null) {
             mTopControlBar.setPadding(
-                    mInsetLeft + MobileUiKit.dp(this, 8),
-                    (land ? mInsetTop : 0) + MobileUiKit.dp(this, 8),
-                    mInsetRight + MobileUiKit.dp(this, 10),
+                    land ? landSide : (mInsetLeft + MobileUiKit.dp(this, 8)),
+                    (land ? mCutoutTop : 0) + MobileUiKit.dp(this, land ? 12 : 8),
+                    land ? landSide : (mInsetRight + MobileUiKit.dp(this, 10)),
                     MobileUiKit.dp(this, 14)
             );
         }
         if (mBottomControlBar != null) {
             mBottomControlBar.setPadding(
-                    mInsetLeft + MobileUiKit.dp(this, 6),
+                    land ? landSide : (mInsetLeft + MobileUiKit.dp(this, 6)),
                     MobileUiKit.dp(this, 14),
-                    mInsetRight + MobileUiKit.dp(this, 6),
+                    land ? landSide : (mInsetRight + MobileUiKit.dp(this, 6)),
                     (land ? mInsetBottom : 0) + MobileUiKit.dp(this, 6)
             );
         }
         if (mLockBtn != null) {
             FrameLayout.LayoutParams lockLp = (FrameLayout.LayoutParams) mLockBtn.getLayoutParams();
-            lockLp.rightMargin = mInsetRight + MobileUiKit.dp(this, 14);
+            lockLp.rightMargin = land ? landSide : (mInsetRight + MobileUiKit.dp(this, 14));
             mLockBtn.setLayoutParams(lockLp);
         }
         if (mHudView != null) {
             FrameLayout.LayoutParams hudLp = (FrameLayout.LayoutParams) mHudView.getLayoutParams();
-            hudLp.topMargin = (land ? mInsetTop : 0) + MobileUiKit.dp(this, 44);
-            hudLp.rightMargin = mInsetRight + MobileUiKit.dp(this, 10);
+            hudLp.topMargin = (land ? mCutoutTop : 0) + MobileUiKit.dp(this, 48);
+            hudLp.rightMargin = land ? landSide : (mInsetRight + MobileUiKit.dp(this, 10));
             mHudView.setLayoutParams(hudLp);
         }
         if (mCompanionEpisodeGrid != null) {
@@ -1362,6 +1366,8 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
             mOverlaySpeedBtn.setVisibility(View.VISIBLE);
             mOverlaySettingsBtn.setVisibility(View.VISIBLE);
             mOverlayEpisodesBtn.setVisibility(mPlaylist.size() > 1 ? View.VISIBLE : View.GONE);
+            if (mOverlayCastBtn != null) mOverlayCastBtn.setVisibility(View.GONE);
+            if (mOverlayPipBtn != null) mOverlayPipBtn.setVisibility(View.GONE);
             mFullscreenToggleBtn.setIconType(MobileUiKit.PlayerIconView.ICON_FULLSCREEN_EXIT);
             mFullscreenToggleBtn.setContentDescription("退出全屏");
         } else {
@@ -1377,6 +1383,10 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
             mOverlayTitleTv.setVisibility(View.INVISIBLE);
             mOverlaySpeedBtn.setVisibility(View.GONE);
             mOverlaySettingsBtn.setVisibility(View.GONE);
+            if (mOverlayCastBtn != null) mOverlayCastBtn.setVisibility(View.VISIBLE);
+            if (mOverlayPipBtn != null) {
+                mOverlayPipBtn.setVisibility(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ? View.VISIBLE : View.GONE);
+            }
             if (mIsLocked) {
                 setScreenLocked(false, false);
             } else {

@@ -810,11 +810,12 @@ public final class MobileProfilePanel extends LinearLayout {
             card.setOrientation(HORIZONTAL);
             card.setGravity(Gravity.CENTER_VERTICAL);
             card.setClickable(true);
-            int pad = MobileUiKit.dp(ctx, 10);
-            card.setPadding(pad, pad, pad, pad);
+            int padH = MobileUiKit.dp(ctx, 10);
+            int padV = MobileUiKit.dp(ctx, 9);
+            card.setPadding(padH, padV, padH, padV);
             card.setBackground(MobileUiKit.rippleSmooth(
                     AuraPalette.FILL,
-                    MobileUiKit.dp(ctx, 16),
+                    MobileUiKit.dp(ctx, 14),
                     AuraPalette.HAIRLINE,
                     MobileUiKit.dp(ctx, 1)
             ));
@@ -824,12 +825,12 @@ public final class MobileProfilePanel extends LinearLayout {
             lp.setMargins(m, m, m, MobileUiKit.dp(ctx, 6));
             card.setLayoutParams(lp);
 
-            // Left 2:3 Poster Thumbnail with Play Overlay
-            FrameLayout posterBox = new MobileUiKit.MobilePosterFrame(ctx, 10f);
+            // Left compact poster thumbnail (clean, no play overlay)
+            FrameLayout posterBox = new MobileUiKit.MobilePosterFrame(ctx, 9f);
 
             TextView monogram = new TextView(ctx);
             monogram.setTextColor(AuraPalette.TERTIARY_LABEL);
-            AuraFonts.apply(monogram, 22f, 700, true, 0f);
+            AuraFonts.apply(monogram, 18f, 700, true, 0f);
             monogram.setGravity(Gravity.CENTER);
             posterBox.addView(monogram, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -839,36 +840,16 @@ public final class MobileProfilePanel extends LinearLayout {
             posterBox.addView(posterImg, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-            // Subtle dark glass scrim + center play ring
-            View playDisc = new View(ctx);
-            playDisc.setBackground(MobileUiKit.smoothSurface(
-                    AuraPalette.BG_VIDEO_GLASS,
-                    MobileUiKit.dp(ctx, 15),
-                    0x66FFFFFF,
-                    MobileUiKit.dp(ctx, 1)
-            ));
-            posterBox.addView(playDisc, new FrameLayout.LayoutParams(
-                    MobileUiKit.dp(ctx, 30), MobileUiKit.dp(ctx, 30), Gravity.CENTER));
-
-            MobileUiKit.PlayerIconView playIcon = new MobileUiKit.PlayerIconView(
-                    ctx, MobileUiKit.PlayerIconView.ICON_PLAY, 13f);
-            playIcon.setIconColor(Color.WHITE);
-            playIcon.setClickable(false);
-            playIcon.setFocusable(false);
-            playIcon.setBackground(null);
-            posterBox.addView(playIcon, new FrameLayout.LayoutParams(
-                    MobileUiKit.dp(ctx, 28), MobileUiKit.dp(ctx, 28), Gravity.CENTER));
-
             card.addView(posterBox, new LinearLayout.LayoutParams(
-                    MobileUiKit.dp(ctx, 64), MobileUiKit.dp(ctx, 92)));
+                    MobileUiKit.dp(ctx, 52), MobileUiKit.dp(ctx, 72)));
 
-            // Center Info Column
+            // Right Info Column (3 clean rows)
             LinearLayout infoCol = new LinearLayout(ctx);
             infoCol.setOrientation(VERTICAL);
             LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             infoLp.leftMargin = MobileUiKit.dp(ctx, 12);
-            infoLp.rightMargin = MobileUiKit.dp(ctx, 4);
+            infoLp.rightMargin = MobileUiKit.dp(ctx, 2);
 
             LinearLayout topRow = new LinearLayout(ctx);
             topRow.setOrientation(HORIZONTAL);
@@ -883,67 +864,58 @@ public final class MobileProfilePanel extends LinearLayout {
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
             MobileUiKit.PlayerIconView deleteBtn = new MobileUiKit.PlayerIconView(
-                    ctx, MobileUiKit.PlayerIconView.ICON_TRASH, 15f);
-            deleteBtn.setIconColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+                    ctx, MobileUiKit.PlayerIconView.ICON_TRASH, 14.5f);
+            deleteBtn.setIconColor(AuraPalette.MUTED_LABEL);
             deleteBtn.setContentDescription("删除记录");
             topRow.addView(deleteBtn, new LinearLayout.LayoutParams(
-                    MobileUiKit.dp(ctx, 30), MobileUiKit.dp(ctx, 30)));
+                    MobileUiKit.dp(ctx, 28), MobileUiKit.dp(ctx, 28)));
             infoCol.addView(topRow);
 
             TextView episodeTv = new TextView(ctx);
-            episodeTv.setTextColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
-            AuraFonts.apply(episodeTv, 12f, 600, false, 0f);
+            episodeTv.setTextColor(AuraPalette.SECONDARY_LABEL);
+            AuraFonts.apply(episodeTv, 12f, 400, false, 0f);
             episodeTv.setSingleLine(true);
             episodeTv.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams epLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            epLp.topMargin = MobileUiKit.dp(ctx, 2);
+            epLp.topMargin = MobileUiKit.dp(ctx, 3);
             infoCol.addView(episodeTv, epLp);
 
-            // Slim weight-based progress bar (rotation-safe)
+            // Row 3: Slim progress bar + concise time/status
+            LinearLayout progressRow = new LinearLayout(ctx);
+            progressRow.setOrientation(HORIZONTAL);
+            progressRow.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams prLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            prLp.topMargin = MobileUiKit.dp(ctx, 9);
+
             LinearLayout progressTrack = new LinearLayout(ctx);
             progressTrack.setOrientation(HORIZONTAL);
             progressTrack.setWeightSum(1000f);
             progressTrack.setBackground(MobileUiKit.smoothSurface(
-                    AuraPalette.FILL_STRONG, MobileUiKit.dp(ctx, 2), 0, 0f));
+                    AuraPalette.FILL_STRONG, MobileUiKit.dp(ctx, 1.5f), 0, 0f));
             View progressFill = new View(ctx);
             progressFill.setBackground(MobileUiKit.smoothSurface(
-                    MobileUiKit.COLOR_ACCENT, MobileUiKit.dp(ctx, 2), 0, 0f));
+                    MobileUiKit.COLOR_ACCENT, MobileUiKit.dp(ctx, 1.5f), 0, 0f));
             progressTrack.addView(progressFill, new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.MATCH_PARENT, 0f));
             LinearLayout.LayoutParams ptLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, MobileUiKit.dp(ctx, 3.5f));
-            ptLp.topMargin = MobileUiKit.dp(ctx, 8);
-            infoCol.addView(progressTrack, ptLp);
+                    0, MobileUiKit.dp(ctx, 3f), 1f);
+            ptLp.rightMargin = MobileUiKit.dp(ctx, 8);
+            progressRow.addView(progressTrack, ptLp);
 
-            // Bottom meta + Resume pill
-            LinearLayout bottomRow = new LinearLayout(ctx);
-            bottomRow.setOrientation(HORIZONTAL);
-            bottomRow.setGravity(Gravity.CENTER_VERTICAL);
-            LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            brLp.topMargin = MobileUiKit.dp(ctx, 8);
+            TextView timeTv = new TextView(ctx);
+            timeTv.setTextColor(AuraPalette.MUTED_LABEL);
+            AuraFonts.apply(timeTv, 11f, 400, false, 0f);
+            timeTv.setSingleLine(true);
+            progressRow.addView(timeTv, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-            TextView metaTv = new TextView(ctx);
-            metaTv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
-            AuraFonts.apply(metaTv, 11f, 400, false, 0f);
-            metaTv.setSingleLine(true);
-            metaTv.setEllipsize(TextUtils.TruncateAt.END);
-            bottomRow.addView(metaTv, new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-            TextView resumePill = MobileUiKit.makeTag(ctx, "继续播放", MobileUiKit.COLOR_ACCENT_BRIGHT);
-            AuraFonts.apply(resumePill, 10.5f, 600, false, 0f);
-            LinearLayout.LayoutParams rpLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rpLp.leftMargin = MobileUiKit.dp(ctx, 8);
-            bottomRow.addView(resumePill, rpLp);
-
-            infoCol.addView(bottomRow, brLp);
+            infoCol.addView(progressRow, prLp);
             card.addView(infoCol, infoLp);
 
             return new HistoryVH(card, posterImg, monogram, titleTv, episodeTv,
-                    progressTrack, progressFill, metaTv, resumePill, deleteBtn);
+                    progressTrack, progressFill, timeTv, deleteBtn);
         }
 
         @Override
@@ -953,25 +925,24 @@ public final class MobileProfilePanel extends LinearLayout {
             holder.titleTv.setText(title);
             holder.monogramTv.setText(title.isEmpty() ? "影" : title.substring(0, 1));
 
-            // Episode & position text
+            // Concise episode label
             String shortEp = extractShortEpisodeLabel(entry.episodeTitle, entry.episodeIndex);
-            String posSummary;
+            holder.episodeTv.setText(shortEp);
+
+            // Concise time / status text
+            String timeText;
             if (entry.isNearlyFinished()) {
-                posSummary = shortEp + " · 已看完";
-                holder.resumePill.setText("重新观看");
+                timeText = "已看完";
             } else if (entry.positionMs > 1000L && entry.durationMs > 0L) {
-                posSummary = "看到 " + shortEp + " · "
-                        + MobileUserStore.formatDuration(entry.positionMs)
+                timeText = MobileUserStore.formatDuration(entry.positionMs)
                         + " / " + MobileUserStore.formatDuration(entry.durationMs);
-                holder.resumePill.setText("继续播放");
             } else if (entry.positionMs > 1000L) {
-                posSummary = "看到 " + shortEp + " · " + MobileUserStore.formatDuration(entry.positionMs);
-                holder.resumePill.setText("继续播放");
+                timeText = MobileUserStore.formatDuration(entry.positionMs);
             } else {
-                posSummary = "上次观看 " + shortEp;
-                holder.resumePill.setText("继续播放");
+                String relTime = MobileUserStore.formatRelativeTime(entry.updatedAt);
+                timeText = !TextUtils.isEmpty(relTime) ? relTime : "未开始";
             }
-            holder.episodeTv.setText(posSummary);
+            holder.timeTv.setText(timeText);
 
             // Progress bar fraction (weight-based, stays exact across rotation)
             final float fraction = entry.durationMs > 0L
@@ -983,14 +954,6 @@ public final class MobileProfilePanel extends LinearLayout {
                 lp.weight = fraction * 1000f;
                 holder.progressFill.setLayoutParams(lp);
             }
-
-            List<String> metaParts = new ArrayList<>();
-            String relTime = MobileUserStore.formatRelativeTime(entry.updatedAt);
-            if (!TextUtils.isEmpty(relTime)) metaParts.add(relTime);
-            if (!TextUtils.isEmpty(entry.sourceName)) metaParts.add(entry.sourceName);
-            String siteName = entry.getSiteName();
-            if (!TextUtils.isEmpty(siteName)) metaParts.add(siteName);
-            holder.metaTv.setText(TextUtils.join(" · ", metaParts));
 
             loadPosterIfChanged(entry.getPosterUrl(), holder.posterImg);
 
@@ -1023,8 +986,7 @@ public final class MobileProfilePanel extends LinearLayout {
             final TextView episodeTv;
             final LinearLayout progressTrack;
             final View progressFill;
-            final TextView metaTv;
-            final TextView resumePill;
+            final TextView timeTv;
             final MobileUiKit.PlayerIconView deleteBtn;
 
             HistoryVH(View itemView,
@@ -1034,8 +996,7 @@ public final class MobileProfilePanel extends LinearLayout {
                       TextView episodeTv,
                       LinearLayout progressTrack,
                       View progressFill,
-                      TextView metaTv,
-                      TextView resumePill,
+                      TextView timeTv,
                       MobileUiKit.PlayerIconView deleteBtn) {
                 super(itemView);
                 this.posterImg = posterImg;
@@ -1044,8 +1005,7 @@ public final class MobileProfilePanel extends LinearLayout {
                 this.episodeTv = episodeTv;
                 this.progressTrack = progressTrack;
                 this.progressFill = progressFill;
-                this.metaTv = metaTv;
-                this.resumePill = resumePill;
+                this.timeTv = timeTv;
                 this.deleteBtn = deleteBtn;
             }
         }
