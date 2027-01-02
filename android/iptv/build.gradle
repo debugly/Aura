@@ -1,0 +1,61 @@
+plugins {
+    id 'com.android.application'
+}
+
+def releaseSigning = [
+    storeFile: providers.environmentVariable('ANDROID_KEYSTORE_FILE').orNull,
+    storePassword: providers.environmentVariable('ANDROID_KEYSTORE_PASSWORD').orNull,
+    keyAlias: providers.environmentVariable('ANDROID_KEY_ALIAS').orNull,
+    keyPassword: providers.environmentVariable('ANDROID_KEY_PASSWORD').orNull
+]
+def hasReleaseSigning = releaseSigning.values().every { it }
+if (!hasReleaseSigning && releaseSigning.values().any { it }) {
+    throw new GradleException('Android release signing requires all four ANDROID_KEY* environment variables.')
+}
+
+android {
+    namespace 'com.debugly.aura.iptv'
+    compileSdk 36
+    buildToolsVersion '35.0.0'
+
+    defaultConfig {
+        applicationId "com.debugly.aura.iptv"
+        minSdk 21
+        targetSdk 36
+        versionCode((project.findProperty("iptvVersionCode") ?: 100).toInteger())
+        versionName(project.findProperty("iptvVersionName") ?: "1.0.0")
+    }
+
+    if (hasReleaseSigning) {
+        signingConfigs {
+            release {
+                storeFile rootProject.file(releaseSigning.storeFile)
+                storePassword releaseSigning.storePassword
+                keyAlias releaseSigning.keyAlias
+                keyPassword releaseSigning.keyPassword
+                enableV1Signing = true
+                enableV2Signing = true
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            signingConfig hasReleaseSigning
+                    ? signingConfigs.release
+                    : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        abortOnError false
+    }
+}
