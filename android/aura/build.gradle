@@ -81,7 +81,11 @@ android {
 }
 
 dependencies {
-    implementation 'io.github.debugly:fsplayer:1.2.0-beta-5@aar'
+    if (findProject(':fsplayer') != null) {
+        implementation project(':fsplayer')
+    } else {
+        implementation 'io.github.debugly:fsplayer:1.2.0-beta-5@aar'
+    }
     implementation 'androidx.appcompat:appcompat:1.7.0'
     implementation 'androidx.recyclerview:recyclerview:1.3.2'
     implementation 'androidx.preference:preference:1.2.1'

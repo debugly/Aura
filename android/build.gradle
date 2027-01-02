@@ -29,3 +29,12 @@ allprojects {
         }
     }
 }
+
+if (findProject(':fsplayer') != null) {
+    project(':fsplayer') {
+        layout.buildDirectory.set(rootProject.layout.buildDirectory.dir('fsplayer'))
+        plugins.withId('com.android.library') {
+            android.externalNativeBuild.cmake.buildStagingDirectory = rootProject.file('build/fsplayer-native')
+        }
+    }
+}
