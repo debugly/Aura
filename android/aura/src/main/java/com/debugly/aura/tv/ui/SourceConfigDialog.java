@@ -371,6 +371,7 @@ public class SourceConfigDialog extends Dialog {
         LinearLayout activeHeader = new LinearLayout(ctx);
         activeHeader.setOrientation(LinearLayout.HORIZONTAL);
         activeHeader.setGravity(Gravity.CENTER_VERTICAL);
+        activeHeader.setMinimumHeight(TvUiKit.dp(ctx, 32));
 
         TextView activeTitle = new TextView(ctx);
         activeTitle.setText("当前已启用源");
@@ -391,6 +392,9 @@ public class SourceConfigDialog extends Dialog {
         activeHeader.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
 
         mClearActiveBtn = TvUiKit.makeDangerActionButton(ctx, "全部清空");
+        mClearActiveBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        mClearActiveBtn.setPadding(TvUiKit.dp(ctx, 11), TvUiKit.dp(ctx, 4.5f),
+                TvUiKit.dp(ctx, 11), TvUiKit.dp(ctx, 4.5f));
         mClearActiveBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -411,8 +415,8 @@ public class SourceConfigDialog extends Dialog {
         activeScroll.setFocusable(false);
         activeScroll.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         activeScroll.setBackground(TvUiKit.smoothRect(
-                AuraPalette.BG_SURFACE,
-                TvUiKit.dp(ctx, 12),
+                0x22787880,
+                TvUiKit.dp(ctx, 14),
                 AuraPalette.HAIRLINE,
                 TvUiKit.dp(ctx, 1)
         ));
@@ -437,6 +441,7 @@ public class SourceConfigDialog extends Dialog {
         LinearLayout historyHeader = new LinearLayout(ctx);
         historyHeader.setOrientation(LinearLayout.HORIZONTAL);
         historyHeader.setGravity(Gravity.CENTER_VERTICAL);
+        historyHeader.setMinimumHeight(TvUiKit.dp(ctx, 32));
 
         TextView historyTitle = new TextView(ctx);
         historyTitle.setText("历史订阅记录");
@@ -460,8 +465,8 @@ public class SourceConfigDialog extends Dialog {
         historyScroll.setFocusable(false);
         historyScroll.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         historyScroll.setBackground(TvUiKit.smoothRect(
-                AuraPalette.BG_SURFACE,
-                TvUiKit.dp(ctx, 12),
+                0x22787880,
+                TvUiKit.dp(ctx, 14),
                 AuraPalette.HAIRLINE,
                 TvUiKit.dp(ctx, 1)
         ));

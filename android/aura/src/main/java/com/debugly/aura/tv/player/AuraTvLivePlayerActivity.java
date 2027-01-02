@@ -467,27 +467,27 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         mChannelSelectorOverlay.setClipChildren(false);
         mChannelSelectorOverlay.setClipToPadding(false);
 
-        // Left Column: Channel Categories / Groups (168dp)
+        // Left Column: Channel Categories / Groups (112dp)
         LinearLayout groupCol = new LinearLayout(this);
         groupCol.setOrientation(LinearLayout.VERTICAL);
         groupCol.setBackgroundColor(Color.TRANSPARENT);
-        groupCol.setClipChildren(false);
-        groupCol.setClipToPadding(false);
-        int groupColPadH = TvUiKit.dp(this, 8);
+        groupCol.setClipChildren(true);
+        groupCol.setClipToPadding(true);
+        int groupColPadH = TvUiKit.dp(this, 5);
         groupCol.setPadding(groupColPadH, TvUiKit.dp(this, 18), groupColPadH, TvUiKit.dp(this, 14));
 
         TextView groupHeader = new TextView(this);
         groupHeader.setText("频道分类");
         groupHeader.setTextColor(TvUiKit.COLOR_TEXT_SECONDARY);
         AuraFonts.apply(groupHeader, 12.5f, 600, false, 0.01f);
-        groupHeader.setPadding(TvUiKit.dp(this, 12), 0, 0, TvUiKit.dp(this, 6));
+        groupHeader.setPadding(TvUiKit.dp(this, 10), 0, 0, TvUiKit.dp(this, 6));
         groupCol.addView(groupHeader);
 
         mGroupListView = new RecyclerView(this);
-        mGroupListView.setClipChildren(false);
+        mGroupListView.setClipChildren(true);
         mGroupListView.setClipToPadding(false);
         mGroupListView.setItemAnimator(null);
-        int groupListPad = TvUiKit.dp(this, 6);
+        int groupListPad = TvUiKit.dp(this, 5);
         mGroupListView.setPadding(groupListPad, groupListPad, groupListPad, groupListPad);
         mGroupListView.setLayoutManager(new LinearLayoutManager(this));
         mGroupAdapter = new GroupAdapter();
@@ -496,7 +496,7 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         mChannelSelectorOverlay.addView(groupCol, new LinearLayout.LayoutParams(
-                TvUiKit.dp(this, 168), ViewGroup.LayoutParams.MATCH_PARENT));
+                TvUiKit.dp(this, 112), ViewGroup.LayoutParams.MATCH_PARENT));
 
         // Subtle Hairline Vertical Divider
         View vDiv = new View(this);
@@ -507,23 +507,23 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         vDivLp.bottomMargin = TvUiKit.dp(this, 18);
         mChannelSelectorOverlay.addView(vDiv, vDivLp);
 
-        // Right Column: Channels in Selected Group (308dp)
+        // Right Column: Channels in Selected Group (212dp, ~1/3 narrower than 308dp)
         LinearLayout channelCol = new LinearLayout(this);
         channelCol.setOrientation(LinearLayout.VERTICAL);
-        channelCol.setClipChildren(false);
-        channelCol.setClipToPadding(false);
-        int chColPadH = TvUiKit.dp(this, 8);
+        channelCol.setClipChildren(true);
+        channelCol.setClipToPadding(true);
+        int chColPadH = TvUiKit.dp(this, 6);
         channelCol.setPadding(chColPadH, TvUiKit.dp(this, 18), chColPadH, TvUiKit.dp(this, 14));
 
         LinearLayout chHeaderRow = new LinearLayout(this);
         chHeaderRow.setOrientation(LinearLayout.HORIZONTAL);
         chHeaderRow.setGravity(Gravity.CENTER_VERTICAL);
-        chHeaderRow.setPadding(TvUiKit.dp(this, 12), 0, TvUiKit.dp(this, 12), TvUiKit.dp(this, 6));
+        chHeaderRow.setPadding(TvUiKit.dp(this, 10), 0, TvUiKit.dp(this, 10), TvUiKit.dp(this, 6));
 
         mSelectorGroupTitleLabel = new TextView(this);
         mSelectorGroupTitleLabel.setText("全部频道");
         mSelectorGroupTitleLabel.setTextColor(Color.WHITE);
-        AuraFonts.apply(mSelectorGroupTitleLabel, 16.5f, 600, true, -0.01f);
+        AuraFonts.apply(mSelectorGroupTitleLabel, 16f, 600, true, -0.01f);
         chHeaderRow.addView(mSelectorGroupTitleLabel, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -536,10 +536,10 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         channelCol.addView(chHeaderRow);
 
         mChannelListView = new RecyclerView(this);
-        mChannelListView.setClipChildren(false);
+        mChannelListView.setClipChildren(true);
         mChannelListView.setClipToPadding(false);
         mChannelListView.setItemAnimator(null);
-        int chListPadH = TvUiKit.dp(this, 8);
+        int chListPadH = TvUiKit.dp(this, 6);
         int chListPadV = TvUiKit.dp(this, 6);
         mChannelListView.setPadding(chListPadH, chListPadV, chListPadH, chListPadV);
         mChannelListView.setLayoutManager(new LinearLayoutManager(this));
@@ -549,7 +549,7 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         mChannelSelectorOverlay.addView(channelCol, new LinearLayout.LayoutParams(
-                TvUiKit.dp(this, 308), ViewGroup.LayoutParams.MATCH_PARENT));
+                TvUiKit.dp(this, 212), ViewGroup.LayoutParams.MATCH_PARENT));
 
         FrameLayout.LayoutParams drawerLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -638,6 +638,7 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
                 ViewGroup.LayoutParams.MATCH_PARENT, TvUiKit.dp(this, 1)));
 
         mSettingsScroll = new ScrollView(this);
+        mSettingsScroll.setClipChildren(true);
         mSettingsScroll.setClipToPadding(false);
         mSettingsContentContainer = new LinearLayout(this);
         mSettingsContentContainer.setOrientation(LinearLayout.VERTICAL);
@@ -1136,14 +1137,25 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         }
 
         mChannelSelectorOverlay.animate().cancel();
+        mChannelSelectorOverlay.setTranslationX(0f);
         mChannelSelectorOverlay.setAlpha(0f);
-        mChannelSelectorOverlay.setTranslationX(-TvUiKit.dp(this, 28));
         mChannelSelectorOverlay.setVisibility(View.VISIBLE);
+        if (mSurfaceView != null && mChannelSelectorOverlay.getParent() instanceof ViewGroup) {
+            ((ViewGroup) mChannelSelectorOverlay.getParent()).requestTransparentRegion(mSurfaceView);
+        }
         mChannelSelectorOverlay.animate()
                 .alpha(1f)
-                .translationX(0f)
-                .setDuration(220)
-                .setInterpolator(AuraPalette.drawer())
+                .setDuration(180)
+                .setInterpolator(AuraPalette.easeOut())
+                .withEndAction(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (mSurfaceView != null && mChannelSelectorOverlay.getParent() instanceof ViewGroup) {
+                            ((ViewGroup) mChannelSelectorOverlay.getParent()).requestTransparentRegion(mSurfaceView);
+                        }
+                        mChannelSelectorOverlay.invalidate();
+                    }
+                })
                 .start();
         TvSounds.playMove(this);
         scheduleChannelSelectorAutoHide();
@@ -1190,14 +1202,25 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
         hideChannelSelector();
         mSuppressSettingsTabFocusSwitch = true;
         mSettingsDrawerOverlay.animate().cancel();
+        mSettingsDrawerOverlay.setTranslationX(0f);
         mSettingsDrawerOverlay.setAlpha(0f);
-        mSettingsDrawerOverlay.setTranslationX(TvUiKit.dp(this, 28));
         mSettingsDrawerOverlay.setVisibility(View.VISIBLE);
+        if (mSurfaceView != null && mSettingsDrawerOverlay.getParent() instanceof ViewGroup) {
+            ((ViewGroup) mSettingsDrawerOverlay.getParent()).requestTransparentRegion(mSurfaceView);
+        }
         mSettingsDrawerOverlay.animate()
                 .alpha(1f)
-                .translationX(0f)
-                .setDuration(220)
-                .setInterpolator(AuraPalette.drawer())
+                .setDuration(180)
+                .setInterpolator(AuraPalette.easeOut())
+                .withEndAction(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (mSurfaceView != null && mSettingsDrawerOverlay.getParent() instanceof ViewGroup) {
+                            ((ViewGroup) mSettingsDrawerOverlay.getParent()).requestTransparentRegion(mSurfaceView);
+                        }
+                        mSettingsDrawerOverlay.invalidate();
+                    }
+                })
                 .start();
         TvSounds.playMove(this);
         switchSettingsTab(mActiveSettingsTab);
@@ -2321,7 +2344,7 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
             tv.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
             tv.setFocusable(true);
             tv.setClickable(true);
-            int padH = TvUiKit.dp(ctx, 12);
+            int padH = TvUiKit.dp(ctx, 10);
             int padV = TvUiKit.dp(ctx, 10);
             tv.setPadding(padH, padV, padH, padV);
             RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(
@@ -2476,7 +2499,7 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
             LinearLayout row = new LinearLayout(ctx);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            int padH = TvUiKit.dp(ctx, 12);
+            int padH = TvUiKit.dp(ctx, 10);
             int padV = TvUiKit.dp(ctx, 9);
             row.setPadding(padH, padV, padH, padV);
             RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(
@@ -2485,26 +2508,29 @@ public class AuraTvLivePlayerActivity extends Activity implements SurfaceHolder.
             row.setLayoutParams(lp);
 
             TextView numTv = new TextView(ctx);
-            numTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+            numTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
             numTv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-            numTv.setMinWidth(TvUiKit.dp(ctx, 40));
+            numTv.setMinWidth(TvUiKit.dp(ctx, 32));
             row.addView(numTv);
 
             TextView nameTv = new TextView(ctx);
-            nameTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+            nameTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
             nameTv.setSingleLine(true);
             nameTv.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            nameLp.leftMargin = TvUiKit.dp(ctx, 6);
+            nameLp.leftMargin = TvUiKit.dp(ctx, 5);
             row.addView(nameTv, nameLp);
 
             TextView liveDot = new TextView(ctx);
-            liveDot.setText("● 正在播放");
+            liveDot.setText("● 播放中");
             liveDot.setTextColor(TvUiKit.COLOR_LIVE_CYAN);
-            liveDot.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+            liveDot.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
             liveDot.setTypeface(AuraFonts.semiBold(ctx));
-            row.addView(liveDot);
+            LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            dotLp.leftMargin = TvUiKit.dp(ctx, 4);
+            row.addView(liveDot, dotLp);
 
             return new ChannelVH(row, numTv, nameTv, liveDot);
         }

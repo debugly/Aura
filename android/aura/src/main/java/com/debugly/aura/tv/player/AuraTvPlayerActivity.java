@@ -2949,14 +2949,25 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         boolean wasHidden = (mSidebarContainer.getVisibility() != View.VISIBLE);
         mSidebarContainer.animate().cancel();
         if (wasHidden) {
+            mSidebarContainer.setTranslationX(0f);
             mSidebarContainer.setAlpha(0f);
-            mSidebarContainer.setTranslationX(TvUiKit.dp(this, 24));
             mSidebarContainer.setVisibility(View.VISIBLE);
+            if (mSurfaceView != null && mSidebarContainer.getParent() instanceof ViewGroup) {
+                ((ViewGroup) mSidebarContainer.getParent()).requestTransparentRegion(mSurfaceView);
+            }
             mSidebarContainer.animate()
                     .alpha(1f)
-                    .translationX(0f)
-                    .setDuration(220)
-                    .setInterpolator(AuraPalette.drawer())
+                    .setDuration(180)
+                    .setInterpolator(AuraPalette.easeOut())
+                    .withEndAction(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (mSurfaceView != null && mSidebarContainer.getParent() instanceof ViewGroup) {
+                                ((ViewGroup) mSidebarContainer.getParent()).requestTransparentRegion(mSurfaceView);
+                            }
+                            mSidebarContainer.invalidate();
+                        }
+                    })
                     .start();
             TvSounds.playMove(this);
         }
