@@ -46,6 +46,9 @@ import com.debugly.aura.tv.model.TVBoxModels.VodItem;
 import com.debugly.aura.tv.server.AuraConfigHttpServer;
 import com.debugly.aura.tv.source.M3UParser;
 import com.debugly.aura.tv.source.TVBoxSourceManager;
+import com.debugly.aura.ui.AuraAmbientBackdrop;
+import com.debugly.aura.ui.AuraFonts;
+import com.debugly.aura.ui.AuraPalette;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -121,6 +124,7 @@ public class MobileSourceHubActivity extends Activity {
     private RecyclerView mPosterGrid;
     private GridLayoutManager mGridLayoutManager;
     private PosterAdapter mPosterAdapter;
+    private ScrollView mEmptyStateScroll;
     private LinearLayout mEmptyStateView;
     private TextView mEmptyTitleLabel;
     private TextView mEmptySubLabel;
@@ -157,9 +161,11 @@ public class MobileSourceHubActivity extends Activity {
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         MobileUiKit.setupTranslucentBackdropBars(this);
         mInsetTop = MobileUiKit.getStatusBarHeight(this);
+        mInsetBottom = MobileUiKit.getNavBarHeight(this);
 
         computeGridMetrics();
         setupUI();
+        applyAdaptiveLayoutMetrics();
         MobileUserStore.getInstance(this).addListener(mUserStoreListener);
         MobileDownloadManager.getInstance(this).addListener(mDownloadListener);
         updateProfileTabDownloadBadge();
@@ -255,9 +261,9 @@ public class MobileSourceHubActivity extends Activity {
             int catPadH = MobileUiKit.dp(this, 12);
             mCategoryScroll.setPadding(
                     mInsetLeft + catPadH,
-                    MobileUiKit.dp(this, 2),
+                    MobileUiKit.dp(this, 6),
                     mInsetRight + catPadH,
-                    MobileUiKit.dp(this, 10)
+                    MobileUiKit.dp(this, 8)
             );
         }
         if (mSearchContextBar != null) {
@@ -320,7 +326,7 @@ public class MobileSourceHubActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         mRootLayout = root;
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(MobileUiKit.COLOR_BG_CANVAS);
+        AuraAmbientBackdrop.attachTo(root);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
                 @Override
@@ -357,12 +363,12 @@ public class MobileSourceHubActivity extends Activity {
 
         mHomeTabPage = new LinearLayout(this);
         mHomeTabPage.setOrientation(LinearLayout.VERTICAL);
-        mHomeTabPage.setBackgroundColor(MobileUiKit.COLOR_BG_CANVAS);
+        mHomeTabPage.setBackgroundColor(Color.TRANSPARENT);
 
         // 1. Header Container (Top Bar + Expandable Search Bar)
         mHeaderContainer = new LinearLayout(this);
         mHeaderContainer.setOrientation(LinearLayout.VERTICAL);
-        mHeaderContainer.setBackgroundColor(MobileUiKit.COLOR_BG_SURFACE);
+        mHeaderContainer.setBackgroundColor(Color.TRANSPARENT);
         boolean land = MobileUiKit.isLandscape(this);
         mHeaderContainer.setPadding(
                 mInsetLeft + MobileUiKit.dp(this, land ? 16 : 14),
@@ -380,8 +386,7 @@ public class MobileSourceHubActivity extends Activity {
         mBrandTitleTv = new TextView(this);
         mBrandTitleTv.setText("Aura 影视库");
         mBrandTitleTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        mBrandTitleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
-        mBrandTitleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(mBrandTitleTv, 17f, 700, true, -0.015f);
         mBrandTitleTv.setSingleLine(true);
         mBrandTitleTv.setGravity(Gravity.CENTER_VERTICAL);
         mBrandTitleTv.setVisibility(land ? View.VISIBLE : View.GONE);
@@ -403,8 +408,8 @@ public class MobileSourceHubActivity extends Activity {
                 this,
                 "仓库 ▾",
                 MobileUiKit.COLOR_TEXT_SECONDARY,
-                MobileUiKit.COLOR_BG_ELEVATED,
-                MobileUiKit.COLOR_BORDER_SUBTLE
+                AuraPalette.FILL,
+                AuraPalette.HAIRLINE
         );
         mRepoChip.setVisibility(View.GONE);
         mRepoChip.setMaxWidth(MobileUiKit.dp(this, 108));
@@ -424,8 +429,7 @@ public class MobileSourceHubActivity extends Activity {
         mSiteChip = new TextView(this);
         mSiteChip.setText("影视库 ▾");
         mSiteChip.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        mSiteChip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
-        mSiteChip.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(mSiteChip, 17f, 700, true, -0.015f);
         mSiteChip.setSingleLine(true);
         mSiteChip.setEllipsize(TextUtils.TruncateAt.END);
         mSiteChip.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
@@ -454,9 +458,9 @@ public class MobileSourceHubActivity extends Activity {
         mSearchToggleBtn.setIconColor(MobileUiKit.COLOR_TEXT_PRIMARY);
         mSearchToggleBtn.setContentDescription("搜索");
         mSearchToggleBtn.setBackground(MobileUiKit.rippleRounded(
-                MobileUiKit.COLOR_BG_ELEVATED,
+                AuraPalette.FILL,
                 actionBtnRadius,
-                MobileUiKit.COLOR_BORDER_SUBTLE,
+                AuraPalette.HAIRLINE,
                 MobileUiKit.dp(this, 1)
         ));
         mSearchToggleBtn.setOnClickListener(new View.OnClickListener() {
@@ -474,9 +478,9 @@ public class MobileSourceHubActivity extends Activity {
         mLiveBtn.setIconColor(MobileUiKit.COLOR_LIVE_CYAN);
         mLiveBtn.setContentDescription("直播");
         mLiveBtn.setBackground(MobileUiKit.rippleRounded(
-                Color.parseColor("#1822D3EE"),
+                AuraPalette.LIVE_CYAN_SOFT,
                 actionBtnRadius,
-                Color.parseColor("#5522D3EE"),
+                AuraPalette.LIVE_CYAN_STROKE,
                 MobileUiKit.dp(this, 1)
         ));
         mLiveBtn.setVisibility(View.GONE);
@@ -490,8 +494,9 @@ public class MobileSourceHubActivity extends Activity {
         liveLp.leftMargin = MobileUiKit.dp(this, 8);
         mTopBarRow.addView(mLiveBtn, liveLp);
 
+        mTopBarRow.setMinimumHeight(actionBtnSize);
         mHeaderContainer.addView(mTopBarRow, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, actionBtnSize));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // 1b. Expandable Inline Search Bar Row (identical height to mTopBarRow to avoid layout shift)
         mSearchBarRow = new LinearLayout(this);
@@ -502,10 +507,10 @@ public class MobileSourceHubActivity extends Activity {
         LinearLayout searchBox = new LinearLayout(this);
         searchBox.setOrientation(LinearLayout.HORIZONTAL);
         searchBox.setGravity(Gravity.CENTER_VERTICAL);
-        searchBox.setBackground(MobileUiKit.roundedRect(
-                MobileUiKit.COLOR_BG_INPUT,
+        searchBox.setBackground(MobileUiKit.smoothSurface(
+                AuraPalette.FILL_INPUT,
                 actionBtnRadius,
-                MobileUiKit.COLOR_BORDER_SUBTLE,
+                AuraPalette.HAIRLINE,
                 MobileUiKit.dp(this, 1)
         ));
         searchBox.setPadding(MobileUiKit.dp(this, 12), 0, MobileUiKit.dp(this, 6), 0);
@@ -514,7 +519,7 @@ public class MobileSourceHubActivity extends Activity {
         mSearchInput.setHint("搜索影片、演员或导演…");
         mSearchInput.setHintTextColor(MobileUiKit.COLOR_TEXT_MUTED);
         mSearchInput.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        mSearchInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        AuraFonts.apply(mSearchInput, 14f, 400, false, 0f);
         mSearchInput.setSingleLine(true);
         mSearchInput.setGravity(Gravity.CENTER_VERTICAL);
         mSearchInput.setBackground(null);
@@ -550,8 +555,8 @@ public class MobileSourceHubActivity extends Activity {
 
         mSearchClearBtn = new TextView(this);
         mSearchClearBtn.setText("✕");
-        mSearchClearBtn.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
-        mSearchClearBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        mSearchClearBtn.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+        AuraFonts.apply(mSearchClearBtn, 13f, 600, false, 0f);
         mSearchClearBtn.setGravity(Gravity.CENTER);
         mSearchClearBtn.setVisibility(View.GONE);
         mSearchClearBtn.setPadding(MobileUiKit.dp(this, 8), 0,
@@ -572,7 +577,7 @@ public class MobileSourceHubActivity extends Activity {
         mSearchCancelBtn = new TextView(this);
         mSearchCancelBtn.setText("取消");
         mSearchCancelBtn.setTextColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
-        mSearchCancelBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        AuraFonts.apply(mSearchCancelBtn, 14f, 500, false, 0f);
         mSearchCancelBtn.setGravity(Gravity.CENTER_VERTICAL);
         mSearchCancelBtn.setPadding(MobileUiKit.dp(this, 12), 0,
                 MobileUiKit.dp(this, 4), 0);
@@ -584,17 +589,18 @@ public class MobileSourceHubActivity extends Activity {
         });
         mSearchBarRow.addView(mSearchCancelBtn, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        mSearchBarRow.setMinimumHeight(actionBtnSize);
         mHeaderContainer.addView(mSearchBarRow, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, actionBtnSize));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         mHomeTabPage.addView(mHeaderContainer);
 
         // 2. Category Capsule Bar
         mCategoryScroll = new HorizontalScrollView(this);
         mCategoryScroll.setHorizontalScrollBarEnabled(false);
-        mCategoryScroll.setBackgroundColor(MobileUiKit.COLOR_BG_SURFACE);
-        mCategoryScroll.setPadding(MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 2),
-                MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 10));
+        mCategoryScroll.setBackgroundColor(Color.TRANSPARENT);
+        mCategoryScroll.setPadding(MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 6),
+                MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 8));
         mCategoryScroll.setClipToPadding(false);
         mCategoryScroll.setVisibility(View.GONE);
 
@@ -604,24 +610,18 @@ public class MobileSourceHubActivity extends Activity {
         mCategoryScroll.addView(mCategoryContainer);
         mHomeTabPage.addView(mCategoryScroll);
 
-        // Subtle divider
-        View divider = new View(this);
-        divider.setBackgroundColor(MobileUiKit.COLOR_DIVIDER);
-        mHomeTabPage.addView(divider, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, MobileUiKit.dp(this, 1)));
-
         // Active search context bar (shown when viewing search results)
         mSearchContextBar = new LinearLayout(this);
         mSearchContextBar.setOrientation(LinearLayout.HORIZONTAL);
         mSearchContextBar.setGravity(Gravity.CENTER_VERTICAL);
-        mSearchContextBar.setBackgroundColor(Color.parseColor("#161D2B"));
+        mSearchContextBar.setBackgroundColor(Color.TRANSPARENT);
         mSearchContextBar.setPadding(MobileUiKit.dp(this, 14), MobileUiKit.dp(this, 8),
                 MobileUiKit.dp(this, 14), MobileUiKit.dp(this, 8));
         mSearchContextBar.setVisibility(View.GONE);
 
         mSearchContextLabel = new TextView(this);
         mSearchContextLabel.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
-        mSearchContextLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        AuraFonts.apply(mSearchContextLabel, 12.5f, 400, false, 0f);
         mSearchContextLabel.setSingleLine(true);
         mSearchContextLabel.setEllipsize(TextUtils.TruncateAt.END);
         mSearchContextBar.addView(mSearchContextLabel, new LinearLayout.LayoutParams(
@@ -630,8 +630,7 @@ public class MobileSourceHubActivity extends Activity {
         TextView clearSearchAction = new TextView(this);
         clearSearchAction.setText("返回频道");
         clearSearchAction.setTextColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
-        clearSearchAction.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        clearSearchAction.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(clearSearchAction, 12.5f, 600, false, 0f);
         clearSearchAction.setPadding(MobileUiKit.dp(this, 8), MobileUiKit.dp(this, 4),
                 MobileUiKit.dp(this, 4), MobileUiKit.dp(this, 4));
         clearSearchAction.setOnClickListener(new View.OnClickListener() {
@@ -648,7 +647,7 @@ public class MobileSourceHubActivity extends Activity {
 
         mPosterGrid = new RecyclerView(this);
         int gridPadH = MobileUiKit.dp(this, 10);
-        mPosterGrid.setPadding(gridPadH, MobileUiKit.dp(this, 10), gridPadH, MobileUiKit.dp(this, 20));
+        mPosterGrid.setPadding(gridPadH, MobileUiKit.dp(this, 10), gridPadH, MobileUiKit.dp(this, 16));
         mPosterGrid.setClipToPadding(false);
         mGridLayoutManager = new GridLayoutManager(this, mCurrentSpanCount);
         mGridLayoutManager.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
@@ -681,24 +680,25 @@ public class MobileSourceHubActivity extends Activity {
         contentFrame.addView(mPosterGrid, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Empty State View
+        // Empty State View (wrapped in ScrollView for compact landscape screens)
+        mEmptyStateScroll = new ScrollView(this);
+        mEmptyStateScroll.setFillViewport(true);
+        mEmptyStateScroll.setVisibility(View.GONE);
         mEmptyStateView = new LinearLayout(this);
         mEmptyStateView.setOrientation(LinearLayout.VERTICAL);
         mEmptyStateView.setGravity(Gravity.CENTER);
         int ePad = MobileUiKit.dp(this, 28);
         mEmptyStateView.setPadding(ePad, ePad, ePad, ePad);
-        mEmptyStateView.setVisibility(View.GONE);
 
         mEmptyTitleLabel = new TextView(this);
         mEmptyTitleLabel.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        mEmptyTitleLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
-        mEmptyTitleLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(mEmptyTitleLabel, 18f, 700, true, -0.01f);
         mEmptyTitleLabel.setGravity(Gravity.CENTER);
         mEmptyStateView.addView(mEmptyTitleLabel);
 
         mEmptySubLabel = new TextView(this);
         mEmptySubLabel.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
-        mEmptySubLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        AuraFonts.apply(mEmptySubLabel, 13.5f, 400, false, 0f);
         mEmptySubLabel.setGravity(Gravity.CENTER);
         mEmptySubLabel.setMaxWidth(MobileUiKit.dp(this, 360));
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
@@ -725,7 +725,9 @@ public class MobileSourceHubActivity extends Activity {
         mEmptyActionRow.addView(mEmptyCtaBtn);
         mEmptyStateView.addView(mEmptyActionRow, actLp);
 
-        contentFrame.addView(mEmptyStateView, new FrameLayout.LayoutParams(
+        mEmptyStateScroll.addView(mEmptyStateView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        contentFrame.addView(mEmptyStateScroll, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // Centered Loading Overlay
@@ -735,12 +737,7 @@ public class MobileSourceHubActivity extends Activity {
         mLoadingOverlay.setVisibility(View.GONE);
         mLoadingOverlay.setPadding(MobileUiKit.dp(this, 24), MobileUiKit.dp(this, 18),
                 MobileUiKit.dp(this, 24), MobileUiKit.dp(this, 18));
-        mLoadingOverlay.setBackground(MobileUiKit.roundedRect(
-                Color.parseColor("#CC131722"),
-                MobileUiKit.dp(this, 14),
-                MobileUiKit.COLOR_BORDER_SUBTLE,
-                MobileUiKit.dp(this, 1)
-        ));
+        mLoadingOverlay.setBackground(MobileUiKit.liquidGlass(this, mLoadingOverlay, 20f, true, false));
 
         mLoadingSpinner = new ProgressBar(this);
         mLoadingOverlay.addView(mLoadingSpinner, new LinearLayout.LayoutParams(
@@ -748,7 +745,7 @@ public class MobileSourceHubActivity extends Activity {
 
         mLoadingStatusLabel = new TextView(this);
         mLoadingStatusLabel.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
-        mLoadingStatusLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        AuraFonts.apply(mLoadingStatusLabel, 12.5f, 500, false, 0f);
         mLoadingStatusLabel.setGravity(Gravity.CENTER);
         mLoadingStatusLabel.setMaxWidth(MobileUiKit.dp(this, 240));
         LinearLayout.LayoutParams lsLp = new LinearLayout.LayoutParams(
@@ -811,11 +808,6 @@ public class MobileSourceHubActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         // 4. Bottom Tab Bar ("首页" & "我的")
-        View tabDivider = new View(this);
-        tabDivider.setBackgroundColor(MobileUiKit.COLOR_DIVIDER);
-        root.addView(tabDivider, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, MobileUiKit.dp(this, 1)));
-
         mBottomTabBar = buildBottomTabBar(land);
         root.addView(mBottomTabBar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -831,7 +823,7 @@ public class MobileSourceHubActivity extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackgroundColor(MobileUiKit.COLOR_BG_SURFACE);
+        bar.setBackgroundColor(Color.TRANSPARENT);
         bar.setPadding(
                 mInsetLeft + MobileUiKit.dp(this, 12),
                 MobileUiKit.dp(this, land ? 4 : 6),
@@ -851,13 +843,13 @@ public class MobileSourceHubActivity extends Activity {
             tabItem.setOrientation(land ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
             tabItem.setGravity(Gravity.CENTER);
             tabItem.setClickable(true);
-            tabItem.setPadding(MobileUiKit.dp(this, 8), MobileUiKit.dp(this, 3),
-                    MobileUiKit.dp(this, 8), MobileUiKit.dp(this, 3));
-            tabItem.setBackground(null);
+            tabItem.setPadding(MobileUiKit.dp(this, 8), MobileUiKit.dp(this, 4),
+                    MobileUiKit.dp(this, 8), MobileUiKit.dp(this, 4));
+            tabItem.setBackground(MobileUiKit.rippleSmooth(Color.TRANSPARENT, MobileUiKit.dp(this, 14), 0, 0f));
 
             FrameLayout iconPill = new FrameLayout(this);
             MobileUiKit.PlayerIconView iconView = new MobileUiKit.PlayerIconView(
-                    this, defaultIcons[i], 22f);
+                    this, defaultIcons[i], 21f);
             iconView.setClickable(false);
             iconView.setFocusable(false);
             iconView.setBackground(null);
@@ -865,18 +857,18 @@ public class MobileSourceHubActivity extends Activity {
                     MobileUiKit.dp(this, 26), MobileUiKit.dp(this, 26), Gravity.CENTER));
             if (i == TAB_PROFILE) {
                 mProfileTabBadgeDot = new View(this);
-                mProfileTabBadgeDot.setBackground(MobileUiKit.roundedRect(
+                mProfileTabBadgeDot.setBackground(MobileUiKit.smoothSurface(
                         MobileUiKit.COLOR_SUCCESS, MobileUiKit.dp(this, 4),
-                        MobileUiKit.COLOR_BG_SURFACE, MobileUiKit.dp(this, 1)));
+                        0xFF060810, MobileUiKit.dp(this, 1)));
                 mProfileTabBadgeDot.setVisibility(View.GONE);
                 FrameLayout.LayoutParams dotLp = new FrameLayout.LayoutParams(
                         MobileUiKit.dp(this, 8), MobileUiKit.dp(this, 8), Gravity.TOP | Gravity.END);
-                dotLp.topMargin = MobileUiKit.dp(this, 1);
-                dotLp.rightMargin = MobileUiKit.dp(this, 3);
+                dotLp.topMargin = MobileUiKit.dp(this, 2);
+                dotLp.rightMargin = MobileUiKit.dp(this, 8);
                 iconPill.addView(mProfileTabBadgeDot, dotLp);
             }
             tabItem.addView(iconPill, new LinearLayout.LayoutParams(
-                    MobileUiKit.dp(this, 34), MobileUiKit.dp(this, 28)));
+                    MobileUiKit.dp(this, 56), MobileUiKit.dp(this, 30)));
 
             TextView labelTv = new TextView(this);
             labelTv.setText(titles[i]);
@@ -941,16 +933,19 @@ public class MobileSourceHubActivity extends Activity {
                 }
                 mTabIcons[i].setIconColor(active
                         ? MobileUiKit.COLOR_ACCENT_BRIGHT
-                        : MobileUiKit.COLOR_TEXT_MUTED);
+                        : MobileUiKit.COLOR_TEXT_SECONDARY);
             }
             if (mTabIconPills[i] != null) {
-                mTabIconPills[i].setBackground(null);
+                mTabIconPills[i].setBackground(active
+                        ? MobileUiKit.smoothSurface(AuraPalette.BLUE_SOFT, MobileUiKit.dp(this, 15),
+                                AuraPalette.HAIRLINE, MobileUiKit.dp(this, 0.8f))
+                        : null);
             }
             if (mTabLabels[i] != null) {
                 mTabLabels[i].setTextColor(active
                         ? MobileUiKit.COLOR_ACCENT_BRIGHT
-                        : MobileUiKit.COLOR_TEXT_MUTED);
-                mTabLabels[i].setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+                        : MobileUiKit.COLOR_TEXT_SECONDARY);
+                mTabLabels[i].setTypeface(active ? AuraFonts.semiBold(this) : AuraFonts.medium(this));
             }
         }
     }
@@ -1059,6 +1054,18 @@ public class MobileSourceHubActivity extends Activity {
         mEmptySubLabel.setText(sub);
         mEmptyActionRow.setVisibility(showConfigCta ? View.VISIBLE : View.GONE);
         mEmptyStateView.setVisibility(View.VISIBLE);
+        if (mEmptyStateScroll != null) {
+            mEmptyStateScroll.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void hideEmptyState() {
+        if (mEmptyStateScroll != null) {
+            mEmptyStateScroll.setVisibility(View.GONE);
+        }
+        if (mEmptyStateView != null) {
+            mEmptyStateView.setVisibility(View.GONE);
+        }
     }
 
     private void applyLoadedConfig(TVBoxConfig config, boolean isSubRepo, boolean append, Site previousSite) {
@@ -1200,7 +1207,7 @@ public class MobileSourceHubActivity extends Activity {
                 } else if (mVodItems.isEmpty()) {
                     showEmptyState(site.name, "该分类暂无影片，可尝试点击上方其他频道", false);
                 } else {
-                    mEmptyStateView.setVisibility(View.GONE);
+                    hideEmptyState();
                 }
             }
         });
@@ -1238,7 +1245,7 @@ public class MobileSourceHubActivity extends Activity {
                             if (mVodItems.isEmpty()) {
                                 showEmptyState("未找到相关内容", "可以尝试切换顶部站点或更换关键词", false);
                             } else {
-                                mEmptyStateView.setVisibility(View.GONE);
+                                hideEmptyState();
                             }
                         }
                     });
@@ -1262,7 +1269,7 @@ public class MobileSourceHubActivity extends Activity {
                                         : "当前频道暂无影片";
                                 showEmptyState(site.name, sub, false);
                             } else {
-                                mEmptyStateView.setVisibility(View.GONE);
+                                hideEmptyState();
                             }
                         }
                     });
@@ -1386,12 +1393,12 @@ public class MobileSourceHubActivity extends Activity {
                 selected = mCategories.get(i - 1).typeId.equals(mSelectedCategoryId)
                         && TextUtils.isEmpty(mActiveSearchKeyword);
             }
-            chip.setTextColor(selected ? Color.WHITE : MobileUiKit.COLOR_TEXT_SECONDARY);
-            chip.setTypeface(selected ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            chip.setBackground(MobileUiKit.rippleRounded(
-                    selected ? MobileUiKit.COLOR_ACCENT : MobileUiKit.COLOR_BG_CHIP,
-                    MobileUiKit.dp(this, 16),
-                    selected ? MobileUiKit.COLOR_ACCENT_BRIGHT : MobileUiKit.COLOR_BORDER_SUBTLE,
+            chip.setTextColor(selected ? AuraPalette.ON_FOCUS : MobileUiKit.COLOR_TEXT_SECONDARY);
+            chip.setTypeface(selected ? AuraFonts.semiBold(this) : AuraFonts.medium(this));
+            chip.setBackground(MobileUiKit.rippleSmooth(
+                    selected ? AuraPalette.FOCUS : AuraPalette.FILL,
+                    MobileUiKit.dp(this, 17),
+                    selected ? 0x33FFFFFF : AuraPalette.HAIRLINE,
                     MobileUiKit.dp(this, 1)
             ));
         }
@@ -1468,8 +1475,7 @@ public class MobileSourceHubActivity extends Activity {
         TextView title = new TextView(this);
         title.setText("切换采集站点（共 " + cfg.sites.size() + " 个）");
         title.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(title, 16.5f, 700, true, -0.01f);
         content.addView(title);
 
         final LinearLayout listLayout = new LinearLayout(this);
@@ -1485,14 +1491,14 @@ public class MobileSourceHubActivity extends Activity {
             filterInput.setHint("快速筛选站点…");
             filterInput.setHintTextColor(MobileUiKit.COLOR_TEXT_MUTED);
             filterInput.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-            filterInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+            AuraFonts.apply(filterInput, 13.5f, 400, false, 0f);
             filterInput.setSingleLine(true);
             filterInput.setPadding(MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 9),
                     MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 9));
-            filterInput.setBackground(MobileUiKit.roundedRect(
-                    MobileUiKit.COLOR_BG_INPUT,
-                    MobileUiKit.dp(this, 10),
-                    MobileUiKit.COLOR_BORDER_SUBTLE,
+            filterInput.setBackground(MobileUiKit.smoothSurface(
+                    AuraPalette.FILL_INPUT,
+                    MobileUiKit.dp(this, 12),
+                    AuraPalette.HAIRLINE,
                     MobileUiKit.dp(this, 1)
             ));
             LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(
@@ -1518,20 +1524,19 @@ public class MobileSourceHubActivity extends Activity {
                     TextView row = new TextView(MobileSourceHubActivity.this);
                     String label = (isCurrent ? "✓  " : "") + s.name + (s.isJsonSupported() ? "" : " (非JSON)");
                     row.setText(label);
-                    row.setTextColor(isCurrent ? Color.WHITE : MobileUiKit.COLOR_TEXT_PRIMARY);
-                    row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-                    row.setTypeface(isCurrent ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+                    row.setTextColor(isCurrent ? MobileUiKit.COLOR_ACCENT_BRIGHT : MobileUiKit.COLOR_TEXT_PRIMARY);
+                    AuraFonts.apply(row, 14f, isCurrent ? 600 : 400, false, 0f);
                     row.setSingleLine(true);
                     row.setEllipsize(TextUtils.TruncateAt.END);
                     row.setPadding(MobileUiKit.dp(MobileSourceHubActivity.this, 14),
                             MobileUiKit.dp(MobileSourceHubActivity.this, 12),
                             MobileUiKit.dp(MobileSourceHubActivity.this, 14),
                             MobileUiKit.dp(MobileSourceHubActivity.this, 12));
-                    row.setBackground(MobileUiKit.rippleRounded(
-                            isCurrent ? MobileUiKit.COLOR_ACCENT : MobileUiKit.COLOR_BG_ELEVATED,
-                            MobileUiKit.dp(MobileSourceHubActivity.this, 10),
-                            isCurrent ? MobileUiKit.COLOR_ACCENT_BRIGHT : MobileUiKit.COLOR_BORDER_SUBTLE,
-                            MobileUiKit.dp(MobileSourceHubActivity.this, 1)
+                    row.setBackground(MobileUiKit.rippleSmooth(
+                            isCurrent ? AuraPalette.BLUE_SOFT : AuraPalette.FILL,
+                            MobileUiKit.dp(MobileSourceHubActivity.this, 12),
+                            isCurrent ? AuraPalette.BLUE : AuraPalette.HAIRLINE,
+                            MobileUiKit.dp(MobileSourceHubActivity.this, isCurrent ? 1.2f : 0.8f)
                     ));
                     row.setOnClickListener(new View.OnClickListener() {
                         @Override
@@ -1591,8 +1596,7 @@ public class MobileSourceHubActivity extends Activity {
         TextView title = new TextView(this);
         title.setText("切换子仓库");
         title.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(title, 16.5f, 700, true, -0.01f);
         content.addView(title);
 
         ScrollView scroll = new ScrollView(this);
@@ -1606,16 +1610,15 @@ public class MobileSourceHubActivity extends Activity {
             boolean isCurrent = (i == mCurrentRepoIndex);
             TextView row = new TextView(this);
             row.setText((isCurrent ? "✓  " : "") + repo.name);
-            row.setTextColor(isCurrent ? Color.WHITE : MobileUiKit.COLOR_TEXT_PRIMARY);
-            row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-            row.setTypeface(isCurrent ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            row.setTextColor(isCurrent ? MobileUiKit.COLOR_ACCENT_BRIGHT : MobileUiKit.COLOR_TEXT_PRIMARY);
+            AuraFonts.apply(row, 14f, isCurrent ? 600 : 400, false, 0f);
             row.setPadding(MobileUiKit.dp(this, 14), MobileUiKit.dp(this, 12),
                     MobileUiKit.dp(this, 14), MobileUiKit.dp(this, 12));
-            row.setBackground(MobileUiKit.rippleRounded(
-                    isCurrent ? MobileUiKit.COLOR_ACCENT : MobileUiKit.COLOR_BG_ELEVATED,
-                    MobileUiKit.dp(this, 10),
-                    isCurrent ? MobileUiKit.COLOR_ACCENT_BRIGHT : MobileUiKit.COLOR_BORDER_SUBTLE,
-                    MobileUiKit.dp(this, 1)
+            row.setBackground(MobileUiKit.rippleSmooth(
+                    isCurrent ? AuraPalette.BLUE_SOFT : AuraPalette.FILL,
+                    MobileUiKit.dp(this, 12),
+                    isCurrent ? AuraPalette.BLUE : AuraPalette.HAIRLINE,
+                    MobileUiKit.dp(this, isCurrent ? 1.2f : 0.8f)
             ));
             row.setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -1659,8 +1662,7 @@ public class MobileSourceHubActivity extends Activity {
         TextView title = new TextView(this);
         title.setText("选择直播源");
         title.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(title, 16.5f, 700, true, -0.01f);
         content.addView(title);
 
         ScrollView scroll = new ScrollView(this);
@@ -1673,25 +1675,36 @@ public class MobileSourceHubActivity extends Activity {
             row.setOrientation(LinearLayout.VERTICAL);
             row.setPadding(MobileUiKit.dp(this, 14), MobileUiKit.dp(this, 11),
                     MobileUiKit.dp(this, 14), MobileUiKit.dp(this, 11));
-            row.setBackground(MobileUiKit.rippleRounded(
-                    MobileUiKit.COLOR_BG_ELEVATED,
-                    MobileUiKit.dp(this, 10),
-                    MobileUiKit.COLOR_BORDER_SUBTLE,
-                    MobileUiKit.dp(this, 1)
+            row.setBackground(MobileUiKit.rippleSmooth(
+                    AuraPalette.FILL,
+                    MobileUiKit.dp(this, 12),
+                    AuraPalette.HAIRLINE,
+                    MobileUiKit.dp(this, 0.8f)
             ));
 
+            LinearLayout nameRow = new LinearLayout(this);
+            nameRow.setOrientation(LinearLayout.HORIZONTAL);
+            nameRow.setGravity(Gravity.CENTER_VERTICAL);
+
+            View dot = new View(this);
+            dot.setBackground(MobileUiKit.smoothSurface(AuraPalette.LIVE_CYAN, MobileUiKit.dp(this, 3.5f), 0, 0f));
+            LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(
+                    MobileUiKit.dp(this, 7), MobileUiKit.dp(this, 7));
+            dotLp.rightMargin = MobileUiKit.dp(this, 8);
+            nameRow.addView(dot, dotLp);
+
             TextView nameTv = new TextView(this);
-            nameTv.setText("●  " + live.name);
+            nameTv.setText(live.name);
             nameTv.setTextColor(MobileUiKit.COLOR_LIVE_CYAN);
-            nameTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-            nameTv.setTypeface(Typeface.DEFAULT_BOLD);
+            AuraFonts.apply(nameTv, 14.5f, 600, false, 0f);
             nameTv.setSingleLine(true);
-            row.addView(nameTv);
+            nameRow.addView(nameTv);
+            row.addView(nameRow);
 
             TextView urlTv = new TextView(this);
             urlTv.setText(live.url);
-            urlTv.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
-            urlTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            urlTv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+            AuraFonts.apply(urlTv, 11.5f, 400, false, 0f);
             urlTv.setSingleLine(true);
             urlTv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
             row.addView(urlTv);
@@ -1785,7 +1798,7 @@ public class MobileSourceHubActivity extends Activity {
 
     private void setLoading(boolean loading, String status) {
         if (loading) {
-            mEmptyStateView.setVisibility(View.GONE);
+            hideEmptyState();
             mLoadingStatusLabel.setText(!TextUtils.isEmpty(status) ? status : "加载中…");
             mLoadingOverlay.setVisibility(View.VISIBLE);
         } else {
@@ -1865,8 +1878,8 @@ public class MobileSourceHubActivity extends Activity {
                 footer.addView(pb, pbLp);
 
                 TextView label = new TextView(ctx);
-                label.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
-                label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+                label.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+                AuraFonts.apply(label, 12.5f, 500, false, 0f);
                 footer.addView(label);
                 return new FooterVH(footer, pb, label);
             }
@@ -1879,22 +1892,14 @@ public class MobileSourceHubActivity extends Activity {
             lp.setMargins(m, m, m, MobileUiKit.dp(ctx, 8));
             card.setLayoutParams(lp);
             card.setClickable(true);
-            card.setBackground(MobileUiKit.rippleRounded(Color.TRANSPARENT, MobileUiKit.dp(ctx, 10), 0, 0));
+            card.setBackground(MobileUiKit.rippleSmooth(Color.TRANSPARENT, MobileUiKit.dp(ctx, 12), 0, 0f));
 
-            // 2:3 Poster Frame
-            FrameLayout posterBox = new FrameLayout(ctx);
-            posterBox.setBackground(MobileUiKit.roundedRect(
-                    MobileUiKit.COLOR_BG_ELEVATED,
-                    MobileUiKit.dp(ctx, 10),
-                    MobileUiKit.COLOR_BORDER_SUBTLE,
-                    MobileUiKit.dp(ctx, 0.8f)
-            ));
-            MobileUiKit.clipToRoundedRect(posterBox, MobileUiKit.dp(ctx, 10));
+            // 2:3 Poster Frame (Aerial continuous-corner card with top-layer inner rim)
+            FrameLayout posterBox = new MobileUiKit.MobilePosterFrame(ctx, 12f);
 
             TextView monogram = new TextView(ctx);
-            monogram.setTextColor(Color.parseColor("#3E4A66"));
-            monogram.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f);
-            monogram.setTypeface(Typeface.DEFAULT_BOLD);
+            monogram.setTextColor(AuraPalette.TERTIARY_LABEL);
+            AuraFonts.apply(monogram, 26f, 700, true, 0f);
             monogram.setGravity(Gravity.CENTER);
             posterBox.addView(monogram, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -1907,15 +1912,14 @@ public class MobileSourceHubActivity extends Activity {
             // Bottom gradient scrim for remark readability
             View bottomScrim = new View(ctx);
             bottomScrim.setBackground(MobileUiKit.verticalGradient(
-                    Color.TRANSPARENT, Color.parseColor("#C8000000"), 0f));
+                    Color.TRANSPARENT, 0xCC000000, 0f));
             posterBox.addView(bottomScrim, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, MobileUiKit.dp(ctx, 42), Gravity.BOTTOM));
 
             // Bottom-right crisp remark text
             TextView remarkTv = new TextView(ctx);
-            remarkTv.setTextColor(Color.parseColor("#F1F5F9"));
-            remarkTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-            remarkTv.setTypeface(Typeface.DEFAULT_BOLD);
+            remarkTv.setTextColor(AuraPalette.FOCUS);
+            AuraFonts.apply(remarkTv, 10.5f, 600, false, 0f);
             remarkTv.setSingleLine(true);
             remarkTv.setEllipsize(TextUtils.TruncateAt.END);
             remarkTv.setPadding(MobileUiKit.dp(ctx, 6), MobileUiKit.dp(ctx, 2),
@@ -1931,8 +1935,7 @@ public class MobileSourceHubActivity extends Activity {
             // Title below poster
             TextView titleTv = new TextView(ctx);
             titleTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-            titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-            titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+            AuraFonts.apply(titleTv, 12.5f, 600, false, -0.005f);
             titleTv.setSingleLine(true);
             titleTv.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
@@ -1944,8 +1947,8 @@ public class MobileSourceHubActivity extends Activity {
 
             // Subtle meta subtitle
             TextView subTv = new TextView(ctx);
-            subTv.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
-            subTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+            subTv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+            AuraFonts.apply(subTv, 10.5f, 400, false, 0f);
             subTv.setSingleLine(true);
             subTv.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(

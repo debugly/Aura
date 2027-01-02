@@ -25,6 +25,9 @@ import android.widget.Toast;
 
 import com.debugly.aura.remote.TvApkInstaller;
 import com.debugly.aura.remote.TvApkInstaller.InstallSnapshot;
+import com.debugly.aura.ui.AuraAmbientBackdrop;
+import com.debugly.aura.ui.AuraFonts;
+import com.debugly.aura.ui.AuraPalette;
 
 /**
  * TV-friendly overlay Activity shown while receiving, verifying, and installing
@@ -57,6 +60,8 @@ public final class TvApkInstallActivity extends Activity implements TvApkInstall
                 WindowManager.LayoutParams.FLAG_FULLSCREEN
         );
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        TvSounds.init(this);
+        AuraAmbientBackdrop.ensureGenerated();
 
         buildUI();
         render(TvApkInstaller.getInstance(this).getSnapshot());
@@ -105,19 +110,14 @@ public final class TvApkInstallActivity extends Activity implements TvApkInstall
 
     private void buildUI() {
         FrameLayout backdrop = new FrameLayout(this);
-        backdrop.setBackgroundColor(Color.parseColor("#CC090B10"));
+        backdrop.setBackgroundColor(0x8A000000);
         backdrop.setClipChildren(false);
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setClipChildren(false);
         box.setClipToPadding(false);
-        box.setBackground(TvUiKit.roundedRect(
-                Color.parseColor("#181C26"),
-                TvUiKit.dp(this, 16),
-                Color.parseColor("#354057"),
-                TvUiKit.dp(this, 1.5f)
-        ));
+        box.setBackground(TvUiKit.glassPanel(this, box, 24f, false, true));
         int padH = TvUiKit.dp(this, 28);
         int padV = TvUiKit.dp(this, 24);
         box.setPadding(padH, padV, padH, padV);
@@ -130,8 +130,7 @@ public final class TvApkInstallActivity extends Activity implements TvApkInstall
         TextView titleTv = new TextView(this);
         titleTv.setText("远程安装 APK");
         titleTv.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
-        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f);
-        titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(titleTv, 21f, 600, true, -0.01f);
         headerRow.addView(titleTv, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -150,10 +149,10 @@ public final class TvApkInstallActivity extends Activity implements TvApkInstall
         LinearLayout infoCard = new LinearLayout(this);
         infoCard.setOrientation(LinearLayout.HORIZONTAL);
         infoCard.setGravity(Gravity.CENTER_VERTICAL);
-        infoCard.setBackground(TvUiKit.roundedRect(
-                Color.parseColor("#121620"),
-                TvUiKit.dp(this, 12),
-                Color.parseColor("#2A3346"),
+        infoCard.setBackground(TvUiKit.smoothRect(
+                AuraPalette.FILL,
+                TvUiKit.dp(this, 14),
+                AuraPalette.HAIRLINE,
                 TvUiKit.dp(this, 1)
         ));
         int cardPad = TvUiKit.dp(this, 16);
@@ -163,10 +162,10 @@ public final class TvApkInstallActivity extends Activity implements TvApkInstall
         icLp.topMargin = TvUiKit.dp(this, 18);
 
         FrameLayout iconContainer = new FrameLayout(this);
-        iconContainer.setBackground(TvUiKit.roundedRect(
-                Color.parseColor("#1E2534"),
-                TvUiKit.dp(this, 12),
-                Color.parseColor("#323D54"),
+        iconContainer.setBackground(TvUiKit.smoothRect(
+                AuraPalette.BG_ELEVATED,
+                TvUiKit.dp(this, 14),
+                AuraPalette.HAIRLINE_STRONG,
                 TvUiKit.dp(this, 1)
         ));
         int iconSize = TvUiKit.dp(this, 56);
@@ -174,7 +173,7 @@ public final class TvApkInstallActivity extends Activity implements TvApkInstall
         mAppIconPlaceholder.setText("APK");
         mAppIconPlaceholder.setTextColor(TvUiKit.COLOR_ACCENT_BRIGHT);
         mAppIconPlaceholder.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-        mAppIconPlaceholder.setTypeface(Typeface.DEFAULT_BOLD);
+        mAppIconPlaceholder.setTypeface(AuraFonts.bold(this));
         mAppIconPlaceholder.setGravity(Gravity.CENTER);
         iconContainer.addView(mAppIconPlaceholder, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -198,7 +197,7 @@ public final class TvApkInstallActivity extends Activity implements TvApkInstall
         mAppNameTv = new TextView(this);
         mAppNameTv.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
         mAppNameTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
-        mAppNameTv.setTypeface(Typeface.DEFAULT_BOLD);
+        mAppNameTv.setTypeface(AuraFonts.semiBold(this));
         mAppNameTv.setSingleLine(true);
         mAppNameTv.setEllipsize(TextUtils.TruncateAt.END);
         metaCol.addView(mAppNameTv);
@@ -206,6 +205,7 @@ public final class TvApkInstallActivity extends Activity implements TvApkInstall
         mPkgMetaTv = new TextView(this);
         mPkgMetaTv.setTextColor(TvUiKit.COLOR_TEXT_SECONDARY);
         mPkgMetaTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        mPkgMetaTv.setTypeface(AuraFonts.regular(this));
         mPkgMetaTv.setSingleLine(true);
         mPkgMetaTv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         LinearLayout.LayoutParams pmLp = new LinearLayout.LayoutParams(
@@ -216,6 +216,7 @@ public final class TvApkInstallActivity extends Activity implements TvApkInstall
         mSourceTv = new TextView(this);
         mSourceTv.setTextColor(TvUiKit.COLOR_TEXT_MUTED);
         mSourceTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        mSourceTv.setTypeface(AuraFonts.regular(this));
         mSourceTv.setSingleLine(true);
         LinearLayout.LayoutParams srcLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -229,12 +230,13 @@ public final class TvApkInstallActivity extends Activity implements TvApkInstall
         mWarningTv = new TextView(this);
         mWarningTv.setTextColor(TvUiKit.COLOR_WARNING);
         mWarningTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        mWarningTv.setTypeface(AuraFonts.medium(this));
         mWarningTv.setPadding(TvUiKit.dp(this, 12), TvUiKit.dp(this, 9),
                 TvUiKit.dp(this, 12), TvUiKit.dp(this, 9));
-        mWarningTv.setBackground(TvUiKit.roundedRect(
-                Color.parseColor("#24FF9F0A"),
-                TvUiKit.dp(this, 8),
-                Color.parseColor("#66FF9F0A"),
+        mWarningTv.setBackground(TvUiKit.smoothRect(
+                AuraPalette.ORANGE_SOFT,
+                TvUiKit.dp(this, 10),
+                AuraPalette.ORANGE_STROKE,
                 TvUiKit.dp(this, 1)
         ));
         mWarningTv.setVisibility(View.GONE);
@@ -263,6 +265,7 @@ public final class TvApkInstallActivity extends Activity implements TvApkInstall
         mStatusTv = new TextView(this);
         mStatusTv.setTextColor(TvUiKit.COLOR_TEXT_SECONDARY);
         mStatusTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        mStatusTv.setTypeface(AuraFonts.regular(this));
         statusRow.addView(mStatusTv, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -301,7 +304,7 @@ public final class TvApkInstallActivity extends Activity implements TvApkInstall
     private Drawable buildProgressDrawable() {
         float r = TvUiKit.dp(this, 4);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.parseColor("#252D3D"));
+        bg.setColor(AuraPalette.FILL);
         bg.setCornerRadius(r);
 
         GradientDrawable fill = new GradientDrawable();
@@ -446,6 +449,7 @@ public final class TvApkInstallActivity extends Activity implements TvApkInstall
             cancelBtn.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
+                    TvSounds.playBack(TvApkInstallActivity.this);
                     TvApkInstaller.getInstance(TvApkInstallActivity.this).cancelActive();
                     finish();
                 }
@@ -457,6 +461,7 @@ public final class TvApkInstallActivity extends Activity implements TvApkInstall
             grantBtn.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
+                    TvSounds.playSelect(TvApkInstallActivity.this);
                     boolean opened = TvApkInstaller.openUnknownSourcesSettings(TvApkInstallActivity.this);
                     if (!opened) {
                         Toast.makeText(TvApkInstallActivity.this,
@@ -472,6 +477,7 @@ public final class TvApkInstallActivity extends Activity implements TvApkInstall
             closeBtn.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
+                    TvSounds.playBack(TvApkInstallActivity.this);
                     finish();
                 }
             });
@@ -484,6 +490,7 @@ public final class TvApkInstallActivity extends Activity implements TvApkInstall
             closeBtn.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
+                    TvSounds.playBack(TvApkInstallActivity.this);
                     finish();
                 }
             });
@@ -507,6 +514,6 @@ public final class TvApkInstallActivity extends Activity implements TvApkInstall
         badge.setTextColor(tintColor);
         int bg = Color.argb(38, Color.red(tintColor), Color.green(tintColor), Color.blue(tintColor));
         int border = Color.argb(95, Color.red(tintColor), Color.green(tintColor), Color.blue(tintColor));
-        badge.setBackground(TvUiKit.roundedRect(bg, TvUiKit.dp(this, 5), border, TvUiKit.dp(this, 1)));
+        badge.setBackground(TvUiKit.smoothRect(bg, TvUiKit.dp(this, 6), border, TvUiKit.dp(this, 1)));
     }
 }

@@ -5,7 +5,6 @@ import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
-import android.graphics.Typeface;
 import android.net.Uri;
 import android.text.TextUtils;
 import android.util.TypedValue;
@@ -13,11 +12,14 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import com.debugly.aura.mobile.MobileUiKit;
 import com.debugly.aura.remote.PairedDeviceStore.PairedDevice;
+import com.debugly.aura.ui.AuraFonts;
+import com.debugly.aura.ui.AuraPalette;
 
 import java.io.File;
 import java.util.List;
@@ -42,14 +44,9 @@ public final class RemoteCastHelper {
         btn.setGravity(Gravity.CENTER_VERTICAL);
         btn.setClickable(true);
         btn.setContentDescription("投屏到已连接设备");
-        btn.setPadding(MobileUiKit.dp(ctx, 9), MobileUiKit.dp(ctx, 5),
-                MobileUiKit.dp(ctx, 10), MobileUiKit.dp(ctx, 5));
-        btn.setBackground(MobileUiKit.rippleRounded(
-                Color.parseColor("#66000000"),
-                MobileUiKit.dp(ctx, 14),
-                Color.parseColor("#44FFFFFF"),
-                MobileUiKit.dp(ctx, 1)
-        ));
+        btn.setPadding(MobileUiKit.dp(ctx, 10), MobileUiKit.dp(ctx, 6),
+                MobileUiKit.dp(ctx, 11), MobileUiKit.dp(ctx, 6));
+        btn.setBackground(MobileUiKit.overlayGlassDrawable(ctx, 16f));
 
         MobileUiKit.PlayerIconView icon = new MobileUiKit.PlayerIconView(
                 ctx, MobileUiKit.PlayerIconView.ICON_CAST, 14f);
@@ -63,8 +60,7 @@ public final class RemoteCastHelper {
         TextView label = new TextView(ctx);
         label.setText("投屏");
         label.setTextColor(Color.WHITE);
-        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        label.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(label, 12f, 600, false, 0f);
         label.setSingleLine(true);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -159,14 +155,13 @@ public final class RemoteCastHelper {
         TextView titleTv = new TextView(activity);
         titleTv.setText("尚未配对远程设备");
         titleTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f);
-        titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(titleTv, 17f, 700, true, -0.01f);
         sheet.addView(titleTv);
 
         TextView descTv = new TextView(activity);
         descTv.setText("请先扫描电视或 Mac 个人中心「远程控制」里的二维码，配对成功后将自动把当前内容推送播放。");
         descTv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
-        descTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        AuraFonts.apply(descTv, 13.5f, 400, false, 0f);
         LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         dLp.topMargin = MobileUiKit.dp(activity, 8);
@@ -224,14 +219,13 @@ public final class RemoteCastHelper {
         TextView title = new TextView(activity);
         title.setText("投屏到已配对设备");
         title.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(title, 17f, 700, true, -0.01f);
         headerRow.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         final Dialog dialog = MobileUiKit.createBottomSheetDialog(activity, sheet, 0.72f);
 
         TextView scanMoreBtn = MobileUiKit.makeIconChip(activity, "+ 扫码添加",
-                MobileUiKit.COLOR_ACCENT_BRIGHT, Color.parseColor("#1E0A84FF"), Color.parseColor("#5547B2FF"));
+                MobileUiKit.COLOR_ACCENT_BRIGHT, AuraPalette.BLUE_SOFT, 0x555AC8FA);
         scanMoreBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -244,12 +238,16 @@ public final class RemoteCastHelper {
 
         TextView sub = new TextView(activity);
         sub.setText("选择目标设备，推送当前播放源（自动适配本地离线与在线网络源）");
-        sub.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
-        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        sub.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+        AuraFonts.apply(sub, 12f, 400, false, 0f);
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         subLp.topMargin = MobileUiKit.dp(activity, 4);
         sheet.addView(sub, subLp);
+
+        ScrollView scroll = new ScrollView(activity);
+        LinearLayout listCol = new LinearLayout(activity);
+        listCol.setOrientation(LinearLayout.VERTICAL);
 
         for (int i = 0; i < devices.size(); i++) {
             final PairedDevice dev = devices.get(i);
@@ -259,10 +257,10 @@ public final class RemoteCastHelper {
             row.setClickable(true);
             row.setPadding(MobileUiKit.dp(activity, 13), MobileUiKit.dp(activity, 12),
                     MobileUiKit.dp(activity, 13), MobileUiKit.dp(activity, 12));
-            row.setBackground(MobileUiKit.rippleRounded(
-                    MobileUiKit.COLOR_BG_ELEVATED,
-                    MobileUiKit.dp(activity, 11),
-                    i == 0 ? Color.parseColor("#6622D3EE") : MobileUiKit.COLOR_BORDER_SUBTLE,
+            row.setBackground(MobileUiKit.rippleSmooth(
+                    AuraPalette.FILL,
+                    MobileUiKit.dp(activity, 13),
+                    i == 0 ? AuraPalette.LIVE_CYAN_STROKE : AuraPalette.HAIRLINE,
                     MobileUiKit.dp(activity, 1)
             ));
 
@@ -279,14 +277,13 @@ public final class RemoteCastHelper {
             TextView nTv = new TextView(activity);
             nTv.setText(dev.name);
             nTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-            nTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-            nTv.setTypeface(Typeface.DEFAULT_BOLD);
+            AuraFonts.apply(nTv, 14.5f, 600, false, 0f);
             col.addView(nTv);
 
             TextView aTv = new TextView(activity);
             aTv.setText(dev.addressLabel() + " · " + dev.platformLabel());
-            aTv.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
-            aTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            aTv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+            AuraFonts.apply(aTv, 11.5f, 400, false, 0f);
             LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             aLp.topMargin = MobileUiKit.dp(activity, 2);
@@ -296,8 +293,7 @@ public final class RemoteCastHelper {
             TextView arrow = new TextView(activity);
             arrow.setText("推送 ›");
             arrow.setTextColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
-            arrow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-            arrow.setTypeface(Typeface.DEFAULT_BOLD);
+            AuraFonts.apply(arrow, 13f, 600, false, 0f);
             row.addView(arrow);
 
             row.setOnClickListener(new View.OnClickListener() {
@@ -310,9 +306,15 @@ public final class RemoteCastHelper {
 
             LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rLp.topMargin = MobileUiKit.dp(activity, i == 0 ? 14 : 9);
-            sheet.addView(row, rLp);
+            rLp.topMargin = MobileUiKit.dp(activity, i == 0 ? 4 : 9);
+            listCol.addView(row, rLp);
         }
+
+        scroll.addView(listCol);
+        LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        scLp.topMargin = MobileUiKit.dp(activity, 10);
+        sheet.addView(scroll, scLp);
 
         dialog.show();
     }

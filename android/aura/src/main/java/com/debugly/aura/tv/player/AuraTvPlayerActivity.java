@@ -38,7 +38,6 @@ import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
@@ -58,7 +57,10 @@ import com.debugly.aura.tv.model.TVBoxModels.PlaySource;
 import com.debugly.aura.tv.model.TVBoxModels.PlaylistItemMeta;
 import com.debugly.aura.tv.source.TVBoxSourceManager;
 import com.debugly.aura.tv.ui.TvDownloadEpisodesDialog;
+import com.debugly.aura.tv.ui.TvSounds;
 import com.debugly.aura.tv.ui.TvUiKit;
+import com.debugly.aura.ui.AuraFonts;
+import com.debugly.aura.ui.AuraPalette;
 import com.debugly.fsplayer.player.FSHudView;
 import com.debugly.fsplayer.player.FSPlayer;
 import com.debugly.fsplayer.player.FSSubtitlePreference;
@@ -135,7 +137,7 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
     private SurfaceHolder mSurfaceHolder;
     private FSHudView mHudView;
     private TextView mSubtitleOverlay;
-    private ProgressBar mBufferingSpinner;
+    private FrameLayout mBufferingSpinner;
     private TextView mCenterOsdBadge;
     private CenterPlayPauseView mCenterPlayPauseIcon;
 
@@ -170,6 +172,7 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
     private ScrollView mSettingsScroll;
     private LinearLayout mSettingsPageContainer;
     private int mActiveSettingsTab = 0; // 0: 视频, 1: 音频, 2: 字幕, 3: 更多
+    private boolean mSuppressSettingsTabFocusSwitch = false;
 
     // Playlist State
     private final List<PlaylistItemMeta> mRawPlaylist = new ArrayList<>();
@@ -328,6 +331,7 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
 
         FSPlayer.loadLibrariesOnce(null);
         FSPlayer.native_setLogLevel(mLogLevel);
+        TvSounds.init(this);
 
         setupUI();
         registerPredictiveBackHandler();
@@ -466,26 +470,19 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         hudLp.leftMargin = TvUiKit.dp(this, 20);
         root.addView(mHudView, hudLp);
 
-        // 4. Buffering Spinner & Center Feedback Badge
-        mBufferingSpinner = new ProgressBar(this);
+        // 4. Buffering Spinner (Liquid Glass pill) & Center Feedback Badge
+        mBufferingSpinner = TvUiKit.makeGlassSpinnerPill(this);
         mBufferingSpinner.setVisibility(View.GONE);
-        root.addView(mBufferingSpinner, new FrameLayout.LayoutParams(
-                TvUiKit.dp(this, 48), TvUiKit.dp(this, 48), Gravity.CENTER));
+        root.addView(mBufferingSpinner);
 
         mCenterOsdBadge = new TextView(this);
         mCenterOsdBadge.setTextColor(Color.WHITE);
-        mCenterOsdBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        mCenterOsdBadge.setTypeface(Typeface.DEFAULT_BOLD);
         mCenterOsdBadge.setGravity(Gravity.CENTER);
         int cPadH = TvUiKit.dp(this, 20);
         int cPadV = TvUiKit.dp(this, 10);
         mCenterOsdBadge.setPadding(cPadH, cPadV, cPadH, cPadV);
-        mCenterOsdBadge.setBackground(TvUiKit.roundedRect(
-                Color.parseColor("#CC121620"),
-                TvUiKit.dp(this, 10),
-                Color.parseColor("#44FFFFFF"),
-                TvUiKit.dp(this, 1)
-        ));
+        mCenterOsdBadge.setBackground(TvUiKit.glassPanel(this, mCenterOsdBadge, 16f, true, true));
+        AuraFonts.apply(mCenterOsdBadge, 15.5f, 600, false, 0f);
         mCenterOsdBadge.setVisibility(View.GONE);
         root.addView(mCenterOsdBadge, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
@@ -503,19 +500,18 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         mTopBar.setClipChildren(false);
         mTopBar.setClipToPadding(false);
         mTopBar.setBackground(TvUiKit.verticalGradient(
-                Color.parseColor("#E60D1017"),
-                Color.parseColor("#000D1017"),
+                0xD9000000,
+                0x00000000,
                 0f
         ));
-        int tPadH = TvUiKit.dp(this, 24);
-        int tPadV = TvUiKit.dp(this, 14);
-        mTopBar.setPadding(tPadH, tPadV, tPadH, TvUiKit.dp(this, 18));
+        int tPadH = TvUiKit.dp(this, 26);
+        int tPadV = TvUiKit.dp(this, 16);
+        mTopBar.setPadding(tPadH, tPadV, tPadH, TvUiKit.dp(this, 20));
 
         mTitleLabel = new TextView(this);
         mTitleLabel.setText("Aura Player");
         mTitleLabel.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
-        mTitleLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f);
-        mTitleLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(mTitleLabel, 17.5f, 600, true, -0.01f);
         mTitleLabel.setSingleLine(true);
         mTitleLabel.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -601,14 +597,11 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         root.addView(mTopBar, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
 
-        // 6. Right Docked Sidebar (sits between top bar and bottom transport bar)
+        // 6. Right Floating Liquid Glass Sidebar (sits between top bar and bottom transport bar)
         mSidebarContainer = new FrameLayout(this);
-        mSidebarContainer.setBackground(TvUiKit.roundedRect(
-                Color.parseColor("#EB13161E"),
-                0f,
-                Color.parseColor("#2A3244"),
-                TvUiKit.dp(this, 1)
-        ));
+        mSidebarContainer.setBackground(TvUiKit.glassPanel(this, mSidebarContainer, 22f, true, true));
+        mSidebarContainer.setClipChildren(false);
+        mSidebarContainer.setClipToPadding(false);
         mSidebarContainer.setVisibility(View.GONE);
 
         buildPlaylistSidebarPanel();
@@ -620,9 +613,10 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         FrameLayout.LayoutParams sideLp = new FrameLayout.LayoutParams(
-                TvUiKit.dp(this, 360), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END);
-        sideLp.topMargin = TvUiKit.dp(this, 56);
-        sideLp.bottomMargin = TvUiKit.dp(this, 94);
+                TvUiKit.dp(this, 368), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END);
+        sideLp.rightMargin = TvUiKit.dp(this, 16);
+        sideLp.topMargin = TvUiKit.dp(this, 60);
+        sideLp.bottomMargin = TvUiKit.dp(this, 96);
         root.addView(mSidebarContainer, sideLp);
 
         // 7. Full-Width Bottom Transport Bar (spans across the entire bottom, including sidebar!)
@@ -631,8 +625,8 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         mBottomBar.setClipChildren(false);
         mBottomBar.setClipToPadding(false);
         mBottomBar.setBackground(TvUiKit.verticalGradient(
-                Color.parseColor("#000D1017"),
-                Color.parseColor("#F20D1017"),
+                0x00000000,
+                0xE6000000,
                 0f
         ));
         int bPadH = TvUiKit.dp(this, 24);
@@ -846,12 +840,13 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         title.setText("播放列表");
         title.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTypeface(AuraFonts.semiBold(this));
         header.addView(title);
 
         mPlaylistCountLabel = new TextView(this);
         mPlaylistCountLabel.setTextColor(TvUiKit.COLOR_ACCENT_BRIGHT);
         mPlaylistCountLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        mPlaylistCountLabel.setTypeface(AuraFonts.medium(this));
         LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cLp.leftMargin = TvUiKit.dp(this, 8);
@@ -875,7 +870,7 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         View div = new View(this);
-        div.setBackgroundColor(Color.parseColor("#263042"));
+        div.setBackgroundColor(AuraPalette.DIVIDER);
         LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, TvUiKit.dp(this, 1));
         divLp.topMargin = TvUiKit.dp(this, 8);
@@ -900,38 +895,46 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         mSettingsPanel = new LinearLayout(this);
         mSettingsPanel.setOrientation(LinearLayout.VERTICAL);
 
-        // Top 4-Tab Bar: 视频 | 音频 | 字幕 | 更多
+        // Top Segmented 4-Tab Bar: 视频 | 音频 | 字幕 | 更多
         LinearLayout tabBar = new LinearLayout(this);
         tabBar.setOrientation(LinearLayout.HORIZONTAL);
-        tabBar.setBackgroundColor(Color.parseColor("#181C26"));
         tabBar.setClipChildren(false);
         tabBar.setClipToPadding(false);
-        int tabPadH = TvUiKit.dp(this, 12);
-        int tabPadV = TvUiKit.dp(this, 10);
-        tabBar.setPadding(tabPadH, tabPadV, tabPadH, tabPadV);
+        int tbPad = TvUiKit.dp(this, 4);
+        tabBar.setPadding(tbPad, tbPad, tbPad, tbPad);
+        tabBar.setBackground(TvUiKit.smoothRect(AuraPalette.FILL, TvUiKit.dp(this, 13), 0, 0f));
 
         String[] tabTitles = new String[]{"视频", "音频", "字幕", "更多"};
         for (int i = 0; i < 4; i++) {
             final int tabIdx = i;
             TextView tabBtn = TvUiKit.makeActionButton(this, tabTitles[i], i == mActiveSettingsTab);
+            tabBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            tabBtn.setPadding(0, TvUiKit.dp(this, 7), 0, TvUiKit.dp(this, 7));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             if (i > 0) {
-                lp.leftMargin = TvUiKit.dp(this, 6);
+                lp.leftMargin = TvUiKit.dp(this, 4);
             }
             tabBtn.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    switchSettingsTab(tabIdx);
+                    if (mActiveSettingsTab != tabIdx) {
+                        switchSettingsTab(tabIdx);
+                    }
                 }
             });
             tabBar.addView(tabBtn, lp);
             mSettingsTabBtns[i] = tabBtn;
         }
-        mSettingsPanel.addView(tabBar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams tabBarLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tabBarLp.leftMargin = TvUiKit.dp(this, 12);
+        tabBarLp.rightMargin = TvUiKit.dp(this, 12);
+        tabBarLp.topMargin = TvUiKit.dp(this, 12);
+        tabBarLp.bottomMargin = TvUiKit.dp(this, 10);
+        mSettingsPanel.addView(tabBar, tabBarLp);
 
         View div = new View(this);
-        div.setBackgroundColor(Color.parseColor("#283144"));
+        div.setBackgroundColor(AuraPalette.DIVIDER);
         mSettingsPanel.addView(div, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, TvUiKit.dp(this, 1)));
 
@@ -963,21 +966,34 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
     }
 
     private void switchSettingsTab(int tabIdx) {
+        boolean tabChanged = (mActiveSettingsTab != tabIdx);
         mActiveSettingsTab = tabIdx;
         String[] tabTitles = new String[]{"视频", "音频", "字幕", "更多"};
         for (int i = 0; i < 4; i++) {
+            final int idx = i;
             boolean active = (i == mActiveSettingsTab);
             TextView btn = mSettingsTabBtns[i];
             btn.setText(tabTitles[i]);
-            TvUiKit.bindTvFocusStyle(
+            btn.setTypeface(active ? AuraFonts.semiBold(this) : AuraFonts.medium(this));
+            TvUiKit.bindTvWhitePlateFocus(
                     btn,
-                    active ? TvUiKit.COLOR_ACCENT : Color.parseColor("#232836"),
-                    active ? Color.parseColor("#2494FF") : Color.parseColor("#30384C"),
-                    active ? TvUiKit.COLOR_ACCENT_BRIGHT : Color.parseColor("#363F54"),
-                    Color.WHITE,
-                    8f,
-                    1.04f
+                    active ? AuraPalette.FILL_STRONG : Color.TRANSPARENT,
+                    active ? AuraPalette.HAIRLINE_STRONG : Color.TRANSPARENT,
+                    active ? AuraPalette.LABEL : AuraPalette.SECONDARY_LABEL,
+                    10f,
+                    1.03f,
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            if (!mSuppressSettingsTabFocusSwitch && mActiveSettingsTab != idx) {
+                                switchSettingsTab(idx);
+                            }
+                        }
+                    }
             );
+        }
+        if (tabChanged && mSettingsScroll != null) {
+            mSettingsScroll.scrollTo(0, 0);
         }
         buildActiveSettingsPage();
     }
@@ -1728,7 +1744,7 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         titleTv.setText(sectionTitle);
         titleTv.setTextColor(TvUiKit.COLOR_TEXT_SECONDARY);
         titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        titleTv.setTypeface(AuraFonts.semiBold(this));
         header.addView(titleTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         if (!TextUtils.isEmpty(actionTitle) && actionClick != null) {
@@ -1745,10 +1761,10 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         card.setOrientation(LinearLayout.VERTICAL);
         card.setClipChildren(false);
         card.setClipToPadding(false);
-        card.setBackground(TvUiKit.roundedRect(
-                Color.parseColor("#1D222E"),
-                TvUiKit.dp(this, 9),
-                Color.parseColor("#2B3345"),
+        card.setBackground(TvUiKit.smoothRect(
+                AuraPalette.FILL,
+                TvUiKit.dp(this, 14),
+                AuraPalette.HAIRLINE,
                 TvUiKit.dp(this, 1)
         ));
         int pad = TvUiKit.dp(this, 12);
@@ -2095,15 +2111,16 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         String dramaKey = mPlayingEpisode.key();
         boolean isFav = MobileUserStore.getInstance(this).isFavorite(dramaKey);
         mFavBtn.setText(isFav ? "★ 已收藏" : "☆ 收藏");
-        mFavBtn.setTextColor(isFav ? TvUiKit.COLOR_WARNING : TvUiKit.COLOR_TEXT_PRIMARY);
-        TvUiKit.bindTvFocusStyle(
+        int favRestColor = isFav ? TvUiKit.COLOR_WARNING : TvUiKit.COLOR_TEXT_PRIMARY;
+        mFavBtn.setTextColor(favRestColor);
+        TvUiKit.bindTvWhitePlateFocus(
                 mFavBtn,
-                isFav ? Color.parseColor("#2BFF9F0A") : Color.parseColor("#232836"),
-                isFav ? Color.parseColor("#4DFF9F0A") : Color.parseColor("#30384C"),
-                isFav ? Color.parseColor("#99FF9F0A") : Color.parseColor("#363F54"),
-                Color.WHITE,
-                8f,
-                1.04f
+                isFav ? AuraPalette.ORANGE_SOFT : AuraPalette.FILL,
+                isFav ? AuraPalette.ORANGE_STROKE : AuraPalette.HAIRLINE,
+                favRestColor,
+                10f,
+                1.04f,
+                null
         );
 
         MobileDownloadManager dm = MobileDownloadManager.getInstance(this);
@@ -2117,39 +2134,40 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         if (curDone) {
             mDownloadBtn.setText(doneCount > 1 ? ("✓ 已离线(" + doneCount + ")") : "✓ 本集已离线");
             mDownloadBtn.setTextColor(TvUiKit.COLOR_SUCCESS);
-            TvUiKit.bindTvFocusStyle(
+            TvUiKit.bindTvWhitePlateFocus(
                     mDownloadBtn,
-                    Color.parseColor("#2634C759"),
-                    Color.parseColor("#4D34C759"),
-                    Color.parseColor("#8834C759"),
-                    Color.WHITE,
-                    8f,
-                    1.04f
+                    AuraPalette.GREEN_SOFT,
+                    AuraPalette.GREEN_STROKE,
+                    TvUiKit.COLOR_SUCCESS,
+                    10f,
+                    1.04f,
+                    null
             );
         } else if (curActive) {
             mDownloadBtn.setText(task.status == MobileDownloadManager.STATUS_DOWNLOADING
                     ? ("↓ " + task.progress + "%") : "↓ 排队中");
             mDownloadBtn.setTextColor(TvUiKit.COLOR_ACCENT_BRIGHT);
-            TvUiKit.bindTvFocusStyle(
+            TvUiKit.bindTvWhitePlateFocus(
                     mDownloadBtn,
-                    Color.parseColor("#260A84FF"),
-                    Color.parseColor("#4D0A84FF"),
-                    Color.parseColor("#8847B2FF"),
-                    Color.WHITE,
-                    8f,
-                    1.04f
+                    AuraPalette.BLUE_SOFT,
+                    0x665AC8FA,
+                    TvUiKit.COLOR_ACCENT_BRIGHT,
+                    10f,
+                    1.04f,
+                    null
             );
         } else {
             mDownloadBtn.setText(doneCount > 0 ? ("↓ 离线(" + doneCount + ")") : "↓ 离线下载");
-            mDownloadBtn.setTextColor(doneCount > 0 ? TvUiKit.COLOR_SUCCESS : TvUiKit.COLOR_TEXT_PRIMARY);
-            TvUiKit.bindTvFocusStyle(
+            int dlRestColor = doneCount > 0 ? TvUiKit.COLOR_SUCCESS : TvUiKit.COLOR_TEXT_PRIMARY;
+            mDownloadBtn.setTextColor(dlRestColor);
+            TvUiKit.bindTvWhitePlateFocus(
                     mDownloadBtn,
-                    Color.parseColor("#232836"),
-                    Color.parseColor("#30384C"),
-                    Color.parseColor("#363F54"),
-                    Color.WHITE,
-                    8f,
-                    1.04f
+                    AuraPalette.FILL,
+                    AuraPalette.HAIRLINE,
+                    dlRestColor,
+                    10f,
+                    1.04f,
+                    null
             );
         }
     }
@@ -2503,15 +2521,15 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
     private void updateRetroTvButtonUi() {
         if (mRetroTvBtn == null) return;
         mRetroTvBtn.setText(mRetroTvMode ? "复古电视 ✓" : "复古电视");
-        mRetroTvBtn.setTextColor(mRetroTvMode ? Color.WHITE : TvUiKit.COLOR_TEXT_PRIMARY);
-        TvUiKit.bindTvFocusStyle(
+        mRetroTvBtn.setTextColor(AuraPalette.LABEL);
+        TvUiKit.bindTvWhitePlateFocus(
                 mRetroTvBtn,
-                mRetroTvMode ? Color.parseColor("#CC0A84FF") : Color.parseColor("#232836"),
-                mRetroTvMode ? Color.parseColor("#FF2997FF") : Color.parseColor("#30384C"),
-                mRetroTvMode ? Color.parseColor("#FF5AC8FA") : Color.parseColor("#363F54"),
-                Color.WHITE,
-                8f,
-                1.04f
+                mRetroTvMode ? AuraPalette.BLUE : AuraPalette.FILL,
+                mRetroTvMode ? 0x33FFFFFF : AuraPalette.HAIRLINE,
+                AuraPalette.LABEL,
+                10f,
+                1.04f,
+                null
         );
     }
 
@@ -2780,6 +2798,9 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
                 mIsRecording = true;
                 mRecordBtn.setText("⏹ 停止录制");
                 mRecordBtn.setTextColor(TvUiKit.COLOR_DANGER);
+                TvUiKit.bindTvWhitePlateFocus(
+                        mRecordBtn, AuraPalette.RED_SOFT, AuraPalette.RED_STROKE,
+                        TvUiKit.COLOR_DANGER, AuraPalette.DANGER_ON_FOCUS, 10f, 1.04f, null);
                 showCenterBadge("开始录制：" + outFile.getName());
             } else {
                 showCenterBadge("启动录制失败 (" + rc + ")");
@@ -2793,6 +2814,9 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
             mIsRecording = false;
             mRecordBtn.setText("● 录制");
             mRecordBtn.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
+            TvUiKit.bindTvWhitePlateFocus(
+                    mRecordBtn, AuraPalette.FILL, AuraPalette.HAIRLINE,
+                    TvUiKit.COLOR_TEXT_PRIMARY, AuraPalette.ON_FOCUS, 10f, 1.04f, null);
             showCenterBadge("录制已完成并保存");
         }
     }
@@ -2814,26 +2838,22 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         wrap.setGravity(Gravity.CENTER);
         wrap.setClipChildren(false);
         wrap.setClipToPadding(false);
-        wrap.setBackgroundColor(Color.parseColor("#B4000000"));
-        int padH = TvUiKit.dp(this, 240);
-        wrap.setPadding(padH, TvUiKit.dp(this, 60), padH, TvUiKit.dp(this, 60));
+        wrap.setBackgroundColor(0x99000000);
+        int padH = TvUiKit.dp(this, 220);
+        wrap.setPadding(padH, TvUiKit.dp(this, 56), padH, TvUiKit.dp(this, 56));
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(TvUiKit.roundedRect(
-                TvUiKit.COLOR_BG_CARD,
-                TvUiKit.dp(this, 12),
-                Color.parseColor("#354056"),
-                TvUiKit.dp(this, 1.5f)
-        ));
-        int inner = TvUiKit.dp(this, 18);
-        card.setPadding(inner, inner, inner, inner);
+        card.setClipChildren(false);
+        card.setClipToPadding(false);
+        card.setBackground(TvUiKit.glassPanel(this, card, 24f, true, true));
+        int inner = TvUiKit.dp(this, 22);
+        card.setPadding(inner, TvUiKit.dp(this, 20), inner, inner);
 
         TextView title = new TextView(this);
         title.setText("选择外挂字幕 (.srt / .ass)");
         title.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(title, 17f, 600, true, -0.01f);
         card.addView(title);
 
         ScrollView scroll = new ScrollView(this);
@@ -2845,6 +2865,7 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         list.setClipToPadding(false);
         int subListPad = TvUiKit.dp(this, 8);
         list.setPadding(subListPad, subListPad, subListPad, subListPad);
+        View firstBtn = null;
         for (final File f : subs) {
             TextView btn = TvUiKit.makeActionButton(this, f.getName(), false);
             btn.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
@@ -2854,6 +2875,7 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
             btn.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
+                    TvSounds.playSelect(AuraTvPlayerActivity.this);
                     dlg.dismiss();
                     if (mPlayer != null) {
                         boolean ok = mPlayer.loadThenActiveSubtitle(f.getAbsolutePath());
@@ -2862,15 +2884,38 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
                     }
                 }
             });
+            if (firstBtn == null) firstBtn = btn;
             list.addView(btn, lp);
         }
         scroll.addView(list);
-        card.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        scrollLp.topMargin = TvUiKit.dp(this, 10);
+        card.addView(scroll, scrollLp);
+
+        TextView cancelBtn = TvUiKit.makeActionButton(this, "取消", false);
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cLp.topMargin = TvUiKit.dp(this, 12);
+        cLp.gravity = Gravity.END;
+        cancelBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                TvSounds.playBack(AuraTvPlayerActivity.this);
+                dlg.dismiss();
+            }
+        });
+        card.addView(cancelBtn, cLp);
+
         wrap.addView(card, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         dlg.setContentView(wrap);
         dlg.show();
+        if (firstBtn != null) {
+            firstBtn.requestFocus();
+        } else {
+            cancelBtn.requestFocus();
+        }
     }
 
     private void scanSubtitleFiles(File dir, List<File> out, int depth) {
@@ -2901,7 +2946,20 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
             return;
         }
 
-        mSidebarContainer.setVisibility(View.VISIBLE);
+        boolean wasHidden = (mSidebarContainer.getVisibility() != View.VISIBLE);
+        mSidebarContainer.animate().cancel();
+        if (wasHidden) {
+            mSidebarContainer.setAlpha(0f);
+            mSidebarContainer.setTranslationX(TvUiKit.dp(this, 24));
+            mSidebarContainer.setVisibility(View.VISIBLE);
+            mSidebarContainer.animate()
+                    .alpha(1f)
+                    .translationX(0f)
+                    .setDuration(220)
+                    .setInterpolator(AuraPalette.drawer())
+                    .start();
+            TvSounds.playMove(this);
+        }
         setOsdVisible(true);
         mHandler.removeCallbacks(mAutoHideOsdRunnable);
 
@@ -2912,13 +2970,18 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
         } else {
             mPlaylistPanel.setVisibility(View.GONE);
             mSettingsPanel.setVisibility(View.VISIBLE);
+            mSuppressSettingsTabFocusSwitch = true;
             switchSettingsTab(mActiveSettingsTab);
             mSettingsTabBtns[mActiveSettingsTab].requestFocus();
+            mSuppressSettingsTabFocusSwitch = false;
         }
     }
 
     private void closeSidebar() {
+        mSidebarContainer.animate().cancel();
         mSidebarContainer.setVisibility(View.GONE);
+        mSidebarContainer.setAlpha(1f);
+        mSidebarContainer.setTranslationX(0f);
         scheduleOsdAutoHide();
     }
 
@@ -2942,9 +3005,21 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
     }
 
     private void setOsdVisible(boolean visible) {
-        mTopBar.setVisibility(visible ? View.VISIBLE : View.GONE);
-        mBottomBar.setVisibility(visible ? View.VISIBLE : View.GONE);
+        mTopBar.animate().cancel();
+        mBottomBar.animate().cancel();
         if (visible) {
+            boolean wasHidden = (mTopBar.getVisibility() != View.VISIBLE);
+            mTopBar.setVisibility(View.VISIBLE);
+            mBottomBar.setVisibility(View.VISIBLE);
+            if (wasHidden) {
+                mTopBar.setAlpha(0f);
+                mBottomBar.setAlpha(0f);
+                mTopBar.animate().alpha(1f).setDuration(180).setInterpolator(AuraPalette.easeOut()).start();
+                mBottomBar.animate().alpha(1f).setDuration(180).setInterpolator(AuraPalette.easeOut()).start();
+            } else {
+                mTopBar.setAlpha(1f);
+                mBottomBar.setAlpha(1f);
+            }
             if (mSeekBar != null && mSeekBar.isEnabled()) {
                 mSeekBar.requestFocus();
             } else if (mRetryBtn != null) {
@@ -2952,6 +3027,10 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
             }
             scheduleOsdAutoHide();
         } else {
+            mTopBar.setVisibility(View.GONE);
+            mBottomBar.setVisibility(View.GONE);
+            mTopBar.setAlpha(1f);
+            mBottomBar.setAlpha(1f);
             mHandler.removeCallbacks(mAutoHideOsdRunnable);
         }
     }
@@ -3454,20 +3533,15 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
                     + (isOffline ? "↓ " : "")
                     + displayName;
             holder.titleTv.setText(label);
-            holder.titleTv.setTextColor(isPlaying
-                    ? TvUiKit.COLOR_ACCENT_BRIGHT
-                    : (isOffline ? TvUiKit.COLOR_SUCCESS : TvUiKit.COLOR_TEXT_PRIMARY));
-            holder.titleTv.setTypeface(isPlaying ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-
-            TvUiKit.bindTvFocusStyle(
-                    holder.itemView,
-                    isPlaying ? Color.parseColor("#1D3049") : Color.parseColor("#1C202B"),
-                    TvUiKit.COLOR_ACCENT,
-                    isPlaying ? TvUiKit.COLOR_ACCENT_BRIGHT : Color.parseColor("#2A3142"),
-                    Color.WHITE,
-                    7f,
-                    1.02f
-            );
+            holder.bindItem(isPlaying, isOffline);
+            holder.itemView.setFocusable(true);
+            holder.itemView.setClickable(true);
+            holder.itemView.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+                @Override
+                public void onFocusChange(View v, boolean hasFocus) {
+                    holder.applyStyle(hasFocus);
+                }
+            });
 
             holder.itemView.setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -3500,12 +3574,46 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
             final TextView groupBadge;
             final TextView titleTv;
             final TextView delBtn;
+            boolean isPlaying;
+            boolean isOffline;
 
             VH(View itemView, TextView groupBadge, TextView titleTv, TextView delBtn) {
                 super(itemView);
                 this.groupBadge = groupBadge;
                 this.titleTv = titleTv;
                 this.delBtn = delBtn;
+            }
+
+            void bindItem(boolean playing, boolean offline) {
+                this.isPlaying = playing;
+                this.isOffline = offline;
+                applyStyle(itemView.hasFocus());
+            }
+
+            void applyStyle(boolean hasFocus) {
+                Context ctx = itemView.getContext();
+                int normalBg = isPlaying ? AuraPalette.BLUE_SOFT : 0x14FFFFFF;
+                int normalStroke = isPlaying ? 0x665AC8FA : Color.TRANSPARENT;
+                itemView.setBackground(TvUiKit.smoothRect(
+                        hasFocus ? AuraPalette.FOCUS : normalBg,
+                        TvUiKit.dp(ctx, 11f),
+                        hasFocus ? 0x33FFFFFF : normalStroke,
+                        TvUiKit.dp(ctx, 1f)
+                ));
+                titleTv.setTextColor(hasFocus
+                        ? AuraPalette.ON_FOCUS
+                        : (isPlaying ? TvUiKit.COLOR_ACCENT_BRIGHT
+                                : (isOffline ? TvUiKit.COLOR_SUCCESS : TvUiKit.COLOR_TEXT_PRIMARY)));
+                titleTv.setTypeface((isPlaying || hasFocus) ? AuraFonts.semiBold(ctx) : AuraFonts.medium(ctx));
+                delBtn.setTextColor(hasFocus ? AuraPalette.ON_FOCUS_SECONDARY : TvUiKit.COLOR_TEXT_MUTED);
+                float targetScale = hasFocus ? 1.02f : 1.0f;
+                itemView.animate().scaleX(targetScale).scaleY(targetScale)
+                        .setDuration(130)
+                        .setInterpolator(AuraPalette.easeOut())
+                        .start();
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    itemView.setTranslationZ(hasFocus ? TvUiKit.dp(ctx, 5) : 0f);
+                }
             }
         }
     }
@@ -3523,8 +3631,8 @@ public class AuraTvPlayerActivity extends Activity implements SurfaceHolder.Call
 
             GradientDrawable bg = new GradientDrawable();
             bg.setShape(GradientDrawable.OVAL);
-            bg.setColor(Color.parseColor("#CC121620"));
-            bg.setStroke(TvUiKit.dp(context, 1.5f), Color.parseColor("#44FFFFFF"));
+            bg.setColor(AuraPalette.BG_VIDEO_GLASS);
+            bg.setStroke(TvUiKit.dp(context, 1.5f), AuraPalette.HAIRLINE_STRONG);
             setBackground(bg);
 
             mIconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);

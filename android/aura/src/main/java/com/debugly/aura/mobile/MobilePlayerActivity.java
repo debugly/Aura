@@ -45,6 +45,7 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.GridLayoutManager;
+import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.debugly.aura.mobile.MobileDownloadManager.DownloadTask;
@@ -60,6 +61,8 @@ import com.debugly.aura.tv.model.TVBoxModels.PlaylistItemMeta;
 import com.debugly.aura.tv.model.TVBoxModels.Site;
 import com.debugly.aura.tv.model.TVBoxModels.VodItem;
 import com.debugly.aura.tv.source.TVBoxSourceManager;
+import com.debugly.aura.ui.AuraFonts;
+import com.debugly.aura.ui.AuraPalette;
 import com.debugly.fsplayer.player.FSHudView;
 import com.debugly.fsplayer.player.FSPlayer;
 import com.debugly.fsplayer.player.IMediaPlayer;
@@ -223,7 +226,8 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
     private SurfaceView mSurfaceView;
     private SurfaceHolder mSurfaceHolder;
     private FSHudView mHudView;
-    private ProgressBar mBufferingSpinner;
+    private View mBufferingSpinner;
+    private TextView mErrorPill;
     private TextView mGestureBadge;
     private TextView mLongPressBadge;
     private boolean mIsPrepared = false;
@@ -245,6 +249,9 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
     // Overlay Controls
     private FrameLayout mControlsOverlay;
     private LinearLayout mTopControlBar;
+    private TextView mOverlayTitleTv;
+    private TextView mOverlaySpeedBtn;
+    private TextView mOverlaySettingsBtn;
     private LinearLayout mOverlayCastBtn;
     private TextView mOverlayPipBtn;
     private MobileUiKit.PlayerIconView mLockBtn;
@@ -297,10 +304,15 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
     private TextView mSortToggleBtn;
     private TextView mEmptyEpisodeTv;
     private RecyclerView mCompanionEpisodeGrid;
+    private GridLayoutManager mCompanionGridManager;
     private CompanionEpisodeAdapter mCompanionAdapter;
     private String mLoadedBackdropUrl = "";
+    private int mInsetLeft = 0;
     private int mInsetTop = 0;
+    private int mInsetRight = 0;
     private int mInsetBottom = 0;
+    private final ExecutorService mBlurExecutor = Executors.newSingleThreadExecutor();
+    private volatile int mBlurSeq = 0;
 
     // VOD Detail & Playlist
     private VodItem mVodItem;
@@ -489,12 +501,19 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         mHandler.removeCallbacksAndMessages(null);
         releasePlayer();
         mReleaseExecutor.shutdown();
+        mBlurExecutor.shutdownNow();
         super.onDestroy();
     }
 
     @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        if (mCompanionGridManager != null) {
+            int epSpan = MobileUiKit.screenWidthDp(this) >= 520 ? 5 : 3;
+            if (mCompanionGridManager.getSpanCount() != epSpan) {
+                mCompanionGridManager.setSpanCount(epSpan);
+            }
+        }
         applyOrientationLayout();
     }
 
@@ -539,16 +558,49 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         mOuterFrame = new FrameLayout(this);
         mOuterFrame.setBackgroundColor(MobileUiKit.COLOR_BG_CANVAS);
 
-        // Full-screen Gaussian-blurred poster backdrop (matches MobileVodDetailActivity)
+        // Full-screen Gaussian-blurred poster backdrop computed off the UI thread
         mBackdropImg = new ImageView(this) {
             @Override
-            public void setImageBitmap(Bitmap bm) {
-                if (bm == null) {
+            public void setImageBitmap(final Bitmap bm) {
+                final int seq = ++mBlurSeq;
+                if (bm == null || bm.isRecycled()) {
                     super.setImageBitmap(null);
                     return;
                 }
-                Bitmap blurred = MobileUiKit.createBlurredBitmap(bm, 108, 9);
-                super.setImageBitmap(blurred != null ? blurred : bm);
+                final Bitmap copy;
+                try {
+                    copy = bm.copy(Bitmap.Config.ARGB_8888, false);
+                } catch (Throwable t) {
+                    super.setImageBitmap(bm);
+                    return;
+                }
+                if (mBlurExecutor.isShutdown()) {
+                    super.setImageBitmap(bm);
+                    return;
+                }
+                mBlurExecutor.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        final Bitmap blurred = MobileUiKit.createBlurredBitmap(copy, 108, 9);
+                        if (copy != null && !copy.isRecycled()) {
+                            copy.recycle();
+                        }
+                        mHandler.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (seq == mBlurSeq && !isFinishing() && !isDestroyed() && blurred != null) {
+                                    applyBackdropBitmap(blurred);
+                                } else if (blurred != null && !blurred.isRecycled()) {
+                                    blurred.recycle();
+                                }
+                            }
+                        });
+                    }
+                });
+            }
+
+            private void applyBackdropBitmap(Bitmap blurred) {
+                super.setImageBitmap(blurred);
             }
         };
         mBackdropImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -558,11 +610,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         mBackdropScrim = new View(this);
         GradientDrawable scrimBg = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{
-                        Color.parseColor("#780B0D12"),
-                        Color.parseColor("#9C0B0D12"),
-                        Color.parseColor("#CC0B0D12")
-                }
+                new int[]{0x78000000, 0xA6000000, 0xDB000000}
         );
         mBackdropScrim.setBackground(scrimBg);
         mOuterFrame.addView(mBackdropScrim, new FrameLayout.LayoutParams(
@@ -590,22 +638,18 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         hudLp.rightMargin = MobileUiKit.dp(this, 10);
         mVideoContainer.addView(mHudView, hudLp);
 
-        // Buffering Spinner
-        mBufferingSpinner = new ProgressBar(this);
-        mVideoContainer.addView(mBufferingSpinner, new FrameLayout.LayoutParams(
-                MobileUiKit.dp(this, 42), MobileUiKit.dp(this, 42), Gravity.CENTER));
+        // Buffering Spinner (Liquid Glass pill)
+        mBufferingSpinner = MobileUiKit.makeGlassSpinnerPill(this);
+        mVideoContainer.addView(mBufferingSpinner);
 
         // Center Gesture Feedback Badge (Brightness / Volume / Seek)
         mGestureBadge = new TextView(this);
         mGestureBadge.setTextColor(Color.WHITE);
-        mGestureBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-        mGestureBadge.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(mGestureBadge, 15f, 600, false, 0f);
         mGestureBadge.setGravity(Gravity.CENTER);
         mGestureBadge.setPadding(MobileUiKit.dp(this, 18), MobileUiKit.dp(this, 10),
                 MobileUiKit.dp(this, 18), MobileUiKit.dp(this, 10));
-        mGestureBadge.setBackground(MobileUiKit.roundedRect(
-                Color.parseColor("#CC111622"), MobileUiKit.dp(this, 12),
-                MobileUiKit.COLOR_BORDER_SUBTLE, MobileUiKit.dp(this, 1)));
+        mGestureBadge.setBackground(MobileUiKit.liquidGlass(this, mGestureBadge, 16f, true, true));
         mGestureBadge.setVisibility(View.GONE);
         mVideoContainer.addView(mGestureBadge, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
@@ -614,12 +658,11 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         mLongPressBadge = new TextView(this);
         mLongPressBadge.setText("▶▶  2.0× 倍速播放中");
         mLongPressBadge.setTextColor(Color.WHITE);
-        mLongPressBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        mLongPressBadge.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(mLongPressBadge, 12.5f, 600, false, 0f);
         mLongPressBadge.setPadding(MobileUiKit.dp(this, 14), MobileUiKit.dp(this, 6),
                 MobileUiKit.dp(this, 14), MobileUiKit.dp(this, 6));
-        mLongPressBadge.setBackground(MobileUiKit.roundedRect(
-                Color.parseColor("#CC0A84FF"), MobileUiKit.dp(this, 16), 0, 0));
+        mLongPressBadge.setBackground(MobileUiKit.smoothSurface(
+                0xD90A84FF, MobileUiKit.dp(this, 18), 0x44FFFFFF, MobileUiKit.dp(this, 1)));
         mLongPressBadge.setVisibility(View.GONE);
         FrameLayout.LayoutParams lpBadgeLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -647,13 +690,14 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         mTopControlBar.setOrientation(LinearLayout.HORIZONTAL);
         mTopControlBar.setGravity(Gravity.CENTER_VERTICAL);
         mTopControlBar.setBackground(MobileUiKit.verticalGradient(
-                Color.parseColor("#C8000000"), Color.TRANSPARENT, 0f));
+                0xC8000000, Color.TRANSPARENT, 0f));
         mTopControlBar.setPadding(MobileUiKit.dp(this, 8), MobileUiKit.dp(this, 8),
                 MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 14));
 
         MobileUiKit.PlayerIconView backBtn = new MobileUiKit.PlayerIconView(
                 this, MobileUiKit.PlayerIconView.ICON_BACK, 19f);
         backBtn.setContentDescription("返回");
+        backBtn.setBackground(MobileUiKit.overlayGlassDrawable(this, 18f));
         backBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -663,7 +707,42 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         mTopControlBar.addView(backBtn, new LinearLayout.LayoutParams(
                 MobileUiKit.dp(this, 36), MobileUiKit.dp(this, 36)));
 
-        mTopControlBar.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        mOverlayTitleTv = new TextView(this);
+        mOverlayTitleTv.setTextColor(Color.WHITE);
+        AuraFonts.apply(mOverlayTitleTv, 14.5f, 600, false, 0f);
+        mOverlayTitleTv.setSingleLine(true);
+        mOverlayTitleTv.setEllipsize(TextUtils.TruncateAt.END);
+        mOverlayTitleTv.setVisibility(View.GONE);
+        LinearLayout.LayoutParams otLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        otLp.leftMargin = MobileUiKit.dp(this, 10);
+        otLp.rightMargin = MobileUiKit.dp(this, 8);
+        mTopControlBar.addView(mOverlayTitleTv, otLp);
+
+        mOverlaySpeedBtn = makeOverlayChip("倍速");
+        mOverlaySpeedBtn.setVisibility(View.GONE);
+        mOverlaySpeedBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showSpeedSheet();
+            }
+        });
+        LinearLayout.LayoutParams osLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        osLp.rightMargin = MobileUiKit.dp(this, 6);
+        mTopControlBar.addView(mOverlaySpeedBtn, osLp);
+
+        mOverlaySettingsBtn = makeOverlayChip("设置");
+        mOverlaySettingsBtn.setVisibility(View.GONE);
+        mOverlaySettingsBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showSettingsSheet();
+            }
+        });
+        LinearLayout.LayoutParams osetLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        osetLp.rightMargin = MobileUiKit.dp(this, 6);
+        mTopControlBar.addView(mOverlaySettingsBtn, osetLp);
 
         mOverlayEpisodesBtn = makeOverlayChip("选集");
         mOverlayEpisodesBtn.setVisibility(View.GONE);
@@ -722,7 +801,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         mBottomControlBar.setOrientation(LinearLayout.HORIZONTAL);
         mBottomControlBar.setGravity(Gravity.CENTER_VERTICAL);
         mBottomControlBar.setBackground(MobileUiKit.verticalGradient(
-                Color.TRANSPARENT, Color.parseColor("#D8000000"), 0f));
+                Color.TRANSPARENT, 0xD8000000, 0f));
         mBottomControlBar.setPadding(MobileUiKit.dp(this, 6), MobileUiKit.dp(this, 14),
                 MobileUiKit.dp(this, 6), MobileUiKit.dp(this, 6));
 
@@ -799,6 +878,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         mFullscreenToggleBtn = new MobileUiKit.PlayerIconView(
                 this, MobileUiKit.PlayerIconView.ICON_FULLSCREEN_ENTER, 18f);
         mFullscreenToggleBtn.setContentDescription("切换全屏");
+        mFullscreenToggleBtn.setBackground(MobileUiKit.overlayGlassDrawable(this, 18f));
         mFullscreenToggleBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -814,6 +894,28 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         mVideoContainer.addView(mControlsOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        // Inline Liquid Glass error / retry pill
+        mErrorPill = new TextView(this);
+        mErrorPill.setTextColor(Color.WHITE);
+        AuraFonts.apply(mErrorPill, 13.5f, 600, false, 0f);
+        mErrorPill.setGravity(Gravity.CENTER);
+        mErrorPill.setPadding(MobileUiKit.dp(this, 20), MobileUiKit.dp(this, 12),
+                MobileUiKit.dp(this, 20), MobileUiKit.dp(this, 12));
+        mErrorPill.setBackground(MobileUiKit.liquidGlass(this, mErrorPill, 18f, true, true));
+        mErrorPill.setVisibility(View.GONE);
+        mErrorPill.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                mErrorPill.setVisibility(View.GONE);
+                playItemAt(mCurrentIndex);
+            }
+        });
+        FrameLayout.LayoutParams errLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        errLp.leftMargin = MobileUiKit.dp(this, 24);
+        errLp.rightMargin = MobileUiKit.dp(this, 24);
+        mVideoContainer.addView(mErrorPill, errLp);
+
         root.addView(mVideoContainer, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, MobileUiKit.dp(this, 220)));
 
@@ -825,12 +927,11 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         mCompanionHeaderView = buildCompanionHeaderView();
 
         int epSpan = MobileUiKit.screenWidthDp(this) >= 520 ? 5 : 3;
-        final int finalSpan = epSpan;
-        GridLayoutManager companionGm = new GridLayoutManager(this, epSpan);
-        companionGm.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
+        mCompanionGridManager = new GridLayoutManager(this, epSpan);
+        mCompanionGridManager.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
             @Override
             public int getSpanSize(int position) {
-                return position == 0 ? finalSpan : 1;
+                return position == 0 ? mCompanionGridManager.getSpanCount() : 1;
             }
         });
 
@@ -838,7 +939,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         mCompanionEpisodeGrid.setClipToPadding(false);
         int sidePad = MobileUiKit.dp(this, 10);
         mCompanionEpisodeGrid.setPadding(sidePad, 0, sidePad, mInsetBottom + MobileUiKit.dp(this, 18));
-        mCompanionEpisodeGrid.setLayoutManager(companionGm);
+        mCompanionEpisodeGrid.setLayoutManager(mCompanionGridManager);
         mCompanionAdapter = new CompanionEpisodeAdapter();
         mCompanionEpisodeGrid.setAdapter(mCompanionAdapter);
         mCompanionPanel.addView(mCompanionEpisodeGrid, new LinearLayout.LayoutParams(
@@ -854,29 +955,26 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
             mOuterFrame.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
                 @Override
                 public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                    int left = insets.getSystemWindowInsetLeft();
                     int top = insets.getSystemWindowInsetTop();
+                    int right = insets.getSystemWindowInsetRight();
                     int bottom = insets.getSystemWindowInsetBottom();
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                         DisplayCutout cutout = insets.getDisplayCutout();
                         if (cutout != null) {
+                            left = Math.max(left, cutout.getSafeInsetLeft());
                             top = Math.max(top, cutout.getSafeInsetTop());
+                            right = Math.max(right, cutout.getSafeInsetRight());
                             bottom = Math.max(bottom, cutout.getSafeInsetBottom());
                         }
                     }
-                    if (top != mInsetTop || bottom != mInsetBottom) {
+                    if (left != mInsetLeft || top != mInsetTop
+                            || right != mInsetRight || bottom != mInsetBottom) {
+                        mInsetLeft = left;
                         mInsetTop = top;
+                        mInsetRight = right;
                         mInsetBottom = bottom;
-                        if (mCompanionEpisodeGrid != null) {
-                            int hPad = MobileUiKit.dp(MobilePlayerActivity.this, 10);
-                            mCompanionEpisodeGrid.setPadding(hPad, 0, hPad,
-                                    mInsetBottom + MobileUiKit.dp(MobilePlayerActivity.this, 18));
-                        }
-                        if (!mIsInPip && !MobileUiKit.isLandscape(MobilePlayerActivity.this)) {
-                            LinearLayout.LayoutParams vcLp =
-                                    (LinearLayout.LayoutParams) mVideoContainer.getLayoutParams();
-                            vcLp.topMargin = mInsetTop;
-                            mVideoContainer.setLayoutParams(vcLp);
-                        }
+                        applyOverlayInsets();
                     }
                     return insets;
                 }
@@ -901,7 +999,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         mCompanionTitleTv = new TextView(this);
         mCompanionTitleTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
         mCompanionTitleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
-        mCompanionTitleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        mCompanionTitleTv.setTypeface(AuraFonts.semiBold(MobilePlayerActivity.this));
         mCompanionTitleTv.setMaxLines(2);
         mCompanionTitleTv.setEllipsize(TextUtils.TruncateAt.END);
         header.addView(mCompanionTitleTv);
@@ -910,7 +1008,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         mCompanionVodMetaTv = new TextView(this);
         mCompanionVodMetaTv.setTextColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
         mCompanionVodMetaTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        mCompanionVodMetaTv.setTypeface(Typeface.DEFAULT_BOLD);
+        mCompanionVodMetaTv.setTypeface(AuraFonts.semiBold(MobilePlayerActivity.this));
         LinearLayout.LayoutParams vmLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         vmLp.topMargin = MobileUiKit.dp(this, 6);
@@ -942,7 +1040,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         mFavActionLabel = new TextView(this);
         mFavActionLabel.setText("收藏想看");
         mFavActionLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-        mFavActionLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        mFavActionLabel.setTypeface(AuraFonts.semiBold(MobilePlayerActivity.this));
         mFavActionLabel.setSingleLine(true);
         LinearLayout.LayoutParams flLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -975,7 +1073,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         mDownloadActionLabel = new TextView(this);
         mDownloadActionLabel.setText("离线下载");
         mDownloadActionLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-        mDownloadActionLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        mDownloadActionLabel.setTypeface(AuraFonts.semiBold(MobilePlayerActivity.this));
         mDownloadActionLabel.setSingleLine(true);
         LinearLayout.LayoutParams dlLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1094,7 +1192,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
 
         // Divider
         View compDiv = new View(this);
-        compDiv.setBackgroundColor(Color.parseColor("#24FFFFFF"));
+        compDiv.setBackgroundColor(AuraPalette.DIVIDER);
         LinearLayout.LayoutParams cdLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, MobileUiKit.dp(this, 1));
         cdLp.topMargin = MobileUiKit.dp(this, 14);
@@ -1110,7 +1208,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         mEpisodeSectionTitleTv.setText("选集与线路");
         mEpisodeSectionTitleTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
         mEpisodeSectionTitleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-        mEpisodeSectionTitleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        mEpisodeSectionTitleTv.setTypeface(AuraFonts.semiBold(MobilePlayerActivity.this));
         epHeaderRow.addView(mEpisodeSectionTitleTv);
 
         mEpisodeCountTv = new TextView(this);
@@ -1127,8 +1225,8 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                 this,
                 mReverseEpisodes ? "倒序 ⇅" : "正序 ⇅",
                 MobileUiKit.COLOR_TEXT_PRIMARY,
-                Color.parseColor("#661B2130"),
-                Color.parseColor("#2EFFFFFF")
+                AuraPalette.FILL,
+                0x2EFFFFFF
         );
         mSortToggleBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         mSortToggleBtn.setPadding(MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 5),
@@ -1174,25 +1272,12 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
 
     private TextView makeGlassPillButton(String text) {
         TextView tv = MobileUiKit.makePillButton(this, text, false);
-        tv.setBackground(MobileUiKit.rippleRounded(
-                Color.parseColor("#661B2130"),
+        tv.setBackground(MobileUiKit.rippleSmooth(
+                AuraPalette.FILL,
                 MobileUiKit.dp(this, 20),
-                Color.parseColor("#2EFFFFFF"),
+                AuraPalette.HAIRLINE_STRONG,
                 MobileUiKit.dp(this, 1)
         ));
-        return tv;
-    }
-
-    private TextView makeOverlayBtn(String text, float sp) {
-        TextView tv = new TextView(this);
-        tv.setText(text);
-        tv.setTextColor(Color.WHITE);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
-        tv.setGravity(Gravity.CENTER);
-        tv.setClickable(true);
-        tv.setPadding(MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 6),
-                MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 6));
-        tv.setBackground(MobileUiKit.rippleRounded(Color.TRANSPARENT, MobileUiKit.dp(this, 16), 0, 0));
         return tv;
     }
 
@@ -1200,16 +1285,56 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         TextView tv = new TextView(this);
         tv.setText(text);
         tv.setTextColor(Color.WHITE);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(tv, 12f, 600, false, 0f);
         tv.setGravity(Gravity.CENTER);
         tv.setClickable(true);
-        tv.setPadding(MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 5),
-                MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 5));
-        tv.setBackground(MobileUiKit.rippleRounded(
-                Color.parseColor("#66000000"), MobileUiKit.dp(this, 14),
-                Color.parseColor("#44FFFFFF"), MobileUiKit.dp(this, 1)));
+        tv.setPadding(MobileUiKit.dp(this, 11), MobileUiKit.dp(this, 6),
+                MobileUiKit.dp(this, 11), MobileUiKit.dp(this, 6));
+        tv.setBackground(MobileUiKit.overlayGlassDrawable(this, 16f));
         return tv;
+    }
+
+    private void applyOverlayInsets() {
+        boolean land = MobileUiKit.isLandscape(this);
+        if (mTopControlBar != null) {
+            mTopControlBar.setPadding(
+                    mInsetLeft + MobileUiKit.dp(this, 8),
+                    (land ? mInsetTop : 0) + MobileUiKit.dp(this, 8),
+                    mInsetRight + MobileUiKit.dp(this, 10),
+                    MobileUiKit.dp(this, 14)
+            );
+        }
+        if (mBottomControlBar != null) {
+            mBottomControlBar.setPadding(
+                    mInsetLeft + MobileUiKit.dp(this, 6),
+                    MobileUiKit.dp(this, 14),
+                    mInsetRight + MobileUiKit.dp(this, 6),
+                    (land ? mInsetBottom : 0) + MobileUiKit.dp(this, 6)
+            );
+        }
+        if (mLockBtn != null) {
+            FrameLayout.LayoutParams lockLp = (FrameLayout.LayoutParams) mLockBtn.getLayoutParams();
+            lockLp.rightMargin = mInsetRight + MobileUiKit.dp(this, 14);
+            mLockBtn.setLayoutParams(lockLp);
+        }
+        if (mHudView != null) {
+            FrameLayout.LayoutParams hudLp = (FrameLayout.LayoutParams) mHudView.getLayoutParams();
+            hudLp.topMargin = (land ? mInsetTop : 0) + MobileUiKit.dp(this, 44);
+            hudLp.rightMargin = mInsetRight + MobileUiKit.dp(this, 10);
+            mHudView.setLayoutParams(hudLp);
+        }
+        if (mCompanionEpisodeGrid != null) {
+            int hPad = MobileUiKit.dp(this, 10);
+            mCompanionEpisodeGrid.setPadding(
+                    mInsetLeft + hPad, 0, mInsetRight + hPad,
+                    mInsetBottom + MobileUiKit.dp(this, 18)
+            );
+        }
+        if (!mIsInPip && !land && mVideoContainer != null) {
+            LinearLayout.LayoutParams vcLp = (LinearLayout.LayoutParams) mVideoContainer.getLayoutParams();
+            vcLp.topMargin = mInsetTop;
+            mVideoContainer.setLayoutParams(vcLp);
+        }
     }
 
     // ==================== Portrait / Landscape Adaptive Layout ====================
@@ -1233,6 +1358,9 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
             if (mBackdropImg != null) mBackdropImg.setVisibility(View.GONE);
             if (mBackdropScrim != null) mBackdropScrim.setVisibility(View.GONE);
             mLockBtn.setVisibility(View.VISIBLE);
+            mOverlayTitleTv.setVisibility(View.VISIBLE);
+            mOverlaySpeedBtn.setVisibility(View.VISIBLE);
+            mOverlaySettingsBtn.setVisibility(View.VISIBLE);
             mOverlayEpisodesBtn.setVisibility(mPlaylist.size() > 1 ? View.VISIBLE : View.GONE);
             mFullscreenToggleBtn.setIconType(MobileUiKit.PlayerIconView.ICON_FULLSCREEN_EXIT);
             mFullscreenToggleBtn.setContentDescription("退出全屏");
@@ -1246,6 +1374,9 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
             if (mBackdropImg != null) mBackdropImg.setVisibility(View.VISIBLE);
             if (mBackdropScrim != null) mBackdropScrim.setVisibility(View.VISIBLE);
             mLockBtn.setVisibility(View.GONE);
+            mOverlayTitleTv.setVisibility(View.INVISIBLE);
+            mOverlaySpeedBtn.setVisibility(View.GONE);
+            mOverlaySettingsBtn.setVisibility(View.GONE);
             if (mIsLocked) {
                 setScreenLocked(false, false);
             } else {
@@ -1258,6 +1389,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
             mFullscreenToggleBtn.setContentDescription("全屏播放");
         }
         mVideoContainer.setLayoutParams(vcLp);
+        applyOverlayInsets();
         if (mOuterFrame != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT_WATCH) {
             mOuterFrame.requestApplyInsets();
         }
@@ -1270,10 +1402,8 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                 : MobileUiKit.PlayerIconView.ICON_UNLOCKED);
         mLockBtn.setIconColor(mIsLocked ? MobileUiKit.COLOR_ACCENT_BRIGHT : Color.WHITE);
         mLockBtn.setContentDescription(mIsLocked ? "解锁屏幕" : "锁定屏幕");
-        mLockBtn.setBackground(MobileUiKit.rippleRounded(
-                Color.parseColor("#88000000"), MobileUiKit.dp(this, 20),
-                mIsLocked ? Color.parseColor("#AA5AC8FA") : Color.parseColor("#44FFFFFF"),
-                MobileUiKit.dp(this, 1)));
+        mLockBtn.setBackground(MobileUiKit.overlayGlassDrawable(this, 20f,
+                mIsLocked ? 0xAA5AC8FA : AuraPalette.HAIRLINE_STRONG));
     }
 
     private void setScreenLocked(boolean locked, boolean showToast) {
@@ -1533,9 +1663,9 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
             mFavActionLabel.setText(isFav ? "已收藏 · 想看" : "收藏想看");
             mFavActionLabel.setTextColor(isFav ? MobileUiKit.COLOR_WARNING : MobileUiKit.COLOR_TEXT_PRIMARY);
             mFavActionBtn.setBackground(MobileUiKit.rippleRounded(
-                    isFav ? Color.parseColor("#2BFF9F0A") : Color.parseColor("#661B2130"),
+                    isFav ? AuraPalette.ORANGE_SOFT : AuraPalette.FILL,
                     MobileUiKit.dp(this, 18),
-                    isFav ? Color.parseColor("#99FF9F0A") : Color.parseColor("#2EFFFFFF"),
+                    isFav ? 0x99FF9F0A : AuraPalette.HAIRLINE_STRONG,
                     MobileUiKit.dp(this, 1)
             ));
         }
@@ -1575,9 +1705,9 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                 mDownloadActionLabel.setText(doneCount > 1 ? ("已离线 (" + doneCount + ")") : "本集已离线");
                 mDownloadActionLabel.setTextColor(MobileUiKit.COLOR_SUCCESS);
                 mDownloadActionBtn.setBackground(MobileUiKit.rippleRounded(
-                        Color.parseColor("#2B30D158"),
+                        AuraPalette.GREEN_SOFT,
                         MobileUiKit.dp(this, 18),
-                        Color.parseColor("#9930D158"),
+                        0x9930D158,
                         MobileUiKit.dp(this, 1)
                 ));
             } else if (curActive) {
@@ -1589,9 +1719,9 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                 mDownloadActionLabel.setText(pct);
                 mDownloadActionLabel.setTextColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
                 mDownloadActionBtn.setBackground(MobileUiKit.rippleRounded(
-                        Color.parseColor("#2B0A84FF"),
+                        AuraPalette.BLUE_SOFT,
                         MobileUiKit.dp(this, 18),
-                        Color.parseColor("#995AC8FA"),
+                        0x995AC8FA,
                         MobileUiKit.dp(this, 1)
                 ));
             } else {
@@ -1600,9 +1730,9 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                 mDownloadActionLabel.setText(doneCount > 0 ? ("离线下载 (" + doneCount + ")") : "离线下载");
                 mDownloadActionLabel.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
                 mDownloadActionBtn.setBackground(MobileUiKit.rippleRounded(
-                        Color.parseColor("#661B2130"),
+                        AuraPalette.FILL,
                         MobileUiKit.dp(this, 18),
-                        Color.parseColor("#2EFFFFFF"),
+                        AuraPalette.HAIRLINE_STRONG,
                         MobileUiKit.dp(this, 1)
                 ));
             }
@@ -1634,7 +1764,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         title.setText("离线下载剧集");
         title.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTypeface(AuraFonts.semiBold(MobilePlayerActivity.this));
         titleCol.addView(title);
 
         TextView sub = new TextView(this);
@@ -1674,153 +1804,165 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         headerRow.addView(downloadAllBtn);
         content.addView(headerRow);
 
-        ScrollView scroll = new ScrollView(this);
-        final LinearLayout list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        scroll.addView(list);
+        final RecyclerView dlRecycler = new RecyclerView(this);
+        dlRecycler.setLayoutManager(new LinearLayoutManager(this));
         LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         sLp.topMargin = MobileUiKit.dp(this, 10);
-        content.addView(scroll, sLp);
+        content.addView(dlRecycler, sLp);
 
         final Dialog[] dlgRef = new Dialog[1];
+        final RecyclerView.Adapter<RecyclerView.ViewHolder> dlAdapter = new RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+            @NonNull
+            @Override
+            public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+                Context ctx = parent.getContext();
+                LinearLayout row = new LinearLayout(ctx);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setClickable(true);
+                row.setPadding(MobileUiKit.dp(ctx, 12), MobileUiKit.dp(ctx, 10),
+                        MobileUiKit.dp(ctx, 12), MobileUiKit.dp(ctx, 10));
+                RecyclerView.LayoutParams rLp = new RecyclerView.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                rLp.topMargin = MobileUiKit.dp(ctx, 8);
+                row.setLayoutParams(rLp);
+
+                LinearLayout textCol = new LinearLayout(ctx);
+                textCol.setOrientation(LinearLayout.VERTICAL);
+                TextView epTv = new TextView(ctx);
+                epTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
+                epTv.setSingleLine(true);
+                epTv.setEllipsize(TextUtils.TruncateAt.END);
+                textCol.addView(epTv);
+
+                TextView stTv = new TextView(ctx);
+                AuraFonts.apply(stTv, 11f, 400, false, 0f);
+                textCol.addView(stTv);
+                row.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                MobileUiKit.PlayerIconView icon = new MobileUiKit.PlayerIconView(
+                        ctx, MobileUiKit.PlayerIconView.ICON_DOWNLOAD, 17f);
+                icon.setClickable(false);
+                icon.setFocusable(false);
+                icon.setBackground(null);
+                row.addView(icon, new LinearLayout.LayoutParams(MobileUiKit.dp(ctx, 28), MobileUiKit.dp(ctx, 28)));
+                row.setTag(new Object[]{epTv, stTv, icon});
+                return new RecyclerView.ViewHolder(row) {};
+            }
+
+            @Override
+            public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
+                final int idx = position;
+                final PlaylistItemMeta item = mPlaylist.get(idx);
+                final DownloadTask task = dm.findTask(dramaKey, sourceName, idx, item.title, item.url);
+                final String shortEp = MobileProfilePanel.extractShortEpisodeLabel(item.title, idx);
+                Object[] views = (Object[]) holder.itemView.getTag();
+                TextView epTv = (TextView) views[0];
+                TextView stTv = (TextView) views[1];
+                MobileUiKit.PlayerIconView icon = (MobileUiKit.PlayerIconView) views[2];
+
+                final boolean isDone = task != null && task.isLocalFileReady();
+                final boolean isActive = task != null
+                        && (task.status == MobileDownloadManager.STATUS_DOWNLOADING
+                        || task.status == MobileDownloadManager.STATUS_QUEUED);
+                final boolean isPaused = task != null && task.status == MobileDownloadManager.STATUS_PAUSED;
+                final boolean isFailed = task != null && task.status == MobileDownloadManager.STATUS_FAILED;
+
+                int bgColor = isDone
+                        ? AuraPalette.GREEN_SOFT
+                        : (isActive ? AuraPalette.BLUE_SOFT : AuraPalette.FILL);
+                int strokeColor = isDone
+                        ? AuraPalette.GREEN_STROKE
+                        : (isActive ? 0x555AC8FA : AuraPalette.HAIRLINE);
+                holder.itemView.setBackground(MobileUiKit.rippleSmooth(
+                        bgColor, MobileUiKit.dp(MobilePlayerActivity.this, 12), strokeColor,
+                        MobileUiKit.dp(MobilePlayerActivity.this, 1)));
+
+                epTv.setText((idx == mCurrentIndex ? "▶  " : "") + shortEp);
+                AuraFonts.apply(epTv, 13.5f, idx == mCurrentIndex ? 600 : 400, false, 0f);
+
+                if (isDone) {
+                    stTv.setText("已离线缓存 · " + MobileDownloadManager.formatFileSize(task.downloadedBytes) + " · 点击本地播放");
+                    stTv.setTextColor(MobileUiKit.COLOR_SUCCESS);
+                } else if (isActive) {
+                    if (task.retryAttempt > 0 && !TextUtils.isEmpty(task.errorMessage)) {
+                        stTv.setText(task.errorMessage + " · 点击暂停");
+                        stTv.setTextColor(MobileUiKit.COLOR_WARNING);
+                    } else {
+                        String detail = task.status == MobileDownloadManager.STATUS_QUEUED
+                                ? "排队等待下载…"
+                                : ("正在下载 " + task.progress + "%"
+                                + (task.totalSegments > 0
+                                ? (" (" + task.completedSegments + "/" + task.totalSegments + " 分片)")
+                                : (" · " + MobileDownloadManager.formatFileSize(task.downloadedBytes))));
+                        stTv.setText(detail + " · 点击暂停");
+                        stTv.setTextColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
+                    }
+                } else if (isPaused) {
+                    stTv.setText("已暂停 (" + task.progress + "%) · 点击继续下载");
+                    stTv.setTextColor(MobileUiKit.COLOR_WARNING);
+                } else if (isFailed) {
+                    String err = !TextUtils.isEmpty(task.errorMessage) ? task.errorMessage : "下载失败";
+                    stTv.setText(err + " · 点击重试");
+                    stTv.setTextColor(MobileUiKit.COLOR_DANGER);
+                } else {
+                    stTv.setText("点击缓存到本地");
+                    stTv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+                }
+
+                int iconType = isDone
+                        ? MobileUiKit.PlayerIconView.ICON_DOWNLOAD_DONE
+                        : (isActive
+                        ? MobileUiKit.PlayerIconView.ICON_PAUSE
+                        : (isFailed
+                        ? MobileUiKit.PlayerIconView.ICON_REFRESH
+                        : MobileUiKit.PlayerIconView.ICON_DOWNLOAD));
+                int iconColor = isDone
+                        ? MobileUiKit.COLOR_SUCCESS
+                        : (isActive
+                        ? MobileUiKit.COLOR_ACCENT_BRIGHT
+                        : (isFailed ? MobileUiKit.COLOR_DANGER : MobileUiKit.COLOR_TEXT_SECONDARY));
+                icon.setIconType(iconType);
+                icon.setIconColor(iconColor);
+
+                holder.itemView.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        if (isDone) {
+                            if (dlgRef[0] != null) dlgRef[0].dismiss();
+                            mPendingResumeSeekMs = 0L;
+                            playItemAt(idx);
+                        } else if (isActive) {
+                            dm.pauseTask(task.taskId);
+                        } else if (isPaused || isFailed) {
+                            MobileDownloadNotifier.requestPermissionIfNeeded(MobilePlayerActivity.this);
+                            dm.resumeTask(task.taskId);
+                        } else {
+                            MobileDownloadNotifier.requestPermissionIfNeeded(MobilePlayerActivity.this);
+                            dm.enqueueDownload(mVodItem, mSite, sourceName, mSelectedSourceIndex,
+                                    idx, item.title, item.url);
+                            Toast.makeText(MobilePlayerActivity.this,
+                                    "已加入下载：" + shortEp, Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                });
+            }
+
+            @Override
+            public int getItemCount() {
+                return mPlaylist.size();
+            }
+        };
+        dlRecycler.setAdapter(dlAdapter);
+
         final Runnable rebuildRows = new Runnable() {
             @Override
             public void run() {
-                list.removeAllViews();
-                for (int i = 0; i < mPlaylist.size(); i++) {
-                    final int idx = i;
-                    final PlaylistItemMeta item = mPlaylist.get(i);
-                    final DownloadTask task = dm.findTask(dramaKey, sourceName, idx, item.title, item.url);
-                    final String shortEp = MobileProfilePanel.extractShortEpisodeLabel(item.title, idx);
-
-                    LinearLayout row = new LinearLayout(MobilePlayerActivity.this);
-                    row.setOrientation(LinearLayout.HORIZONTAL);
-                    row.setGravity(Gravity.CENTER_VERTICAL);
-                    row.setClickable(true);
-                    row.setPadding(MobileUiKit.dp(MobilePlayerActivity.this, 12),
-                            MobileUiKit.dp(MobilePlayerActivity.this, 10),
-                            MobileUiKit.dp(MobilePlayerActivity.this, 12),
-                            MobileUiKit.dp(MobilePlayerActivity.this, 10));
-
-                    boolean isDone = task != null && task.isLocalFileReady();
-                    boolean isActive = task != null
-                            && (task.status == MobileDownloadManager.STATUS_DOWNLOADING
-                            || task.status == MobileDownloadManager.STATUS_QUEUED);
-                    boolean isPaused = task != null && task.status == MobileDownloadManager.STATUS_PAUSED;
-                    boolean isFailed = task != null && task.status == MobileDownloadManager.STATUS_FAILED;
-
-                    int bgColor = isDone
-                            ? Color.parseColor("#1A30D158")
-                            : (isActive ? Color.parseColor("#1A0A84FF") : MobileUiKit.COLOR_BG_ELEVATED);
-                    int strokeColor = isDone
-                            ? Color.parseColor("#5530D158")
-                            : (isActive ? Color.parseColor("#555AC8FA") : MobileUiKit.COLOR_BORDER_SUBTLE);
-                    row.setBackground(MobileUiKit.rippleRounded(
-                            bgColor, MobileUiKit.dp(MobilePlayerActivity.this, 10), strokeColor,
-                            MobileUiKit.dp(MobilePlayerActivity.this, 1)));
-
-                    LinearLayout textCol = new LinearLayout(MobilePlayerActivity.this);
-                    textCol.setOrientation(LinearLayout.VERTICAL);
-
-                    TextView epTv = new TextView(MobilePlayerActivity.this);
-                    epTv.setText((idx == mCurrentIndex ? "▶  " : "") + shortEp);
-                    epTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-                    epTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-                    epTv.setTypeface(idx == mCurrentIndex ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-                    epTv.setSingleLine(true);
-                    epTv.setEllipsize(TextUtils.TruncateAt.END);
-                    textCol.addView(epTv);
-
-                    TextView stTv = new TextView(MobilePlayerActivity.this);
-                    stTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
-                    if (isDone) {
-                        stTv.setText("已离线缓存 · " + MobileDownloadManager.formatFileSize(task.downloadedBytes) + " · 点击本地播放");
-                        stTv.setTextColor(MobileUiKit.COLOR_SUCCESS);
-                    } else if (isActive) {
-                        if (task.retryAttempt > 0 && !TextUtils.isEmpty(task.errorMessage)) {
-                            stTv.setText(task.errorMessage + " · 点击暂停");
-                            stTv.setTextColor(MobileUiKit.COLOR_WARNING);
-                        } else {
-                            String detail = task.status == MobileDownloadManager.STATUS_QUEUED
-                                    ? "排队等待下载…"
-                                    : ("正在下载 " + task.progress + "%"
-                                    + (task.totalSegments > 0
-                                    ? (" (" + task.completedSegments + "/" + task.totalSegments + " 分片)")
-                                    : (" · " + MobileDownloadManager.formatFileSize(task.downloadedBytes))));
-                            stTv.setText(detail + " · 点击暂停");
-                            stTv.setTextColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
-                        }
-                    } else if (isPaused) {
-                        stTv.setText("已暂停 (" + task.progress + "%) · 点击继续下载");
-                        stTv.setTextColor(MobileUiKit.COLOR_WARNING);
-                    } else if (isFailed) {
-                        String err = !TextUtils.isEmpty(task.errorMessage) ? task.errorMessage : "下载失败";
-                        stTv.setText(err + " · 点击重试");
-                        stTv.setTextColor(MobileUiKit.COLOR_DANGER);
-                    } else {
-                        stTv.setText("点击缓存到本地");
-                        stTv.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
-                    }
-                    textCol.addView(stTv);
-
-                    row.addView(textCol, new LinearLayout.LayoutParams(
-                            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-                    int iconType = isDone
-                            ? MobileUiKit.PlayerIconView.ICON_DOWNLOAD_DONE
-                            : (isActive
-                            ? MobileUiKit.PlayerIconView.ICON_PAUSE
-                            : (isFailed
-                            ? MobileUiKit.PlayerIconView.ICON_REFRESH
-                            : MobileUiKit.PlayerIconView.ICON_DOWNLOAD));
-                    int iconColor = isDone
-                            ? MobileUiKit.COLOR_SUCCESS
-                            : (isActive
-                            ? MobileUiKit.COLOR_ACCENT_BRIGHT
-                            : (isFailed ? MobileUiKit.COLOR_DANGER : MobileUiKit.COLOR_TEXT_SECONDARY));
-
-                    MobileUiKit.PlayerIconView icon = new MobileUiKit.PlayerIconView(
-                            MobilePlayerActivity.this, iconType, 17f);
-                    icon.setIconColor(iconColor);
-                    icon.setClickable(false);
-                    icon.setFocusable(false);
-                    icon.setBackground(null);
-                    row.addView(icon, new LinearLayout.LayoutParams(
-                            MobileUiKit.dp(MobilePlayerActivity.this, 28),
-                            MobileUiKit.dp(MobilePlayerActivity.this, 28)));
-
-                    row.setOnClickListener(new View.OnClickListener() {
-                        @Override
-                        public void onClick(View v) {
-                            if (isDone) {
-                                if (dlgRef[0] != null) dlgRef[0].dismiss();
-                                mPendingResumeSeekMs = 0L;
-                                playItemAt(idx);
-                            } else if (isActive) {
-                                dm.pauseTask(task.taskId);
-                            } else if (isPaused || isFailed) {
-                                MobileDownloadNotifier.requestPermissionIfNeeded(MobilePlayerActivity.this);
-                                dm.resumeTask(task.taskId);
-                            } else {
-                                MobileDownloadNotifier.requestPermissionIfNeeded(MobilePlayerActivity.this);
-                                dm.enqueueDownload(mVodItem, mSite, sourceName, mSelectedSourceIndex,
-                                        idx, item.title, item.url);
-                                Toast.makeText(MobilePlayerActivity.this,
-                                        "已加入下载：" + shortEp, Toast.LENGTH_SHORT).show();
-                            }
-                        }
-                    });
-
-                    LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    rLp.topMargin = MobileUiKit.dp(MobilePlayerActivity.this, 8);
-                    list.addView(row, rLp);
-                }
+                dlAdapter.notifyDataSetChanged();
             }
         };
 
-        rebuildRows.run();
         mRefreshDownloadSheetCallback = rebuildRows;
 
         dlgRef[0] = MobileUiKit.createBottomSheetDialog(this, content, 0.78f);
@@ -1996,15 +2138,15 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
             tab.setText(src.sourceName + " (" + src.episodes.size() + ")");
             tab.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
             tab.setTextColor(selected ? Color.WHITE : MobileUiKit.COLOR_TEXT_SECONDARY);
-            tab.setTypeface(selected ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            tab.setTypeface(selected ? AuraFonts.semiBold(MobilePlayerActivity.this) : AuraFonts.regular(MobilePlayerActivity.this));
             tab.setSingleLine(true);
             tab.setClickable(true);
             tab.setPadding(MobileUiKit.dp(this, 13), MobileUiKit.dp(this, 6),
                     MobileUiKit.dp(this, 13), MobileUiKit.dp(this, 6));
             tab.setBackground(MobileUiKit.rippleRounded(
-                    selected ? MobileUiKit.COLOR_ACCENT : Color.parseColor("#661C2233"),
+                    selected ? MobileUiKit.COLOR_ACCENT : AuraPalette.FILL,
                     MobileUiKit.dp(this, 16),
-                    selected ? MobileUiKit.COLOR_ACCENT_BRIGHT : Color.parseColor("#2EFFFFFF"),
+                    selected ? MobileUiKit.COLOR_ACCENT_BRIGHT : AuraPalette.HAIRLINE_STRONG,
                     MobileUiKit.dp(this, 1)
             ));
             tab.setOnClickListener(new View.OnClickListener() {
@@ -2055,6 +2197,13 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         if (mVodItem == null) {
             String title = !TextUtils.isEmpty(item.title) ? item.title : ("第 " + (targetIdx + 1) + " 集");
             mCompanionTitleTv.setText(title);
+        }
+        if (mOverlayTitleTv != null) {
+            String epTitle = !TextUtils.isEmpty(item.title) ? item.title : ("第 " + (targetIdx + 1) + " 集");
+            mOverlayTitleTv.setText(epTitle);
+        }
+        if (mErrorPill != null) {
+            mErrorPill.setVisibility(View.GONE);
         }
         if (mBackdropImg != null && !TextUtils.isEmpty(item.logo) && !item.logo.equals(mLoadedBackdropUrl)) {
             mLoadedBackdropUrl = item.logo;
@@ -2345,7 +2494,10 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                 mIsPlayingState = false;
                 mAutoPausedOnStop = false;
                 updatePlayPauseIcon(false);
-                Toast.makeText(MobilePlayerActivity.this, "播放失败 (" + what + ")", Toast.LENGTH_SHORT).show();
+                if (mErrorPill != null) {
+                    mErrorPill.setText("播放失败 (" + what + ")\n点击重试");
+                    mErrorPill.setVisibility(View.VISIBLE);
+                }
                 setControlsVisible(true);
                 return true;
             }
@@ -2358,7 +2510,10 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
             mBufferingSpinner.setVisibility(View.GONE);
             releasePlayer();
             String msg = !TextUtils.isEmpty(e.getMessage()) ? e.getMessage() : e.getClass().getSimpleName();
-            Toast.makeText(this, "无法打开视频：" + msg, Toast.LENGTH_SHORT).show();
+            if (mErrorPill != null) {
+                mErrorPill.setText("无法打开视频：" + msg + "\n点击重试");
+                mErrorPill.setVisibility(View.VISIBLE);
+            }
         }
     }
 
@@ -2760,10 +2915,13 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         title.setText("播放倍速");
         title.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTypeface(AuraFonts.semiBold(MobilePlayerActivity.this));
         content.addView(title);
 
         final Dialog[] dlgRef = new Dialog[1];
+        ScrollView speedScroll = new ScrollView(this);
+        LinearLayout speedList = new LinearLayout(this);
+        speedList.setOrientation(LinearLayout.VERTICAL);
         for (final float spd : speeds) {
             boolean active = Math.abs(mPlaybackSpeed - spd) < 0.01f;
             TextView row = makeSheetOptionRow((active ? "✓  " : "") + spd + "×", active);
@@ -2775,9 +2933,11 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                     if (dlgRef[0] != null) dlgRef[0].dismiss();
                 }
             });
-            content.addView(row);
+            speedList.addView(row);
         }
-        dlgRef[0] = MobileUiKit.createBottomSheetDialog(this, content, 0.75f);
+        speedScroll.addView(speedList);
+        content.addView(speedScroll);
+        dlgRef[0] = MobileUiKit.createBottomSheetDialog(this, content, 0.78f);
         dlgRef[0].show();
     }
 
@@ -2790,34 +2950,61 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         TextView title = new TextView(this);
         title.setText("选集（共 " + mPlaylist.size() + " 集）");
         title.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(title, 16.5f, 700, true, -0.01f);
         content.addView(title);
 
         final Dialog[] dlgRef = new Dialog[1];
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        for (int i = 0; i < mPlaylist.size(); i++) {
-            final int idx = i;
-            PlaylistItemMeta item = mPlaylist.get(i);
-            boolean active = (i == mCurrentIndex);
-            TextView row = makeSheetOptionRow((active ? "▶  " : "") + item.title, active);
-            row.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    if (dlgRef[0] != null) dlgRef[0].dismiss();
-                    mPendingResumeSeekMs = 0L;
-                    playItemAt(idx);
-                }
-            });
-            list.addView(row);
+        RecyclerView epRecycler = new RecyclerView(this);
+        epRecycler.setLayoutManager(new LinearLayoutManager(this));
+        epRecycler.setAdapter(new RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+            @NonNull
+            @Override
+            public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+                TextView row = makeSheetOptionRow("", false);
+                RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                lp.topMargin = MobileUiKit.dp(parent.getContext(), 8);
+                row.setLayoutParams(lp);
+                return new RecyclerView.ViewHolder(row) {};
+            }
+
+            @Override
+            public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
+                final int idx = position;
+                PlaylistItemMeta item = mPlaylist.get(idx);
+                boolean active = (idx == mCurrentIndex);
+                TextView row = (TextView) holder.itemView;
+                row.setText((active ? "▶  " : "") + item.title);
+                row.setTextColor(active ? AuraPalette.ON_FOCUS : MobileUiKit.COLOR_TEXT_PRIMARY);
+                row.setTypeface(active ? AuraFonts.semiBold(MobilePlayerActivity.this)
+                        : AuraFonts.regular(MobilePlayerActivity.this));
+                row.setBackground(MobileUiKit.rippleSmooth(
+                        active ? AuraPalette.FOCUS : AuraPalette.FILL,
+                        MobileUiKit.dp(MobilePlayerActivity.this, 12),
+                        active ? 0x33FFFFFF : AuraPalette.HAIRLINE,
+                        MobileUiKit.dp(MobilePlayerActivity.this, 1)));
+                row.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        if (dlgRef[0] != null) dlgRef[0].dismiss();
+                        mPendingResumeSeekMs = 0L;
+                        playItemAt(idx);
+                    }
+                });
+            }
+
+            @Override
+            public int getItemCount() {
+                return mPlaylist.size();
+            }
+        });
+        if (mCurrentIndex > 0 && mCurrentIndex < mPlaylist.size()) {
+            epRecycler.scrollToPosition(Math.max(0, mCurrentIndex - 2));
         }
-        scroll.addView(list);
         LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         sLp.topMargin = MobileUiKit.dp(this, 8);
-        content.addView(scroll, sLp);
+        content.addView(epRecycler, sLp);
 
         dlgRef[0] = MobileUiKit.createBottomSheetDialog(this, content, 0.78f);
         dlgRef[0].show();
@@ -2833,7 +3020,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         title.setText("音轨与字幕");
         title.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTypeface(AuraFonts.semiBold(MobilePlayerActivity.this));
         content.addView(title);
 
         final Dialog[] dlgRef = new Dialog[1];
@@ -2863,7 +3050,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         hdr.setText(sectionTitle);
         hdr.setTextColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
         hdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-        hdr.setTypeface(Typeface.DEFAULT_BOLD);
+        hdr.setTypeface(AuraFonts.semiBold(MobilePlayerActivity.this));
         LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         hLp.topMargin = MobileUiKit.dp(this, 12);
@@ -2924,7 +3111,7 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         title.setText("播放设置");
         title.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTypeface(AuraFonts.semiBold(MobilePlayerActivity.this));
         content.addView(title);
 
         final Dialog[] dlgRef = new Dialog[1];
@@ -3054,8 +3241,15 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
         for (int i = 0; i < options.length; i++) {
             final int idx = i;
             boolean sel = (i == activeIdx);
-            TextView btn = MobileUiKit.makePillButton(this, options[i], sel);
+            TextView btn = MobileUiKit.makePillButton(this, options[i], false);
             btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            btn.setTextColor(sel ? AuraPalette.ON_FOCUS : MobileUiKit.COLOR_TEXT_PRIMARY);
+            btn.setTypeface(sel ? AuraFonts.semiBold(this) : AuraFonts.medium(this));
+            btn.setBackground(MobileUiKit.rippleSmooth(
+                    sel ? AuraPalette.FOCUS : AuraPalette.FILL,
+                    MobileUiKit.dp(this, 18),
+                    sel ? 0x33FFFFFF : AuraPalette.HAIRLINE,
+                    MobileUiKit.dp(this, 1)));
             btn.setPadding(MobileUiKit.dp(this, 6), MobileUiKit.dp(this, 9),
                     MobileUiKit.dp(this, 6), MobileUiKit.dp(this, 9));
             btn.setOnClickListener(new View.OnClickListener() {
@@ -3063,12 +3257,13 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
                 public void onClick(View v) {
                     for (int j = 0; j < btns.length; j++) {
                         boolean isSel = (j == idx);
-                        btns[j].setTextColor(isSel ? Color.WHITE : MobileUiKit.COLOR_TEXT_PRIMARY);
-                        btns[j].setTypeface(isSel ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-                        btns[j].setBackground(MobileUiKit.rippleRounded(
-                                isSel ? MobileUiKit.COLOR_ACCENT : MobileUiKit.COLOR_BG_ELEVATED,
+                        btns[j].setTextColor(isSel ? AuraPalette.ON_FOCUS : MobileUiKit.COLOR_TEXT_PRIMARY);
+                        btns[j].setTypeface(isSel ? AuraFonts.semiBold(MobilePlayerActivity.this)
+                                : AuraFonts.medium(MobilePlayerActivity.this));
+                        btns[j].setBackground(MobileUiKit.rippleSmooth(
+                                isSel ? AuraPalette.FOCUS : AuraPalette.FILL,
                                 MobileUiKit.dp(MobilePlayerActivity.this, 18),
-                                isSel ? MobileUiKit.COLOR_ACCENT_BRIGHT : MobileUiKit.COLOR_BORDER_SUBTLE,
+                                isSel ? 0x33FFFFFF : AuraPalette.HAIRLINE,
                                 MobileUiKit.dp(MobilePlayerActivity.this, 1)
                         ));
                     }
@@ -3086,17 +3281,16 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
     private TextView makeSheetOptionRow(String label, boolean active) {
         TextView row = new TextView(this);
         row.setText(label);
-        row.setTextColor(active ? Color.WHITE : MobileUiKit.COLOR_TEXT_PRIMARY);
-        row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        row.setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        row.setTextColor(active ? AuraPalette.ON_FOCUS : MobileUiKit.COLOR_TEXT_PRIMARY);
+        AuraFonts.apply(row, 14f, active ? 600 : 400, false, 0f);
         row.setSingleLine(true);
         row.setEllipsize(TextUtils.TruncateAt.END);
         row.setPadding(MobileUiKit.dp(this, 14), MobileUiKit.dp(this, 12),
                 MobileUiKit.dp(this, 14), MobileUiKit.dp(this, 12));
-        row.setBackground(MobileUiKit.rippleRounded(
-                active ? MobileUiKit.COLOR_ACCENT : MobileUiKit.COLOR_BG_ELEVATED,
-                MobileUiKit.dp(this, 10),
-                active ? MobileUiKit.COLOR_ACCENT_BRIGHT : MobileUiKit.COLOR_BORDER_SUBTLE,
+        row.setBackground(MobileUiKit.rippleSmooth(
+                active ? AuraPalette.FOCUS : AuraPalette.FILL,
+                MobileUiKit.dp(this, 12),
+                active ? 0x33FFFFFF : AuraPalette.HAIRLINE,
                 MobileUiKit.dp(this, 1)
         ));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -3224,15 +3418,15 @@ public class MobilePlayerActivity extends Activity implements SurfaceHolder.Call
             epHolder.tv.setTextColor(active
                     ? Color.WHITE
                     : (isCached ? MobileUiKit.COLOR_SUCCESS : MobileUiKit.COLOR_TEXT_PRIMARY));
-            epHolder.tv.setTypeface((active || isCached) ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            epHolder.tv.setTypeface((active || isCached) ? AuraFonts.semiBold(MobilePlayerActivity.this) : AuraFonts.regular(MobilePlayerActivity.this));
             epHolder.tv.setBackground(MobileUiKit.rippleRounded(
                     active
                             ? MobileUiKit.COLOR_ACCENT
-                            : (isCached ? Color.parseColor("#2630D158") : Color.parseColor("#731B2130")),
+                            : (isCached ? AuraPalette.GREEN_SOFT : AuraPalette.FILL),
                     MobileUiKit.dp(MobilePlayerActivity.this, 9),
                     active
                             ? MobileUiKit.COLOR_ACCENT_BRIGHT
-                            : (isCached ? Color.parseColor("#7730D158") : Color.parseColor("#2EFFFFFF")),
+                            : (isCached ? 0x7730D158 : AuraPalette.HAIRLINE_STRONG),
                     MobileUiKit.dp(MobilePlayerActivity.this, 1)
             ));
             epHolder.tv.setOnClickListener(new View.OnClickListener() {

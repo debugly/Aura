@@ -3,8 +3,6 @@ package com.debugly.aura.tv.ui;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
-import android.graphics.Color;
-import android.graphics.Typeface;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.util.TypedValue;
@@ -32,6 +30,8 @@ import com.debugly.aura.tv.model.TVBoxModels.PlayEpisode;
 import com.debugly.aura.tv.model.TVBoxModels.PlaySource;
 import com.debugly.aura.tv.model.TVBoxModels.Site;
 import com.debugly.aura.tv.model.TVBoxModels.VodItem;
+import com.debugly.aura.ui.AuraFonts;
+import com.debugly.aura.ui.AuraPalette;
 
 import java.util.List;
 
@@ -96,7 +96,7 @@ public final class TvDownloadEpisodesDialog extends Dialog {
         FrameLayout overlay = new FrameLayout(ctx);
         overlay.setClipChildren(false);
         overlay.setClipToPadding(false);
-        overlay.setBackgroundColor(Color.parseColor("#CC07090D"));
+        overlay.setBackgroundColor(0x88000000);
         overlay.setPadding(TvUiKit.dp(ctx, 88), TvUiKit.dp(ctx, 36),
                 TvUiKit.dp(ctx, 88), TvUiKit.dp(ctx, 36));
 
@@ -104,14 +104,9 @@ public final class TvDownloadEpisodesDialog extends Dialog {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setClipChildren(false);
         card.setClipToPadding(false);
-        card.setBackground(TvUiKit.roundedRect(
-                Color.parseColor("#161922"),
-                TvUiKit.dp(ctx, 14),
-                Color.parseColor("#2E374A"),
-                TvUiKit.dp(ctx, 1.5f)
-        ));
-        card.setPadding(TvUiKit.dp(ctx, 22), TvUiKit.dp(ctx, 18),
-                TvUiKit.dp(ctx, 22), TvUiKit.dp(ctx, 18));
+        card.setBackground(TvUiKit.glassPanel(ctx, card, 24f, false, true));
+        card.setPadding(TvUiKit.dp(ctx, 24), TvUiKit.dp(ctx, 20),
+                TvUiKit.dp(ctx, 24), TvUiKit.dp(ctx, 20));
 
         // Header Row
         LinearLayout header = new LinearLayout(ctx);
@@ -129,8 +124,7 @@ public final class TvDownloadEpisodesDialog extends Dialog {
         TextView titleTv = new TextView(ctx);
         titleTv.setText("离线下载 · " + dramaName + srcName);
         titleTv.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
-        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
-        titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(titleTv, 19.5f, 600, true, -0.01f);
         titleTv.setSingleLine(true);
         titleTv.setEllipsize(TextUtils.TruncateAt.END);
         titleCol.addView(titleTv);
@@ -139,6 +133,7 @@ public final class TvDownloadEpisodesDialog extends Dialog {
         mSubtitleLabel.setText("下载完成后播放自动优先走本地缓存，断网可看");
         mSubtitleLabel.setTextColor(TvUiKit.COLOR_TEXT_SECONDARY);
         mSubtitleLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        mSubtitleLabel.setTypeface(AuraFonts.regular(ctx));
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         subLp.topMargin = TvUiKit.dp(ctx, 3);
@@ -175,7 +170,7 @@ public final class TvDownloadEpisodesDialog extends Dialog {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         View divider = new View(ctx);
-        divider.setBackgroundColor(Color.parseColor("#242C3D"));
+        divider.setBackgroundColor(AuraPalette.DIVIDER);
         LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, TvUiKit.dp(ctx, 1));
         divLp.topMargin = TvUiKit.dp(ctx, 12);
@@ -340,7 +335,7 @@ public final class TvDownloadEpisodesDialog extends Dialog {
             TextView titleTv = new TextView(ctx);
             titleTv.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
             titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-            titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+            titleTv.setTypeface(AuraFonts.semiBold(ctx));
             titleTv.setSingleLine(true);
             titleTv.setEllipsize(TextUtils.TruncateAt.END);
             topRow.addView(titleTv, new LinearLayout.LayoutParams(
@@ -358,6 +353,7 @@ public final class TvDownloadEpisodesDialog extends Dialog {
 
             TextView statusTv = new TextView(ctx);
             statusTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            statusTv.setTypeface(AuraFonts.regular(ctx));
             statusTv.setSingleLine(true);
             statusTv.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
@@ -366,8 +362,8 @@ public final class TvDownloadEpisodesDialog extends Dialog {
             card.addView(statusTv, stLp);
 
             FrameLayout progressTrack = new FrameLayout(ctx);
-            progressTrack.setBackground(TvUiKit.roundedRect(
-                    Color.parseColor("#2A3244"), TvUiKit.dp(ctx, 2), 0, 0));
+            progressTrack.setBackground(TvUiKit.smoothRect(
+                    AuraPalette.FILL_STRONG, TvUiKit.dp(ctx, 2), 0, 0f));
             View progressFill = new View(ctx);
             progressTrack.addView(progressFill, new FrameLayout.LayoutParams(
                     TvUiKit.dp(ctx, 4), ViewGroup.LayoutParams.MATCH_PARENT));
@@ -396,20 +392,20 @@ public final class TvDownloadEpisodesDialog extends Dialog {
             boolean isPaused = task != null && task.status == MobileDownloadManager.STATUS_PAUSED;
             boolean isFailed = task != null && task.status == MobileDownloadManager.STATUS_FAILED;
 
-            int normalBg = Color.parseColor("#1E2330");
-            int normalStroke = Color.parseColor("#2E374B");
+            int normalBg = AuraPalette.FILL;
+            int normalStroke = AuraPalette.HAIRLINE;
 
             if (isDone) {
-                normalBg = Color.parseColor("#183024");
-                normalStroke = Color.parseColor("#5534C759");
+                normalBg = AuraPalette.GREEN_SOFT;
+                normalStroke = AuraPalette.GREEN_STROKE;
                 holder.iconView.setIconType(MobileUiKit.PlayerIconView.ICON_DOWNLOAD_DONE);
                 holder.iconView.setIconColor(TvUiKit.COLOR_SUCCESS);
                 holder.statusTv.setText("已离线 · " + MobileDownloadManager.formatFileSize(task.downloadedBytes));
                 holder.statusTv.setTextColor(TvUiKit.COLOR_SUCCESS);
                 holder.progressTrack.setVisibility(View.GONE);
             } else if (isActive) {
-                normalBg = Color.parseColor("#182840");
-                normalStroke = Color.parseColor("#6647B2FF");
+                normalBg = AuraPalette.BLUE_SOFT;
+                normalStroke = 0x665AC8FA;
                 holder.iconView.setIconType(MobileUiKit.PlayerIconView.ICON_PAUSE);
                 holder.iconView.setIconColor(TvUiKit.COLOR_ACCENT_BRIGHT);
                 if (task.retryAttempt > 0 && !TextUtils.isEmpty(task.errorMessage)) {
@@ -427,16 +423,16 @@ public final class TvDownloadEpisodesDialog extends Dialog {
                 }
                 bindProgress(holder, task.progress, TvUiKit.COLOR_ACCENT);
             } else if (isPaused) {
-                normalBg = Color.parseColor("#2A2418");
-                normalStroke = Color.parseColor("#66FF9F0A");
+                normalBg = AuraPalette.ORANGE_SOFT;
+                normalStroke = AuraPalette.ORANGE_STROKE;
                 holder.iconView.setIconType(MobileUiKit.PlayerIconView.ICON_PLAY);
                 holder.iconView.setIconColor(TvUiKit.COLOR_WARNING);
                 holder.statusTv.setText("已暂停 " + task.progress + "% · 点击继续");
                 holder.statusTv.setTextColor(TvUiKit.COLOR_WARNING);
                 bindProgress(holder, task.progress, TvUiKit.COLOR_WARNING);
             } else if (isFailed) {
-                normalBg = Color.parseColor("#2E1A1D");
-                normalStroke = Color.parseColor("#66FF453A");
+                normalBg = AuraPalette.RED_SOFT;
+                normalStroke = AuraPalette.RED_STROKE;
                 holder.iconView.setIconType(MobileUiKit.PlayerIconView.ICON_REFRESH);
                 holder.iconView.setIconColor(TvUiKit.COLOR_DANGER);
                 String err = !TextUtils.isEmpty(task.errorMessage) ? task.errorMessage : "下载失败";
@@ -451,14 +447,15 @@ public final class TvDownloadEpisodesDialog extends Dialog {
                 holder.progressTrack.setVisibility(View.GONE);
             }
 
-            TvUiKit.bindTvFocusStyle(
+            holder.titleTv.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
+            TvUiKit.bindTvWhitePlateFocus(
                     holder.itemView,
                     normalBg,
-                    Color.parseColor("#283652"),
                     normalStroke,
-                    Color.WHITE,
-                    9f,
-                    1.03f
+                    TvUiKit.COLOR_TEXT_PRIMARY,
+                    12f,
+                    1.03f,
+                    null
             );
 
             holder.itemView.setOnClickListener(new View.OnClickListener() {
@@ -472,7 +469,7 @@ public final class TvDownloadEpisodesDialog extends Dialog {
         private void bindProgress(final EpVH holder, int progress, int fillColor) {
             holder.progressTrack.setVisibility(View.VISIBLE);
             final float fraction = Math.max(0.03f, progress / 100f);
-            holder.progressFill.setBackground(TvUiKit.roundedRect(fillColor, TvUiKit.dp(getContext(), 2), 0, 0));
+            holder.progressFill.setBackground(TvUiKit.smoothRect(fillColor, TvUiKit.dp(getContext(), 2), 0, 0f));
             int trackW = holder.progressTrack.getWidth();
             if (trackW > 0) {
                 ViewGroup.LayoutParams lp = holder.progressFill.getLayoutParams();

@@ -26,16 +26,24 @@ import android.graphics.drawable.StateListDrawable;
 import android.os.Build;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
+import android.view.DisplayCutout;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.Window;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.SeekBar;
 import android.widget.TextView;
+
+import com.debugly.aura.ui.AuraAmbientBackdrop;
+import com.debugly.aura.ui.AuraFonts;
+import com.debugly.aura.ui.AuraPalette;
+import com.debugly.aura.ui.AuraShapes;
 
 /**
  * Shared mobile design system & adaptive helpers for Aura's dedicated phone/tablet UI.
@@ -43,27 +51,27 @@ import android.widget.TextView;
  */
 public final class MobileUiKit {
 
-    // Deep cinematic dark palette tailored for OLED mobile screens
-    public static final int COLOR_BG_CANVAS = Color.parseColor("#0B0D12");
-    public static final int COLOR_BG_SURFACE = Color.parseColor("#131722");
-    public static final int COLOR_BG_ELEVATED = Color.parseColor("#1B2130");
-    public static final int COLOR_BG_SHEET = Color.parseColor("#151A26");
-    public static final int COLOR_BG_INPUT = Color.parseColor("#0E1118");
-    public static final int COLOR_BG_CHIP = Color.parseColor("#1C2233");
+    // Apple iOS 26 OLED dark system palette (ported from aerial-tv)
+    public static final int COLOR_BG_CANVAS = AuraPalette.BG_BLACK;
+    public static final int COLOR_BG_SURFACE = AuraPalette.BG_SURFACE;
+    public static final int COLOR_BG_ELEVATED = AuraPalette.BG_ELEVATED;
+    public static final int COLOR_BG_SHEET = AuraPalette.BG_SHEET;
+    public static final int COLOR_BG_INPUT = AuraPalette.FILL_INPUT;
+    public static final int COLOR_BG_CHIP = AuraPalette.FILL;
 
-    public static final int COLOR_ACCENT = Color.parseColor("#0A84FF");
-    public static final int COLOR_ACCENT_SOFT = Color.parseColor("#240A84FF");
-    public static final int COLOR_ACCENT_BRIGHT = Color.parseColor("#5AC8FA");
-    public static final int COLOR_LIVE_CYAN = Color.parseColor("#22D3EE");
-    public static final int COLOR_SUCCESS = Color.parseColor("#30D158");
-    public static final int COLOR_WARNING = Color.parseColor("#FF9F0A");
-    public static final int COLOR_DANGER = Color.parseColor("#FF453A");
+    public static final int COLOR_ACCENT = AuraPalette.BLUE;
+    public static final int COLOR_ACCENT_SOFT = AuraPalette.BLUE_SOFT;
+    public static final int COLOR_ACCENT_BRIGHT = AuraPalette.CYAN;
+    public static final int COLOR_LIVE_CYAN = AuraPalette.LIVE_CYAN;
+    public static final int COLOR_SUCCESS = AuraPalette.GREEN;
+    public static final int COLOR_WARNING = AuraPalette.ORANGE;
+    public static final int COLOR_DANGER = AuraPalette.RED;
 
-    public static final int COLOR_TEXT_PRIMARY = Color.parseColor("#F8FAFC");
-    public static final int COLOR_TEXT_SECONDARY = Color.parseColor("#94A3B8");
-    public static final int COLOR_TEXT_MUTED = Color.parseColor("#64748B");
-    public static final int COLOR_BORDER_SUBTLE = Color.parseColor("#242C3F");
-    public static final int COLOR_DIVIDER = Color.parseColor("#1D2434");
+    public static final int COLOR_TEXT_PRIMARY = AuraPalette.LABEL;
+    public static final int COLOR_TEXT_SECONDARY = AuraPalette.SECONDARY_LABEL;
+    public static final int COLOR_TEXT_MUTED = AuraPalette.MUTED_LABEL;
+    public static final int COLOR_BORDER_SUBTLE = AuraPalette.HAIRLINE;
+    public static final int COLOR_DIVIDER = AuraPalette.DIVIDER;
 
     private MobileUiKit() {
     }
@@ -308,13 +316,139 @@ public final class MobileUiKit {
         return gd;
     }
 
+    public static Drawable smoothSurface(int fillColor, float radiusPx, int strokeColor, float strokeWidthPx) {
+        return new AuraShapes.SmoothFillDrawable(fillColor, radiusPx, true, strokeColor, strokeWidthPx, false, 0f);
+    }
+
+    public static Drawable glassSheetDrawable(Context ctx, float radiusDp, boolean bottomCorners) {
+        float rimPx = Math.max(1f, ctx.getResources().getDisplayMetrics().density * 1.1f);
+        return new AuraShapes.SmoothFillDrawable(
+                AuraPalette.BG_SHEET, dp(ctx, radiusDp), bottomCorners, 0, 0f, true, rimPx);
+    }
+
+    public static Drawable glassCardDrawable(Context ctx, float radiusDp) {
+        float rimPx = Math.max(1f, ctx.getResources().getDisplayMetrics().density * 0.9f);
+        return new AuraShapes.SmoothFillDrawable(
+                AuraPalette.BG_SURFACE, dp(ctx, radiusDp), true, AuraPalette.HAIRLINE, dp(ctx, 1f), true, rimPx);
+    }
+
+    public static Drawable rippleSmooth(int fillColor, float radiusPx, int strokeColor, float strokeWidthPx) {
+        Drawable content = new AuraShapes.SmoothFillDrawable(
+                fillColor, radiusPx, true, strokeColor, strokeWidthPx, false, 0f);
+        return AuraShapes.rippleSmooth(content, radiusPx, true);
+    }
+
     public static Drawable rippleRounded(int fillColor, float radiusPx, int strokeColor, int strokeWidthPx) {
-        GradientDrawable content = roundedRect(fillColor, radiusPx, strokeColor, strokeWidthPx);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            GradientDrawable mask = roundedRect(Color.WHITE, radiusPx, 0, 0);
-            return new RippleDrawable(ColorStateList.valueOf(Color.parseColor("#33FFFFFF")), content, mask);
+        return rippleSmooth(fillColor, radiusPx, strokeColor, strokeWidthPx);
+    }
+
+    public static AuraShapes.LiquidGlassDrawable liquidGlass(Context ctx, View anchor, float radiusDp,
+                                                             boolean bottomCorners, boolean overVideo) {
+        if (!overVideo) {
+            AuraAmbientBackdrop.ensureGenerated();
         }
-        return content;
+        AuraShapes.LiquidGlassDrawable glass = new AuraShapes.LiquidGlassDrawable(
+                ctx, dp(ctx, radiusDp), bottomCorners, overVideo);
+        if (anchor != null) {
+            glass.setAnchorView(anchor);
+        }
+        return glass;
+    }
+
+    public static Drawable overlayGlassDrawable(Context ctx, float radiusDp) {
+        return overlayGlassDrawable(ctx, radiusDp, AuraPalette.HAIRLINE_STRONG);
+    }
+
+    public static Drawable overlayGlassDrawable(Context ctx, float radiusDp, int strokeColor) {
+        float r = dp(ctx, radiusDp);
+        float rimPx = Math.max(1f, ctx.getResources().getDisplayMetrics().density);
+        Drawable content = new AuraShapes.SmoothFillDrawable(
+                AuraPalette.BG_VIDEO_GLASS, r, true, strokeColor, dp(ctx, 1f), true, rimPx);
+        return AuraShapes.rippleSmooth(content, r, true);
+    }
+
+    public static FrameLayout makeGlassSpinnerPill(Context ctx) {
+        FrameLayout pill = new FrameLayout(ctx);
+        int size = dp(ctx, 64);
+        pill.setLayoutParams(new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
+        pill.setBackground(liquidGlass(ctx, pill, 18f, true, true));
+        ProgressBar spinner = new ProgressBar(ctx);
+        int spSize = dp(ctx, 32);
+        pill.addView(spinner, new FrameLayout.LayoutParams(spSize, spSize, Gravity.CENTER));
+        return pill;
+    }
+
+    public static Drawable makeProgressBarDrawable(Context ctx, int fillColor) {
+        float radius = dp(ctx, 4);
+        GradientDrawable track = new GradientDrawable();
+        track.setShape(GradientDrawable.RECTANGLE);
+        track.setColor(AuraPalette.FILL_STRONG);
+        track.setCornerRadius(radius);
+
+        GradientDrawable fill = new GradientDrawable();
+        fill.setShape(GradientDrawable.RECTANGLE);
+        fill.setColor(fillColor);
+        fill.setCornerRadius(radius);
+
+        LayerDrawable ld = new LayerDrawable(new Drawable[]{
+                track,
+                new ClipDrawable(fill, Gravity.START, ClipDrawable.HORIZONTAL)
+        });
+        ld.setId(0, android.R.id.background);
+        ld.setId(1, android.R.id.progress);
+        return ld;
+    }
+
+    /**
+     * Rounded poster container that clips child ImageView to cornerDp AND paints the
+     * 8% inner white glass rim on top of the artwork so CENTER_CROP images never hide it.
+     */
+    public static class MobilePosterFrame extends FrameLayout {
+        private final float mCornerPx;
+        private final float mRimPx;
+        private final Paint mRimPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+
+        public MobilePosterFrame(Context ctx, float cornerDp) {
+            super(ctx);
+            mCornerPx = dp(ctx, cornerDp);
+            mRimPx = Math.max(1f, ctx.getResources().getDisplayMetrics().density * 0.9f);
+            setBackground(smoothSurface(AuraPalette.BG_SURFACE, mCornerPx, 0, 0f));
+            clipToRoundedRect(this, mCornerPx);
+        }
+
+        @Override
+        protected void dispatchDraw(Canvas canvas) {
+            super.dispatchDraw(canvas);
+            int w = getWidth();
+            int h = getHeight();
+            if (w > 0 && h > 0) {
+                canvas.drawBitmap(
+                        AuraShapes.rim(w, h, mCornerPx, mCornerPx, mRimPx, AuraShapes.RIM_AT_REST),
+                        0f, 0f, mRimPaint
+                );
+            }
+        }
+    }
+
+    private static final class MaxHeightLinearLayout extends LinearLayout {
+        private int mMaxHeightPx;
+
+        MaxHeightLinearLayout(Context ctx, int maxHeightPx) {
+            super(ctx);
+            mMaxHeightPx = maxHeightPx;
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            if (mMaxHeightPx > 0) {
+                int mode = MeasureSpec.getMode(heightMeasureSpec);
+                int size = MeasureSpec.getSize(heightMeasureSpec);
+                if (mode == MeasureSpec.UNSPECIFIED || size > mMaxHeightPx) {
+                    heightMeasureSpec = MeasureSpec.makeMeasureSpec(mMaxHeightPx, MeasureSpec.AT_MOST);
+                }
+            }
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+        }
     }
 
     public static void clipToRoundedRect(View view, final float radiusPx) {
@@ -333,15 +467,15 @@ public final class MobileUiKit {
         TextView btn = new TextView(ctx);
         btn.setText(text);
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-        btn.setTypeface(isPrimary ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        btn.setTypeface(isPrimary ? AuraFonts.semiBold(ctx) : AuraFonts.medium(ctx));
         btn.setTextColor(isPrimary ? Color.WHITE : COLOR_TEXT_PRIMARY);
         btn.setGravity(Gravity.CENTER);
         btn.setSingleLine(true);
         btn.setClickable(true);
-        btn.setPadding(dp(ctx, 14), dp(ctx, 8), dp(ctx, 14), dp(ctx, 8));
-        int bg = isPrimary ? COLOR_ACCENT : COLOR_BG_ELEVATED;
-        int stroke = isPrimary ? COLOR_ACCENT_BRIGHT : COLOR_BORDER_SUBTLE;
-        btn.setBackground(rippleRounded(bg, dp(ctx, 18), stroke, dp(ctx, 1)));
+        btn.setPadding(dp(ctx, 15), dp(ctx, 8), dp(ctx, 15), dp(ctx, 8));
+        int bg = isPrimary ? COLOR_ACCENT : AuraPalette.FILL;
+        int stroke = isPrimary ? 0x33FFFFFF : AuraPalette.HAIRLINE;
+        btn.setBackground(rippleSmooth(bg, dp(ctx, 18), stroke, dp(ctx, 1)));
         return btn;
     }
 
@@ -349,13 +483,13 @@ public final class MobileUiKit {
         TextView tv = new TextView(ctx);
         tv.setText(text);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setTypeface(AuraFonts.semiBold(ctx));
         tv.setTextColor(textColor);
         tv.setGravity(Gravity.CENTER);
         tv.setSingleLine(true);
         tv.setClickable(true);
-        tv.setPadding(dp(ctx, 11), dp(ctx, 7), dp(ctx, 11), dp(ctx, 7));
-        tv.setBackground(rippleRounded(bgColor, dp(ctx, 16), strokeColor, dp(ctx, 1)));
+        tv.setPadding(dp(ctx, 12), dp(ctx, 7), dp(ctx, 12), dp(ctx, 7));
+        tv.setBackground(rippleSmooth(bgColor, dp(ctx, 16), strokeColor, dp(ctx, 1)));
         return tv;
     }
 
@@ -363,13 +497,14 @@ public final class MobileUiKit {
         TextView tv = new TextView(ctx);
         tv.setText(text);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        tv.setTypeface(AuraFonts.semiBold(ctx));
         tv.setTextColor(tintColor);
         tv.setGravity(Gravity.CENTER);
         tv.setSingleLine(true);
         tv.setPadding(dp(ctx, 8), dp(ctx, 3), dp(ctx, 8), dp(ctx, 3));
-        int bg = Color.argb(36, Color.red(tintColor), Color.green(tintColor), Color.blue(tintColor));
+        int bg = Color.argb(38, Color.red(tintColor), Color.green(tintColor), Color.blue(tintColor));
         int border = Color.argb(90, Color.red(tintColor), Color.green(tintColor), Color.blue(tintColor));
-        tv.setBackground(roundedRect(bg, dp(ctx, 6), border, dp(ctx, 1)));
+        tv.setBackground(smoothSurface(bg, dp(ctx, 7), border, dp(ctx, 1)));
         return tv;
     }
 
@@ -386,13 +521,14 @@ public final class MobileUiKit {
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                 window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-                window.setStatusBarColor(Color.parseColor("#88000000"));
-                window.setNavigationBarColor(COLOR_BG_SHEET);
+                window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
+                window.setStatusBarColor(0x88000000);
+                window.setNavigationBarColor(Color.TRANSPARENT);
             }
         }
 
         FrameLayout backdrop = new FrameLayout(activity);
-        backdrop.setBackgroundColor(Color.parseColor("#99000000"));
+        backdrop.setBackgroundColor(0x8A000000);
         backdrop.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -406,20 +542,38 @@ public final class MobileUiKit {
                 : ViewGroup.LayoutParams.MATCH_PARENT;
         int maxH = (int) (screenHeightPx(activity) * maxHeightRatio);
 
-        LinearLayout sheet = new LinearLayout(activity);
+        final MaxHeightLinearLayout sheet = new MaxHeightLinearLayout(activity, maxH);
         sheet.setOrientation(LinearLayout.VERTICAL);
         sheet.setClickable(true); // prevent backdrop dismiss when tapping inside sheet
-        sheet.setBackground(topRoundedRect(
-                COLOR_BG_SHEET,
-                dp(activity, 20),
-                COLOR_BORDER_SUBTLE,
-                dp(activity, 1)
-        ));
+        sheet.setBackground(liquidGlass(activity, sheet, 26f, false, false));
 
-        // Subtle drag handle pill
+        final int initNavBottom = getNavBarHeight(activity);
+        sheet.setPadding(0, 0, 0, initNavBottom);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            backdrop.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                @Override
+                public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                    int bottom = insets.getSystemWindowInsetBottom();
+                    int left = insets.getSystemWindowInsetLeft();
+                    int right = insets.getSystemWindowInsetRight();
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        DisplayCutout cutout = insets.getDisplayCutout();
+                        if (cutout != null) {
+                            left = Math.max(left, cutout.getSafeInsetLeft());
+                            right = Math.max(right, cutout.getSafeInsetRight());
+                            bottom = Math.max(bottom, cutout.getSafeInsetBottom());
+                        }
+                    }
+                    sheet.setPadding(left, 0, right, bottom);
+                    return insets;
+                }
+            });
+        }
+
+        // Subtle iOS drag handle pill
         View handle = new View(activity);
-        handle.setBackground(roundedRect(Color.parseColor("#3B455B"), dp(activity, 2), 0, 0));
-        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(dp(activity, 40), dp(activity, 4));
+        handle.setBackground(smoothSurface(0x4DFFFFFF, dp(activity, 2.5f), 0, 0f));
+        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(dp(activity, 38), dp(activity, 4.5f));
         hLp.gravity = Gravity.CENTER_HORIZONTAL;
         hLp.topMargin = dp(activity, 10);
         hLp.bottomMargin = dp(activity, 6);
@@ -435,15 +589,15 @@ public final class MobileUiKit {
         );
         backdrop.addView(sheet, sheetLp);
 
-        // Enforce max height after layout
-        sheet.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+        sheet.setTranslationY(dp(activity, 44));
+        sheet.setAlpha(0f);
+        sheet.post(new Runnable() {
             @Override
-            public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
-                if (v.getHeight() > maxH && maxH > 0) {
-                    ViewGroup.LayoutParams lp = v.getLayoutParams();
-                    lp.height = maxH;
-                    v.setLayoutParams(lp);
-                }
+            public void run() {
+                sheet.animate().translationY(0f).alpha(1f)
+                        .setDuration(240)
+                        .setInterpolator(AuraPalette.drawer())
+                        .start();
             }
         });
 
@@ -462,18 +616,18 @@ public final class MobileUiKit {
 
         GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.RECTANGLE);
-        bg.setColor(Color.parseColor("#3DFFFFFF"));
+        bg.setColor(0x38FFFFFF);
         bg.setCornerRadius(radius);
 
         GradientDrawable secondary = new GradientDrawable();
         secondary.setShape(GradientDrawable.RECTANGLE);
-        secondary.setColor(Color.parseColor("#66FFFFFF"));
+        secondary.setColor(0x66FFFFFF);
         secondary.setCornerRadius(radius);
         ClipDrawable secondaryClip = new ClipDrawable(secondary, Gravity.START, ClipDrawable.HORIZONTAL);
 
         GradientDrawable progress = new GradientDrawable();
         progress.setShape(GradientDrawable.RECTANGLE);
-        progress.setColor(COLOR_ACCENT);
+        progress.setColor(Color.WHITE);
         progress.setCornerRadius(radius);
         ClipDrawable progressClip = new ClipDrawable(progress, Gravity.START, ClipDrawable.HORIZONTAL);
 
@@ -575,6 +729,13 @@ public final class MobileUiKit {
         public static final int ICON_REFRESH = 21;
         public static final int ICON_CAST = 22;
         public static final int ICON_SCAN = 23;
+        public static final int ICON_VIDEO = 24;
+        public static final int ICON_PHOTO = 25;
+        public static final int ICON_AUDIO = 26;
+        public static final int ICON_FOLDER = 27;
+        public static final int ICON_APK = 28;
+        public static final int ICON_CHEVRON_DOWN = 29;
+        public static final int ICON_CHEVRON_UP = 30;
 
         private int mIconType;
         private final float mIconSizePx;
@@ -614,6 +775,10 @@ public final class MobileUiKit {
                 mIconType = iconType;
                 invalidate();
             }
+        }
+
+        public int getIconColor() {
+            return mPaint.getColor();
         }
 
         public void setIconColor(int color) {
@@ -1045,6 +1210,82 @@ public final class MobileUiKit {
                     mPath.lineTo(ox + 17.8f * scale, oy + 12.0f * scale);
                     break;
                 }
+
+                case ICON_VIDEO: {
+                    mTmpRect.set(ox + 3.5f * scale, oy + 6.0f * scale, ox + 15.6f * scale, oy + 18.0f * scale);
+                    mPath.addRoundRect(mTmpRect, 2.5f * scale, 2.5f * scale, Path.Direction.CW);
+                    mPath.moveTo(ox + 15.6f * scale, oy + 10.2f * scale);
+                    mPath.lineTo(ox + 20.4f * scale, oy + 7.4f * scale);
+                    mPath.lineTo(ox + 20.4f * scale, oy + 16.6f * scale);
+                    mPath.lineTo(ox + 15.6f * scale, oy + 13.8f * scale);
+                    break;
+                }
+
+                case ICON_PHOTO: {
+                    mTmpRect.set(ox + 3.8f * scale, oy + 4.8f * scale, ox + 20.2f * scale, oy + 19.2f * scale);
+                    mPath.addRoundRect(mTmpRect, 2.6f * scale, 2.6f * scale, Path.Direction.CW);
+                    mPath.addCircle(ox + 9.0f * scale, oy + 9.4f * scale, 1.5f * scale, Path.Direction.CW);
+                    mPath.moveTo(ox + 4.6f * scale, oy + 17.0f * scale);
+                    mPath.lineTo(ox + 9.8f * scale, oy + 12.6f * scale);
+                    mPath.lineTo(ox + 13.2f * scale, oy + 15.6f * scale);
+                    mPath.lineTo(ox + 16.0f * scale, oy + 13.0f * scale);
+                    mPath.lineTo(ox + 19.6f * scale, oy + 16.8f * scale);
+                    break;
+                }
+
+                case ICON_AUDIO: {
+                    mPath.moveTo(ox + 9.5f * scale, oy + 17.0f * scale);
+                    mPath.lineTo(ox + 9.5f * scale, oy + 6.5f * scale);
+                    mPath.lineTo(ox + 18.8f * scale, oy + 4.5f * scale);
+                    mPath.lineTo(ox + 18.8f * scale, oy + 15.0f * scale);
+                    mPath.addCircle(ox + 7.2f * scale, oy + 17.4f * scale, 2.4f * scale, Path.Direction.CW);
+                    mPath.addCircle(ox + 16.5f * scale, oy + 15.4f * scale, 2.4f * scale, Path.Direction.CW);
+                    break;
+                }
+
+                case ICON_FOLDER: {
+                    mPath.moveTo(ox + 3.6f * scale, oy + 7.2f * scale);
+                    mPath.quadTo(ox + 3.6f * scale, oy + 5.2f * scale, ox + 5.6f * scale, oy + 5.2f * scale);
+                    mPath.lineTo(ox + 9.6f * scale, oy + 5.2f * scale);
+                    mPath.lineTo(ox + 11.4f * scale, oy + 7.6f * scale);
+                    mPath.lineTo(ox + 18.4f * scale, oy + 7.6f * scale);
+                    mPath.quadTo(ox + 20.4f * scale, oy + 7.6f * scale, ox + 20.4f * scale, oy + 9.6f * scale);
+                    mPath.lineTo(ox + 20.4f * scale, oy + 17.0f * scale);
+                    mPath.quadTo(ox + 20.4f * scale, oy + 19.0f * scale, ox + 18.4f * scale, oy + 19.0f * scale);
+                    mPath.lineTo(ox + 5.6f * scale, oy + 19.0f * scale);
+                    mPath.quadTo(ox + 3.6f * scale, oy + 19.0f * scale, ox + 3.6f * scale, oy + 17.0f * scale);
+                    mPath.close();
+                    break;
+                }
+
+                case ICON_APK: {
+                    // 3D package box outline
+                    mPath.moveTo(ox + 12.0f * scale, oy + 3.6f * scale);
+                    mPath.lineTo(ox + 19.8f * scale, oy + 7.8f * scale);
+                    mPath.lineTo(ox + 19.8f * scale, oy + 16.2f * scale);
+                    mPath.lineTo(ox + 12.0f * scale, oy + 20.4f * scale);
+                    mPath.lineTo(ox + 4.2f * scale, oy + 16.2f * scale);
+                    mPath.lineTo(ox + 4.2f * scale, oy + 7.8f * scale);
+                    mPath.close();
+                    mPath.moveTo(ox + 4.2f * scale, oy + 7.8f * scale);
+                    mPath.lineTo(ox + 12.0f * scale, oy + 12.0f * scale);
+                    mPath.lineTo(ox + 19.8f * scale, oy + 7.8f * scale);
+                    mPath.moveTo(ox + 12.0f * scale, oy + 12.0f * scale);
+                    mPath.lineTo(ox + 12.0f * scale, oy + 20.4f * scale);
+                    break;
+                }
+
+                case ICON_CHEVRON_DOWN:
+                    mPath.moveTo(ox + 5.8f * scale, oy + 9.2f * scale);
+                    mPath.lineTo(ox + 12.0f * scale, oy + 15.2f * scale);
+                    mPath.lineTo(ox + 18.2f * scale, oy + 9.2f * scale);
+                    break;
+
+                case ICON_CHEVRON_UP:
+                    mPath.moveTo(ox + 5.8f * scale, oy + 14.8f * scale);
+                    mPath.lineTo(ox + 12.0f * scale, oy + 8.8f * scale);
+                    mPath.lineTo(ox + 18.2f * scale, oy + 14.8f * scale);
+                    break;
 
                 default:
                     break;

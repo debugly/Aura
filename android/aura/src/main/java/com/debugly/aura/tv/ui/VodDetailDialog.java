@@ -5,7 +5,6 @@ import android.app.Dialog;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.graphics.Color;
-import android.graphics.Typeface;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.util.TypedValue;
@@ -36,6 +35,8 @@ import com.debugly.aura.tv.model.TVBoxModels.PlaySource;
 import com.debugly.aura.tv.model.TVBoxModels.Site;
 import com.debugly.aura.tv.model.TVBoxModels.VodItem;
 import com.debugly.aura.tv.source.TVBoxSourceManager;
+import com.debugly.aura.ui.AuraFonts;
+import com.debugly.aura.ui.AuraPalette;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -98,7 +99,7 @@ public class VodDetailDialog extends Dialog {
         FrameLayout overlay = new FrameLayout(ctx);
         overlay.setClipChildren(false);
         overlay.setClipToPadding(false);
-        overlay.setBackgroundColor(Color.parseColor("#BF07090D"));
+        overlay.setBackgroundColor(0x88000000);
         int padH = TvUiKit.dp(ctx, 72);
         int padV = TvUiKit.dp(ctx, 28);
         overlay.setPadding(padH, padV, padH, padV);
@@ -107,14 +108,9 @@ public class VodDetailDialog extends Dialog {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setClipChildren(false);
         card.setClipToPadding(false);
-        card.setBackground(TvUiKit.roundedRect(
-                Color.parseColor("#161922"),
-                TvUiKit.dp(ctx, 14),
-                Color.parseColor("#2E374A"),
-                TvUiKit.dp(ctx, 1.5f)
-        ));
-        int innerPad = TvUiKit.dp(ctx, 22);
-        card.setPadding(innerPad, TvUiKit.dp(ctx, 18), innerPad, TvUiKit.dp(ctx, 18));
+        card.setBackground(TvUiKit.glassPanel(ctx, card, 24f, false, true));
+        int innerPad = TvUiKit.dp(ctx, 24);
+        card.setPadding(innerPad, TvUiKit.dp(ctx, 20), innerPad, TvUiKit.dp(ctx, 20));
 
         // 1. Top Info Area: Poster on Left + Meta & Play button on Right
         LinearLayout topSection = new LinearLayout(ctx);
@@ -122,13 +118,7 @@ public class VodDetailDialog extends Dialog {
         topSection.setClipChildren(false);
         topSection.setClipToPadding(false);
 
-        FrameLayout posterWrap = new FrameLayout(ctx);
-        posterWrap.setBackground(TvUiKit.roundedRect(
-                Color.parseColor("#232836"),
-                TvUiKit.dp(ctx, 10),
-                Color.parseColor("#353E54"),
-                TvUiKit.dp(ctx, 1)
-        ));
+        FrameLayout posterWrap = new TvUiKit.PosterClipFrame(ctx, 12f);
         mPosterView = new ImageView(ctx);
         mPosterView.setScaleType(ImageView.ScaleType.CENTER_CROP);
         posterWrap.addView(mPosterView, new FrameLayout.LayoutParams(
@@ -152,8 +142,7 @@ public class VodDetailDialog extends Dialog {
 
         mTitleLabel = new TextView(ctx);
         mTitleLabel.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
-        mTitleLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
-        mTitleLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(mTitleLabel, 22f, 700, true, -0.015f);
         mTitleLabel.setSingleLine(true);
         mTitleLabel.setEllipsize(TextUtils.TruncateAt.END);
         titleBar.addView(mTitleLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -172,7 +161,7 @@ public class VodDetailDialog extends Dialog {
         mMetaLabel = new TextView(ctx);
         mMetaLabel.setTextColor(TvUiKit.COLOR_ACCENT_BRIGHT);
         mMetaLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        mMetaLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        mMetaLabel.setTypeface(AuraFonts.semiBold(ctx));
         LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         metaLp.topMargin = TvUiKit.dp(ctx, 6);
@@ -181,6 +170,7 @@ public class VodDetailDialog extends Dialog {
         mDirectorLabel = new TextView(ctx);
         mDirectorLabel.setTextColor(TvUiKit.COLOR_TEXT_SECONDARY);
         mDirectorLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        mDirectorLabel.setTypeface(AuraFonts.regular(ctx));
         mDirectorLabel.setSingleLine(true);
         mDirectorLabel.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams dirLp = new LinearLayout.LayoutParams(
@@ -191,6 +181,7 @@ public class VodDetailDialog extends Dialog {
         mCastLabel = new TextView(ctx);
         mCastLabel.setTextColor(TvUiKit.COLOR_TEXT_SECONDARY);
         mCastLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        mCastLabel.setTypeface(AuraFonts.regular(ctx));
         mCastLabel.setMaxLines(2);
         mCastLabel.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams castLp = new LinearLayout.LayoutParams(
@@ -199,8 +190,8 @@ public class VodDetailDialog extends Dialog {
         infoCol.addView(mCastLabel, castLp);
 
         mSynopsisLabel = new TextView(ctx);
-        mSynopsisLabel.setTextColor(Color.parseColor("#C5CEE0"));
-        mSynopsisLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        mSynopsisLabel.setTextColor(0xCCEBEBF5);
+        AuraFonts.apply(mSynopsisLabel, 12.5f, 400, false, 0f);
         mSynopsisLabel.setMaxLines(3);
         mSynopsisLabel.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams synLp = new LinearLayout.LayoutParams(
@@ -264,7 +255,7 @@ public class VodDetailDialog extends Dialog {
 
         // 2. Divider
         View divider = new View(ctx);
-        divider.setBackgroundColor(Color.parseColor("#242C3D"));
+        divider.setBackgroundColor(AuraPalette.DIVIDER);
         LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, TvUiKit.dp(ctx, 1));
         divLp.topMargin = TvUiKit.dp(ctx, 14);
@@ -280,7 +271,7 @@ public class VodDetailDialog extends Dialog {
         epHeader.setText("选集与线路");
         epHeader.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
         epHeader.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        epHeader.setTypeface(Typeface.DEFAULT_BOLD);
+        epHeader.setTypeface(AuraFonts.semiBold(ctx));
         sourceHeaderRow.addView(epHeader);
 
         final int srcScrollMarginPx = TvUiKit.dp(ctx, 12);
@@ -335,6 +326,7 @@ public class VodDetailDialog extends Dialog {
         mEmptyEpisodeLabel.setText("暂无可播放剧集");
         mEmptyEpisodeLabel.setTextColor(TvUiKit.COLOR_TEXT_MUTED);
         mEmptyEpisodeLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        mEmptyEpisodeLabel.setTypeface(AuraFonts.regular(ctx));
         mEmptyEpisodeLabel.setGravity(Gravity.CENTER);
         mEmptyEpisodeLabel.setVisibility(View.GONE);
         gridContainer.addView(mEmptyEpisodeLabel, new FrameLayout.LayoutParams(
@@ -447,28 +439,30 @@ public class VodDetailDialog extends Dialog {
         String dramaKey = getDramaKey();
         boolean isFav = MobileUserStore.getInstance(getContext()).isFavorite(dramaKey);
         mFavoriteBtn.setText(isFav ? "★ 已收藏" : "☆ 收藏想看");
-        mFavoriteBtn.setTextColor(isFav ? TvUiKit.COLOR_WARNING : TvUiKit.COLOR_TEXT_PRIMARY);
-        TvUiKit.bindTvFocusStyle(
+        int favRestColor = isFav ? TvUiKit.COLOR_WARNING : TvUiKit.COLOR_TEXT_PRIMARY;
+        mFavoriteBtn.setTextColor(favRestColor);
+        TvUiKit.bindTvWhitePlateFocus(
                 mFavoriteBtn,
-                isFav ? Color.parseColor("#2BFF9F0A") : Color.parseColor("#232836"),
-                isFav ? Color.parseColor("#4DFF9F0A") : Color.parseColor("#30384C"),
-                isFav ? Color.parseColor("#99FF9F0A") : Color.parseColor("#363F54"),
-                Color.WHITE,
-                8f,
-                1.04f
+                isFav ? AuraPalette.ORANGE_SOFT : AuraPalette.FILL,
+                isFav ? AuraPalette.ORANGE_STROKE : AuraPalette.HAIRLINE,
+                favRestColor,
+                10f,
+                1.04f,
+                null
         );
 
         int doneCount = MobileDownloadManager.getInstance(getContext()).getCompletedCountForDrama(dramaKey);
         mDownloadBtn.setText(doneCount > 0 ? ("✓ 已离线 (" + doneCount + ")") : "↓ 离线下载");
-        mDownloadBtn.setTextColor(doneCount > 0 ? TvUiKit.COLOR_SUCCESS : TvUiKit.COLOR_TEXT_PRIMARY);
-        TvUiKit.bindTvFocusStyle(
+        int dlRestColor = doneCount > 0 ? TvUiKit.COLOR_SUCCESS : TvUiKit.COLOR_TEXT_PRIMARY;
+        mDownloadBtn.setTextColor(dlRestColor);
+        TvUiKit.bindTvWhitePlateFocus(
                 mDownloadBtn,
-                doneCount > 0 ? Color.parseColor("#2634C759") : Color.parseColor("#232836"),
-                doneCount > 0 ? Color.parseColor("#4D34C759") : Color.parseColor("#30384C"),
-                doneCount > 0 ? Color.parseColor("#8834C759") : Color.parseColor("#363F54"),
-                Color.WHITE,
-                8f,
-                1.04f
+                doneCount > 0 ? AuraPalette.GREEN_SOFT : AuraPalette.FILL,
+                doneCount > 0 ? AuraPalette.GREEN_STROKE : AuraPalette.HAIRLINE,
+                dlRestColor,
+                10f,
+                1.04f,
+                null
         );
 
         WatchHistoryEntry hist = MobileUserStore.getInstance(getContext()).findWatchHistory(dramaKey);
@@ -665,16 +659,6 @@ public class VodDetailDialog extends Dialog {
             int m = TvUiKit.dp(ctx, 4);
             lp.setMargins(m, m, m, m);
             btn.setLayoutParams(lp);
-
-            TvUiKit.bindTvFocusStyle(
-                    btn,
-                    Color.parseColor("#222736"),
-                    TvUiKit.COLOR_ACCENT,
-                    Color.parseColor("#323B4E"),
-                    Color.WHITE,
-                    7f,
-                    1.05f
-            );
             return new VH(btn);
         }
 
@@ -699,19 +683,21 @@ public class VodDetailDialog extends Dialog {
             );
 
             holder.button.setText(isOffline ? ("↓ " + ep.title) : ep.title);
-            holder.button.setTextColor(isOffline
+            int restTextColor = isOffline
                     ? TvUiKit.COLOR_SUCCESS
-                    : (isLastWatched ? TvUiKit.COLOR_ACCENT_BRIGHT : TvUiKit.COLOR_TEXT_PRIMARY));
-            TvUiKit.bindTvFocusStyle(
+                    : (isLastWatched ? TvUiKit.COLOR_ACCENT_BRIGHT : TvUiKit.COLOR_TEXT_PRIMARY);
+            holder.button.setTypeface((isOffline || isLastWatched)
+                    ? AuraFonts.semiBold(getContext()) : AuraFonts.medium(getContext()));
+            TvUiKit.bindTvWhitePlateFocus(
                     holder.button,
-                    isOffline ? Color.parseColor("#183024")
-                            : (isLastWatched ? Color.parseColor("#1B2D47") : Color.parseColor("#222736")),
-                    TvUiKit.COLOR_ACCENT,
-                    isOffline ? Color.parseColor("#5534C759")
-                            : (isLastWatched ? Color.parseColor("#6647B2FF") : Color.parseColor("#323B4E")),
-                    Color.WHITE,
-                    7f,
-                    1.05f
+                    isOffline ? AuraPalette.GREEN_SOFT
+                            : (isLastWatched ? AuraPalette.BLUE_SOFT : AuraPalette.FILL),
+                    isOffline ? AuraPalette.GREEN_STROKE
+                            : (isLastWatched ? 0x665AC8FA : AuraPalette.HAIRLINE),
+                    restTextColor,
+                    10f,
+                    1.05f,
+                    null
             );
 
             holder.button.setOnClickListener(new View.OnClickListener() {

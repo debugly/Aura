@@ -27,6 +27,8 @@ import com.debugly.aura.mobile.MobileUserStore.FavoriteEntry;
 import com.debugly.aura.mobile.MobileUserStore.WatchHistoryEntry;
 import com.debugly.aura.remote.PairedDeviceStore;
 import com.debugly.aura.tv.source.TVBoxSourceManager;
+import com.debugly.aura.ui.AuraFonts;
+import com.debugly.aura.ui.AuraPalette;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -104,7 +106,7 @@ public final class MobileProfilePanel extends LinearLayout {
         mActivity = activity;
         mListener = listener;
         setOrientation(VERTICAL);
-        setBackgroundColor(MobileUiKit.COLOR_BG_CANVAS);
+        setBackgroundColor(Color.TRANSPARENT);
         buildUI();
         refreshData();
     }
@@ -216,7 +218,7 @@ public final class MobileProfilePanel extends LinearLayout {
         mHeaderContainer = new LinearLayout(ctx);
         mHeaderContainer.setOrientation(HORIZONTAL);
         mHeaderContainer.setGravity(Gravity.CENTER_VERTICAL);
-        mHeaderContainer.setBackgroundColor(MobileUiKit.COLOR_BG_SURFACE);
+        mHeaderContainer.setBackgroundColor(Color.TRANSPARENT);
         mHeaderContainer.setPadding(
                 MobileUiKit.dp(ctx, 14),
                 MobileUiKit.getStatusBarHeight(ctx) + MobileUiKit.dp(ctx, 10),
@@ -234,8 +236,7 @@ public final class MobileProfilePanel extends LinearLayout {
         TextView titleTv = new TextView(ctx);
         titleTv.setText("个人中心");
         titleTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
-        titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(titleTv, 20f, 700, true, -0.02f);
         titleRow.addView(titleTv);
         titleCol.addView(titleRow);
 
@@ -247,13 +248,14 @@ public final class MobileProfilePanel extends LinearLayout {
         remoteBtn.setOrientation(HORIZONTAL);
         remoteBtn.setGravity(Gravity.CENTER_VERTICAL);
         remoteBtn.setClickable(true);
+        remoteBtn.setMinimumHeight(MobileUiKit.dp(ctx, 36));
         remoteBtn.setContentDescription("远程控制");
-        remoteBtn.setPadding(MobileUiKit.dp(ctx, 10), MobileUiKit.dp(ctx, 7),
-                MobileUiKit.dp(ctx, 11), MobileUiKit.dp(ctx, 7));
-        remoteBtn.setBackground(MobileUiKit.rippleRounded(
-                MobileUiKit.COLOR_BG_ELEVATED,
+        remoteBtn.setPadding(MobileUiKit.dp(ctx, 11), MobileUiKit.dp(ctx, 7),
+                MobileUiKit.dp(ctx, 12), MobileUiKit.dp(ctx, 7));
+        remoteBtn.setBackground(MobileUiKit.rippleSmooth(
+                AuraPalette.FILL,
                 MobileUiKit.dp(ctx, 18),
-                Color.parseColor("#4422D3EE"),
+                AuraPalette.LIVE_CYAN_STROKE,
                 MobileUiKit.dp(ctx, 1)
         ));
 
@@ -269,8 +271,7 @@ public final class MobileProfilePanel extends LinearLayout {
         mRemoteControlLabel = new TextView(ctx);
         mRemoteControlLabel.setText("远程控制");
         mRemoteControlLabel.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        mRemoteControlLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        mRemoteControlLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(mRemoteControlLabel, 12.5f, 600, false, 0f);
         mRemoteControlLabel.setSingleLine(true);
         LinearLayout.LayoutParams rcLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -286,7 +287,7 @@ public final class MobileProfilePanel extends LinearLayout {
             }
         });
         LinearLayout.LayoutParams remoteBtnLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, MobileUiKit.dp(ctx, 36));
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         remoteBtnLp.rightMargin = MobileUiKit.dp(ctx, 8);
         mHeaderContainer.addView(remoteBtn, remoteBtnLp);
 
@@ -294,13 +295,14 @@ public final class MobileProfilePanel extends LinearLayout {
         sourceManageBtn.setOrientation(HORIZONTAL);
         sourceManageBtn.setGravity(Gravity.CENTER_VERTICAL);
         sourceManageBtn.setClickable(true);
+        sourceManageBtn.setMinimumHeight(MobileUiKit.dp(ctx, 36));
         sourceManageBtn.setContentDescription("源管理");
         sourceManageBtn.setPadding(MobileUiKit.dp(ctx, 11), MobileUiKit.dp(ctx, 7),
                 MobileUiKit.dp(ctx, 12), MobileUiKit.dp(ctx, 7));
-        sourceManageBtn.setBackground(MobileUiKit.rippleRounded(
-                MobileUiKit.COLOR_BG_ELEVATED,
+        sourceManageBtn.setBackground(MobileUiKit.rippleSmooth(
+                AuraPalette.FILL,
                 MobileUiKit.dp(ctx, 18),
-                MobileUiKit.COLOR_BORDER_SUBTLE,
+                AuraPalette.HAIRLINE,
                 MobileUiKit.dp(ctx, 1)
         ));
 
@@ -316,8 +318,7 @@ public final class MobileProfilePanel extends LinearLayout {
         mSourceManageLabel = new TextView(ctx);
         mSourceManageLabel.setText("源管理");
         mSourceManageLabel.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        mSourceManageLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        mSourceManageLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(mSourceManageLabel, 12.5f, 600, false, 0f);
         mSourceManageLabel.setSingleLine(true);
         LinearLayout.LayoutParams smLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -333,14 +334,9 @@ public final class MobileProfilePanel extends LinearLayout {
             }
         });
         mHeaderContainer.addView(sourceManageBtn, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, MobileUiKit.dp(ctx, 36)));
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         addView(mHeaderContainer, new LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        // Hairline divider
-        View headerDiv = new View(ctx);
-        headerDiv.setBackgroundColor(MobileUiKit.COLOR_DIVIDER);
-        addView(headerDiv, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, MobileUiKit.dp(ctx, 1)));
 
         // 2. Unified scrollable header (Metric-Tab Cards + Active Section Header)
         mTopScrollHeader = new LinearLayout(ctx);
@@ -389,8 +385,7 @@ public final class MobileProfilePanel extends LinearLayout {
             TextView countTv = new TextView(ctx);
             countTv.setText("0");
             countTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-            countTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
-            countTv.setTypeface(Typeface.DEFAULT_BOLD);
+            AuraFonts.apply(countTv, 21f, 700, true, -0.02f);
             LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             cLp.leftMargin = MobileUiKit.dp(ctx, 5);
@@ -402,7 +397,7 @@ public final class MobileProfilePanel extends LinearLayout {
             TextView labelTv = new TextView(ctx);
             labelTv.setText(labels[i]);
             labelTv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
-            labelTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            AuraFonts.apply(labelTv, 12f, 500, false, 0f);
             labelTv.setSingleLine(true);
             LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -443,13 +438,12 @@ public final class MobileProfilePanel extends LinearLayout {
 
         mSectionTitleTv = new TextView(ctx);
         mSectionTitleTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        mSectionTitleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-        mSectionTitleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(mSectionTitleTv, 15.5f, 700, true, -0.01f);
         secTitleCol.addView(mSectionTitleTv);
 
         mSectionSubTv = new TextView(ctx);
-        mSectionSubTv.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
-        mSectionSubTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        mSectionSubTv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+        AuraFonts.apply(mSectionSubTv, 11.5f, 400, false, 0f);
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         subLp.topMargin = MobileUiKit.dp(ctx, 2);
@@ -464,10 +458,10 @@ public final class MobileProfilePanel extends LinearLayout {
         mSectionActionBtn.setClickable(true);
         mSectionActionBtn.setPadding(MobileUiKit.dp(ctx, 10), MobileUiKit.dp(ctx, 6),
                 MobileUiKit.dp(ctx, 11), MobileUiKit.dp(ctx, 6));
-        mSectionActionBtn.setBackground(MobileUiKit.rippleRounded(
-                Color.parseColor("#1AFF453A"),
+        mSectionActionBtn.setBackground(MobileUiKit.rippleSmooth(
+                AuraPalette.RED_SOFT,
                 MobileUiKit.dp(ctx, 14),
-                Color.parseColor("#44FF453A"),
+                AuraPalette.RED_STROKE,
                 MobileUiKit.dp(ctx, 1)
         ));
 
@@ -483,8 +477,7 @@ public final class MobileProfilePanel extends LinearLayout {
         mSectionActionLabel = new TextView(ctx);
         mSectionActionLabel.setText("清空");
         mSectionActionLabel.setTextColor(MobileUiKit.COLOR_DANGER);
-        mSectionActionLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        mSectionActionLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(mSectionActionLabel, 12f, 600, false, 0f);
         LinearLayout.LayoutParams salLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         salLp.leftMargin = MobileUiKit.dp(ctx, 4);
@@ -507,10 +500,10 @@ public final class MobileProfilePanel extends LinearLayout {
         mEmptyStateView.setPadding(ePadH, MobileUiKit.dp(ctx, 64), ePadH, MobileUiKit.dp(ctx, 48));
 
         FrameLayout iconDisc = new FrameLayout(ctx);
-        iconDisc.setBackground(MobileUiKit.roundedRect(
-                MobileUiKit.COLOR_BG_SURFACE,
+        iconDisc.setBackground(MobileUiKit.smoothSurface(
+                AuraPalette.FILL,
                 MobileUiKit.dp(ctx, 32),
-                MobileUiKit.COLOR_BORDER_SUBTLE,
+                AuraPalette.HAIRLINE,
                 MobileUiKit.dp(ctx, 1)
         ));
         mEmptyIconView = new MobileUiKit.PlayerIconView(
@@ -526,8 +519,7 @@ public final class MobileProfilePanel extends LinearLayout {
 
         mEmptyTitleTv = new TextView(ctx);
         mEmptyTitleTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        mEmptyTitleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
-        mEmptyTitleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(mEmptyTitleTv, 16f, 700, true, -0.01f);
         mEmptyTitleTv.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams etLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -535,8 +527,8 @@ public final class MobileProfilePanel extends LinearLayout {
         mEmptyStateView.addView(mEmptyTitleTv, etLp);
 
         mEmptySubTv = new TextView(ctx);
-        mEmptySubTv.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
-        mEmptySubTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        mEmptySubTv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+        AuraFonts.apply(mEmptySubTv, 13f, 400, false, 0f);
         mEmptySubTv.setGravity(Gravity.CENTER);
         mEmptySubTv.setLineSpacing(MobileUiKit.dp(ctx, 3), 1.0f);
         mEmptySubTv.setMaxWidth(MobileUiKit.dp(ctx, 300));
@@ -587,26 +579,26 @@ public final class MobileProfilePanel extends LinearLayout {
                 MobileUiKit.COLOR_SUCCESS
         };
         int[] activeBgs = new int[]{
-                Color.parseColor("#1C0A84FF"),
-                Color.parseColor("#1CFF9F0A"),
-                Color.parseColor("#1C30D158")
+                AuraPalette.BLUE_SOFT,
+                AuraPalette.ORANGE_SOFT,
+                AuraPalette.GREEN_SOFT
         };
         int[] activeStrokes = new int[]{
-                Color.parseColor("#885AC8FA"),
-                Color.parseColor("#88FF9F0A"),
-                Color.parseColor("#8830D158")
+                0x885AC8FA,
+                0x88FF9F0A,
+                0x8830D158
         };
 
         for (int i = 0; i < 3; i++) {
             boolean sel = (i == mActiveSection);
-            mMetricCards[i].setBackground(MobileUiKit.rippleRounded(
-                    sel ? activeBgs[i] : MobileUiKit.COLOR_BG_SURFACE,
-                    MobileUiKit.dp(mActivity, 14),
-                    sel ? activeStrokes[i] : MobileUiKit.COLOR_BORDER_SUBTLE,
+            mMetricCards[i].setBackground(MobileUiKit.rippleSmooth(
+                    sel ? activeBgs[i] : AuraPalette.FILL,
+                    MobileUiKit.dp(mActivity, 16),
+                    sel ? activeStrokes[i] : AuraPalette.HAIRLINE,
                     MobileUiKit.dp(mActivity, sel ? 1.2f : 1f)
             ));
             mMetricLabels[i].setTextColor(sel ? activeColors[i] : MobileUiKit.COLOR_TEXT_SECONDARY);
-            mMetricLabels[i].setTypeface(sel ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            mMetricLabels[i].setTypeface(sel ? AuraFonts.semiBold(mActivity) : AuraFonts.medium(mActivity));
             mMetricCounts[i].setTextColor(sel ? Color.WHITE : MobileUiKit.COLOR_TEXT_PRIMARY);
         }
     }
@@ -749,14 +741,13 @@ public final class MobileProfilePanel extends LinearLayout {
         TextView title = new TextView(mActivity);
         title.setText(titleText);
         title.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(title, 17f, 700, true, -0.01f);
         content.addView(title);
 
         TextView desc = new TextView(mActivity);
         desc.setText(descText);
         desc.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
-        desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        AuraFonts.apply(desc, 13.5f, 400, false, 0f);
         desc.setLineSpacing(MobileUiKit.dp(mActivity, 3), 1.0f);
         LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -783,10 +774,10 @@ public final class MobileProfilePanel extends LinearLayout {
 
         TextView confirmBtn = MobileUiKit.makePillButton(mActivity, confirmText, true);
         confirmBtn.setPadding(0, MobileUiKit.dp(mActivity, 11), 0, MobileUiKit.dp(mActivity, 11));
-        confirmBtn.setBackground(MobileUiKit.rippleRounded(
-                MobileUiKit.COLOR_DANGER,
+        confirmBtn.setBackground(MobileUiKit.rippleSmooth(
+                AuraPalette.RED,
                 MobileUiKit.dp(mActivity, 18),
-                Color.parseColor("#88FF6961"),
+                AuraPalette.RED_STROKE,
                 MobileUiKit.dp(mActivity, 1)
         ));
         confirmBtn.setOnClickListener(new OnClickListener() {
@@ -821,10 +812,10 @@ public final class MobileProfilePanel extends LinearLayout {
             card.setClickable(true);
             int pad = MobileUiKit.dp(ctx, 10);
             card.setPadding(pad, pad, pad, pad);
-            card.setBackground(MobileUiKit.rippleRounded(
-                    MobileUiKit.COLOR_BG_SURFACE,
-                    MobileUiKit.dp(ctx, 14),
-                    MobileUiKit.COLOR_BORDER_SUBTLE,
+            card.setBackground(MobileUiKit.rippleSmooth(
+                    AuraPalette.FILL,
+                    MobileUiKit.dp(ctx, 16),
+                    AuraPalette.HAIRLINE,
                     MobileUiKit.dp(ctx, 1)
             ));
             RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(
@@ -834,19 +825,11 @@ public final class MobileProfilePanel extends LinearLayout {
             card.setLayoutParams(lp);
 
             // Left 2:3 Poster Thumbnail with Play Overlay
-            FrameLayout posterBox = new FrameLayout(ctx);
-            posterBox.setBackground(MobileUiKit.roundedRect(
-                    MobileUiKit.COLOR_BG_ELEVATED,
-                    MobileUiKit.dp(ctx, 9),
-                    MobileUiKit.COLOR_BORDER_SUBTLE,
-                    MobileUiKit.dp(ctx, 0.8f)
-            ));
-            MobileUiKit.clipToRoundedRect(posterBox, MobileUiKit.dp(ctx, 9));
+            FrameLayout posterBox = new MobileUiKit.MobilePosterFrame(ctx, 10f);
 
             TextView monogram = new TextView(ctx);
-            monogram.setTextColor(Color.parseColor("#3E4A66"));
-            monogram.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
-            monogram.setTypeface(Typeface.DEFAULT_BOLD);
+            monogram.setTextColor(AuraPalette.TERTIARY_LABEL);
+            AuraFonts.apply(monogram, 22f, 700, true, 0f);
             monogram.setGravity(Gravity.CENTER);
             posterBox.addView(monogram, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -856,12 +839,12 @@ public final class MobileProfilePanel extends LinearLayout {
             posterBox.addView(posterImg, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-            // Subtle dark scrim + center play ring
+            // Subtle dark glass scrim + center play ring
             View playDisc = new View(ctx);
-            playDisc.setBackground(MobileUiKit.roundedRect(
-                    Color.parseColor("#880B0D12"),
+            playDisc.setBackground(MobileUiKit.smoothSurface(
+                    AuraPalette.BG_VIDEO_GLASS,
                     MobileUiKit.dp(ctx, 15),
-                    Color.parseColor("#66FFFFFF"),
+                    0x66FFFFFF,
                     MobileUiKit.dp(ctx, 1)
             ));
             posterBox.addView(playDisc, new FrameLayout.LayoutParams(
@@ -893,8 +876,7 @@ public final class MobileProfilePanel extends LinearLayout {
 
             TextView titleTv = new TextView(ctx);
             titleTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-            titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-            titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+            AuraFonts.apply(titleTv, 14.5f, 600, false, -0.01f);
             titleTv.setSingleLine(true);
             titleTv.setEllipsize(TextUtils.TruncateAt.END);
             topRow.addView(titleTv, new LinearLayout.LayoutParams(
@@ -902,7 +884,7 @@ public final class MobileProfilePanel extends LinearLayout {
 
             MobileUiKit.PlayerIconView deleteBtn = new MobileUiKit.PlayerIconView(
                     ctx, MobileUiKit.PlayerIconView.ICON_TRASH, 15f);
-            deleteBtn.setIconColor(MobileUiKit.COLOR_TEXT_MUTED);
+            deleteBtn.setIconColor(MobileUiKit.COLOR_TEXT_SECONDARY);
             deleteBtn.setContentDescription("删除记录");
             topRow.addView(deleteBtn, new LinearLayout.LayoutParams(
                     MobileUiKit.dp(ctx, 30), MobileUiKit.dp(ctx, 30)));
@@ -910,8 +892,7 @@ public final class MobileProfilePanel extends LinearLayout {
 
             TextView episodeTv = new TextView(ctx);
             episodeTv.setTextColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
-            episodeTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-            episodeTv.setTypeface(Typeface.DEFAULT_BOLD);
+            AuraFonts.apply(episodeTv, 12f, 600, false, 0f);
             episodeTv.setSingleLine(true);
             episodeTv.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams epLp = new LinearLayout.LayoutParams(
@@ -919,15 +900,17 @@ public final class MobileProfilePanel extends LinearLayout {
             epLp.topMargin = MobileUiKit.dp(ctx, 2);
             infoCol.addView(episodeTv, epLp);
 
-            // Slim progress bar
-            FrameLayout progressTrack = new FrameLayout(ctx);
-            progressTrack.setBackground(MobileUiKit.roundedRect(
-                    Color.parseColor("#232B3E"), MobileUiKit.dp(ctx, 2), 0, 0));
+            // Slim weight-based progress bar (rotation-safe)
+            LinearLayout progressTrack = new LinearLayout(ctx);
+            progressTrack.setOrientation(HORIZONTAL);
+            progressTrack.setWeightSum(1000f);
+            progressTrack.setBackground(MobileUiKit.smoothSurface(
+                    AuraPalette.FILL_STRONG, MobileUiKit.dp(ctx, 2), 0, 0f));
             View progressFill = new View(ctx);
-            progressFill.setBackground(MobileUiKit.roundedRect(
-                    MobileUiKit.COLOR_ACCENT, MobileUiKit.dp(ctx, 2), 0, 0));
-            progressTrack.addView(progressFill, new FrameLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.MATCH_PARENT));
+            progressFill.setBackground(MobileUiKit.smoothSurface(
+                    MobileUiKit.COLOR_ACCENT, MobileUiKit.dp(ctx, 2), 0, 0f));
+            progressTrack.addView(progressFill, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, 0f));
             LinearLayout.LayoutParams ptLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, MobileUiKit.dp(ctx, 3.5f));
             ptLp.topMargin = MobileUiKit.dp(ctx, 8);
@@ -942,16 +925,15 @@ public final class MobileProfilePanel extends LinearLayout {
             brLp.topMargin = MobileUiKit.dp(ctx, 8);
 
             TextView metaTv = new TextView(ctx);
-            metaTv.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
-            metaTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+            metaTv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+            AuraFonts.apply(metaTv, 11f, 400, false, 0f);
             metaTv.setSingleLine(true);
             metaTv.setEllipsize(TextUtils.TruncateAt.END);
             bottomRow.addView(metaTv, new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
             TextView resumePill = MobileUiKit.makeTag(ctx, "继续播放", MobileUiKit.COLOR_ACCENT_BRIGHT);
-            resumePill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-            resumePill.setTypeface(Typeface.DEFAULT_BOLD);
+            AuraFonts.apply(resumePill, 10.5f, 600, false, 0f);
             LinearLayout.LayoutParams rpLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             rpLp.leftMargin = MobileUiKit.dp(ctx, 8);
@@ -991,30 +973,15 @@ public final class MobileProfilePanel extends LinearLayout {
             }
             holder.episodeTv.setText(posSummary);
 
-            // Progress bar fraction
+            // Progress bar fraction (weight-based, stays exact across rotation)
             final float fraction = entry.durationMs > 0L
-                    ? Math.max(0.03f, entry.getProgressFraction())
+                    ? Math.max(0.03f, Math.min(1f, entry.getProgressFraction()))
                     : 0f;
             holder.progressTrack.setVisibility(entry.durationMs > 0L ? VISIBLE : GONE);
             if (entry.durationMs > 0L) {
-                int trackW = holder.progressTrack.getWidth();
-                if (trackW > 0) {
-                    ViewGroup.LayoutParams lp = holder.progressFill.getLayoutParams();
-                    lp.width = Math.max(MobileUiKit.dp(mActivity, 4), Math.round(trackW * fraction));
-                    holder.progressFill.setLayoutParams(lp);
-                } else {
-                    holder.progressTrack.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            int w = holder.progressTrack.getWidth();
-                            if (w > 0) {
-                                ViewGroup.LayoutParams lp = holder.progressFill.getLayoutParams();
-                                lp.width = Math.max(MobileUiKit.dp(mActivity, 4), Math.round(w * fraction));
-                                holder.progressFill.setLayoutParams(lp);
-                            }
-                        }
-                    });
-                }
+                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) holder.progressFill.getLayoutParams();
+                lp.weight = fraction * 1000f;
+                holder.progressFill.setLayoutParams(lp);
             }
 
             List<String> metaParts = new ArrayList<>();
@@ -1054,7 +1021,7 @@ public final class MobileProfilePanel extends LinearLayout {
             final TextView monogramTv;
             final TextView titleTv;
             final TextView episodeTv;
-            final FrameLayout progressTrack;
+            final LinearLayout progressTrack;
             final View progressFill;
             final TextView metaTv;
             final TextView resumePill;
@@ -1065,7 +1032,7 @@ public final class MobileProfilePanel extends LinearLayout {
                       TextView monogramTv,
                       TextView titleTv,
                       TextView episodeTv,
-                      FrameLayout progressTrack,
+                      LinearLayout progressTrack,
                       View progressFill,
                       TextView metaTv,
                       TextView resumePill,
@@ -1099,10 +1066,10 @@ public final class MobileProfilePanel extends LinearLayout {
             card.setClickable(true);
             int pad = MobileUiKit.dp(ctx, 10);
             card.setPadding(pad, pad, pad, pad);
-            card.setBackground(MobileUiKit.rippleRounded(
-                    MobileUiKit.COLOR_BG_SURFACE,
-                    MobileUiKit.dp(ctx, 14),
-                    MobileUiKit.COLOR_BORDER_SUBTLE,
+            card.setBackground(MobileUiKit.rippleSmooth(
+                    AuraPalette.FILL,
+                    MobileUiKit.dp(ctx, 16),
+                    AuraPalette.HAIRLINE,
                     MobileUiKit.dp(ctx, 1)
             ));
             RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(
@@ -1112,19 +1079,11 @@ public final class MobileProfilePanel extends LinearLayout {
             card.setLayoutParams(lp);
 
             // Left 2:3 Poster with "想看" pill badge
-            FrameLayout posterBox = new FrameLayout(ctx);
-            posterBox.setBackground(MobileUiKit.roundedRect(
-                    MobileUiKit.COLOR_BG_ELEVATED,
-                    MobileUiKit.dp(ctx, 9),
-                    MobileUiKit.COLOR_BORDER_SUBTLE,
-                    MobileUiKit.dp(ctx, 0.8f)
-            ));
-            MobileUiKit.clipToRoundedRect(posterBox, MobileUiKit.dp(ctx, 9));
+            FrameLayout posterBox = new MobileUiKit.MobilePosterFrame(ctx, 10f);
 
             TextView monogram = new TextView(ctx);
-            monogram.setTextColor(Color.parseColor("#3E4A66"));
-            monogram.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
-            monogram.setTypeface(Typeface.DEFAULT_BOLD);
+            monogram.setTextColor(AuraPalette.TERTIARY_LABEL);
+            AuraFonts.apply(monogram, 22f, 700, true, 0f);
             monogram.setGravity(Gravity.CENTER);
             posterBox.addView(monogram, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -1137,13 +1096,12 @@ public final class MobileProfilePanel extends LinearLayout {
             TextView wantTag = new TextView(ctx);
             wantTag.setText("想看");
             wantTag.setTextColor(Color.WHITE);
-            wantTag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
-            wantTag.setTypeface(Typeface.DEFAULT_BOLD);
+            AuraFonts.apply(wantTag, 9.5f, 600, false, 0f);
             wantTag.setPadding(MobileUiKit.dp(ctx, 6), MobileUiKit.dp(ctx, 2),
                     MobileUiKit.dp(ctx, 6), MobileUiKit.dp(ctx, 2));
-            wantTag.setBackground(MobileUiKit.roundedRect(
-                    Color.parseColor("#CCFF9F0A"),
-                    MobileUiKit.dp(ctx, 5), 0, 0));
+            wantTag.setBackground(MobileUiKit.smoothSurface(
+                    0xCCFF9F0A,
+                    MobileUiKit.dp(ctx, 5), 0, 0f));
             FrameLayout.LayoutParams wtLp = new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                     Gravity.TOP | Gravity.START);
@@ -1168,8 +1126,7 @@ public final class MobileProfilePanel extends LinearLayout {
 
             TextView titleTv = new TextView(ctx);
             titleTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-            titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-            titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+            AuraFonts.apply(titleTv, 14.5f, 600, false, -0.01f);
             titleTv.setSingleLine(true);
             titleTv.setEllipsize(TextUtils.TruncateAt.END);
             topRow.addView(titleTv, new LinearLayout.LayoutParams(
@@ -1185,7 +1142,7 @@ public final class MobileProfilePanel extends LinearLayout {
 
             TextView metaSummaryTv = new TextView(ctx);
             metaSummaryTv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
-            metaSummaryTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            AuraFonts.apply(metaSummaryTv, 12f, 400, false, 0f);
             metaSummaryTv.setSingleLine(true);
             metaSummaryTv.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams msLp = new LinearLayout.LayoutParams(
@@ -1194,8 +1151,7 @@ public final class MobileProfilePanel extends LinearLayout {
             infoCol.addView(metaSummaryTv, msLp);
 
             TextView statusTv = new TextView(ctx);
-            statusTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-            statusTv.setTypeface(Typeface.DEFAULT_BOLD);
+            AuraFonts.apply(statusTv, 11.5f, 600, false, 0f);
             statusTv.setSingleLine(true);
             statusTv.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
@@ -1211,16 +1167,15 @@ public final class MobileProfilePanel extends LinearLayout {
             brLp.topMargin = MobileUiKit.dp(ctx, 7);
 
             TextView footerMetaTv = new TextView(ctx);
-            footerMetaTv.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
-            footerMetaTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+            footerMetaTv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+            AuraFonts.apply(footerMetaTv, 11f, 400, false, 0f);
             footerMetaTv.setSingleLine(true);
             footerMetaTv.setEllipsize(TextUtils.TruncateAt.END);
             bottomRow.addView(footerMetaTv, new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
             TextView watchPill = MobileUiKit.makeTag(ctx, "立即观看", MobileUiKit.COLOR_WARNING);
-            watchPill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-            watchPill.setTypeface(Typeface.DEFAULT_BOLD);
+            AuraFonts.apply(watchPill, 10.5f, 600, false, 0f);
             LinearLayout.LayoutParams wpLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             wpLp.leftMargin = MobileUiKit.dp(ctx, 8);
@@ -1374,10 +1329,10 @@ public final class MobileProfilePanel extends LinearLayout {
             card.setClickable(true);
             int pad = MobileUiKit.dp(ctx, 10);
             card.setPadding(pad, pad, pad, pad);
-            card.setBackground(MobileUiKit.rippleRounded(
-                    MobileUiKit.COLOR_BG_SURFACE,
-                    MobileUiKit.dp(ctx, 14),
-                    MobileUiKit.COLOR_BORDER_SUBTLE,
+            card.setBackground(MobileUiKit.rippleSmooth(
+                    AuraPalette.FILL,
+                    MobileUiKit.dp(ctx, 16),
+                    AuraPalette.HAIRLINE,
                     MobileUiKit.dp(ctx, 1)
             ));
             RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(
@@ -1387,19 +1342,11 @@ public final class MobileProfilePanel extends LinearLayout {
             card.setLayoutParams(lp);
 
             // Left 2:3 Poster Thumbnail with Status Corner Tag
-            FrameLayout posterBox = new FrameLayout(ctx);
-            posterBox.setBackground(MobileUiKit.roundedRect(
-                    MobileUiKit.COLOR_BG_ELEVATED,
-                    MobileUiKit.dp(ctx, 9),
-                    MobileUiKit.COLOR_BORDER_SUBTLE,
-                    MobileUiKit.dp(ctx, 0.8f)
-            ));
-            MobileUiKit.clipToRoundedRect(posterBox, MobileUiKit.dp(ctx, 9));
+            FrameLayout posterBox = new MobileUiKit.MobilePosterFrame(ctx, 10f);
 
             TextView monogram = new TextView(ctx);
-            monogram.setTextColor(Color.parseColor("#3E4A66"));
-            monogram.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f);
-            monogram.setTypeface(Typeface.DEFAULT_BOLD);
+            monogram.setTextColor(AuraPalette.TERTIARY_LABEL);
+            AuraFonts.apply(monogram, 20f, 700, true, 0f);
             monogram.setGravity(Gravity.CENTER);
             posterBox.addView(monogram, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -1411,8 +1358,7 @@ public final class MobileProfilePanel extends LinearLayout {
 
             TextView statusCorner = new TextView(ctx);
             statusCorner.setTextColor(Color.WHITE);
-            statusCorner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f);
-            statusCorner.setTypeface(Typeface.DEFAULT_BOLD);
+            AuraFonts.apply(statusCorner, 9f, 600, false, 0f);
             statusCorner.setPadding(MobileUiKit.dp(ctx, 5), MobileUiKit.dp(ctx, 1.5f),
                     MobileUiKit.dp(ctx, 5), MobileUiKit.dp(ctx, 1.5f));
             FrameLayout.LayoutParams scLp = new FrameLayout.LayoutParams(
@@ -1435,14 +1381,13 @@ public final class MobileProfilePanel extends LinearLayout {
 
             TextView titleTv = new TextView(ctx);
             titleTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-            titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-            titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+            AuraFonts.apply(titleTv, 15f, 600, false, -0.01f);
             titleTv.setSingleLine(true);
             titleTv.setEllipsize(TextUtils.TruncateAt.END);
             infoCol.addView(titleTv);
 
             TextView summaryTv = new TextView(ctx);
-            summaryTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            AuraFonts.apply(summaryTv, 12f, 400, false, 0f);
             summaryTv.setSingleLine(true);
             summaryTv.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams sumLp = new LinearLayout.LayoutParams(
@@ -1450,14 +1395,16 @@ public final class MobileProfilePanel extends LinearLayout {
             sumLp.topMargin = MobileUiKit.dp(ctx, 4);
             infoCol.addView(summaryTv, sumLp);
 
-            FrameLayout progressTrack = new FrameLayout(ctx);
-            progressTrack.setBackground(MobileUiKit.roundedRect(
-                    Color.parseColor("#232B3E"), MobileUiKit.dp(ctx, 2), 0, 0));
+            LinearLayout progressTrack = new LinearLayout(ctx);
+            progressTrack.setOrientation(HORIZONTAL);
+            progressTrack.setWeightSum(1000f);
+            progressTrack.setBackground(MobileUiKit.smoothSurface(
+                    AuraPalette.FILL_STRONG, MobileUiKit.dp(ctx, 2), 0, 0f));
             View progressFill = new View(ctx);
-            progressFill.setBackground(MobileUiKit.roundedRect(
-                    MobileUiKit.COLOR_ACCENT, MobileUiKit.dp(ctx, 2), 0, 0));
-            progressTrack.addView(progressFill, new FrameLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.MATCH_PARENT));
+            progressFill.setBackground(MobileUiKit.smoothSurface(
+                    MobileUiKit.COLOR_ACCENT, MobileUiKit.dp(ctx, 2), 0, 0f));
+            progressTrack.addView(progressFill, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, 0f));
             LinearLayout.LayoutParams ptLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, MobileUiKit.dp(ctx, 3.5f));
             ptLp.topMargin = MobileUiKit.dp(ctx, 8);
@@ -1476,10 +1423,10 @@ public final class MobileProfilePanel extends LinearLayout {
 
             MobileUiKit.PlayerIconView deleteBtn = new MobileUiKit.PlayerIconView(
                     ctx, MobileUiKit.PlayerIconView.ICON_TRASH, 16.5f);
-            deleteBtn.setIconColor(Color.parseColor("#FF6B63"));
-            deleteBtn.setBackground(MobileUiKit.rippleRounded(
-                    Color.parseColor("#1AFF453A"), MobileUiKit.dp(ctx, 17),
-                    Color.parseColor("#40FF453A"), MobileUiKit.dp(ctx, 1)));
+            deleteBtn.setIconColor(AuraPalette.RED);
+            deleteBtn.setBackground(MobileUiKit.rippleSmooth(
+                    AuraPalette.RED_SOFT, MobileUiKit.dp(ctx, 17),
+                    AuraPalette.RED_STROKE, MobileUiKit.dp(ctx, 1)));
             deleteBtn.setContentDescription("删除整部专辑缓存");
             LinearLayout.LayoutParams delLp = new LinearLayout.LayoutParams(
                     MobileUiKit.dp(ctx, 34), MobileUiKit.dp(ctx, 34));
@@ -1499,16 +1446,16 @@ public final class MobileProfilePanel extends LinearLayout {
             card.setClickable(true);
             card.setPadding(MobileUiKit.dp(ctx, 10), MobileUiKit.dp(ctx, 9),
                     MobileUiKit.dp(ctx, 10), MobileUiKit.dp(ctx, 9));
-            card.setBackground(MobileUiKit.rippleRounded(
-                    Color.parseColor("#141923"),
-                    MobileUiKit.dp(ctx, 11),
-                    Color.parseColor("#242D3F"),
+            card.setBackground(MobileUiKit.rippleSmooth(
+                    AuraPalette.FILL,
+                    MobileUiKit.dp(ctx, 13),
+                    AuraPalette.HAIRLINE,
                     MobileUiKit.dp(ctx, 0.8f)
             ));
             RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.setMargins(MobileUiKit.dp(ctx, 18), MobileUiKit.dp(ctx, 2),
-                    MobileUiKit.dp(ctx, 4), MobileUiKit.dp(ctx, 5));
+            int m = MobileUiKit.dp(ctx, 4);
+            lp.setMargins(m, MobileUiKit.dp(ctx, 2), m, MobileUiKit.dp(ctx, 5));
             card.setLayoutParams(lp);
 
             View accentBar = new View(ctx);
@@ -1524,27 +1471,28 @@ public final class MobileProfilePanel extends LinearLayout {
 
             TextView epTv = new TextView(ctx);
             epTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-            epTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-            epTv.setTypeface(Typeface.DEFAULT_BOLD);
+            AuraFonts.apply(epTv, 13.5f, 600, false, 0f);
             epTv.setSingleLine(true);
             epTv.setEllipsize(TextUtils.TruncateAt.END);
             infoCol.addView(epTv);
 
-            FrameLayout progressTrack = new FrameLayout(ctx);
-            progressTrack.setBackground(MobileUiKit.roundedRect(
-                    Color.parseColor("#232B3E"), MobileUiKit.dp(ctx, 2), 0, 0));
+            LinearLayout progressTrack = new LinearLayout(ctx);
+            progressTrack.setOrientation(HORIZONTAL);
+            progressTrack.setWeightSum(1000f);
+            progressTrack.setBackground(MobileUiKit.smoothSurface(
+                    AuraPalette.FILL_STRONG, MobileUiKit.dp(ctx, 2), 0, 0f));
             View progressFill = new View(ctx);
-            progressFill.setBackground(MobileUiKit.roundedRect(
-                    MobileUiKit.COLOR_ACCENT, MobileUiKit.dp(ctx, 2), 0, 0));
-            progressTrack.addView(progressFill, new FrameLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.MATCH_PARENT));
+            progressFill.setBackground(MobileUiKit.smoothSurface(
+                    MobileUiKit.COLOR_ACCENT, MobileUiKit.dp(ctx, 2), 0, 0f));
+            progressTrack.addView(progressFill, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, 0f));
             LinearLayout.LayoutParams ptLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, MobileUiKit.dp(ctx, 3f));
             ptLp.topMargin = MobileUiKit.dp(ctx, 5);
             infoCol.addView(progressTrack, ptLp);
 
             TextView detailTv = new TextView(ctx);
-            detailTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            AuraFonts.apply(detailTv, 11.5f, 400, false, 0f);
             detailTv.setSingleLine(true);
             detailTv.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams dtLp = new LinearLayout.LayoutParams(
@@ -1563,10 +1511,10 @@ public final class MobileProfilePanel extends LinearLayout {
 
             MobileUiKit.PlayerIconView deleteBtn = new MobileUiKit.PlayerIconView(
                     ctx, MobileUiKit.PlayerIconView.ICON_TRASH, 15.5f);
-            deleteBtn.setIconColor(Color.parseColor("#FF6B63"));
-            deleteBtn.setBackground(MobileUiKit.rippleRounded(
-                    Color.parseColor("#1AFF453A"), MobileUiKit.dp(ctx, 16),
-                    Color.parseColor("#40FF453A"), MobileUiKit.dp(ctx, 1)));
+            deleteBtn.setIconColor(AuraPalette.RED);
+            deleteBtn.setBackground(MobileUiKit.rippleSmooth(
+                    AuraPalette.RED_SOFT, MobileUiKit.dp(ctx, 16),
+                    AuraPalette.RED_STROKE, MobileUiKit.dp(ctx, 1)));
             deleteBtn.setContentDescription("删除下载");
             LinearLayout.LayoutParams delLp = new LinearLayout.LayoutParams(
                     MobileUiKit.dp(ctx, 32), MobileUiKit.dp(ctx, 32));
@@ -1598,8 +1546,8 @@ public final class MobileProfilePanel extends LinearLayout {
             boolean allDone = total > 0 && group.completedCount == total;
             if (allDone) {
                 holder.statusCorner.setText("共" + total + "集");
-                holder.statusCorner.setBackground(MobileUiKit.roundedRect(
-                        Color.parseColor("#CC30D158"), MobileUiKit.dp(mActivity, 5), 0, 0));
+                holder.statusCorner.setBackground(MobileUiKit.smoothSurface(
+                        0xCC30D158, MobileUiKit.dp(mActivity, 5), 0, 0f));
                 holder.progressTrack.setVisibility(GONE);
                 holder.summaryTv.setText("全部已离线 · "
                         + MobileDownloadManager.formatFileSize(group.totalDownloadedBytes));
@@ -1607,11 +1555,11 @@ public final class MobileProfilePanel extends LinearLayout {
             } else {
                 String badgeText = group.activeCount > 0 ? "下载中"
                         : (group.pausedCount > 0 ? "暂停" : (group.failedCount > 0 ? "失败" : ("共" + total + "集")));
-                int badgeBg = group.activeCount > 0 ? Color.parseColor("#CC0A84FF")
-                        : (group.pausedCount > 0 ? Color.parseColor("#CCFF9F0A")
-                        : (group.failedCount > 0 ? Color.parseColor("#CCFF453A") : Color.parseColor("#CC30D158")));
+                int badgeBg = group.activeCount > 0 ? 0xCC0A84FF
+                        : (group.pausedCount > 0 ? 0xCCFF9F0A
+                        : (group.failedCount > 0 ? 0xCCFF453A : 0xCC30D158));
                 holder.statusCorner.setText(badgeText);
-                holder.statusCorner.setBackground(MobileUiKit.roundedRect(badgeBg, MobileUiKit.dp(mActivity, 5), 0, 0));
+                holder.statusCorner.setBackground(MobileUiKit.smoothSurface(badgeBg, MobileUiKit.dp(mActivity, 5), 0, 0f));
 
                 StringBuilder sb = new StringBuilder();
                 if (group.completedCount > 0) sb.append("已离线 ").append(group.completedCount);
@@ -1634,12 +1582,12 @@ public final class MobileProfilePanel extends LinearLayout {
                         : (group.pausedCount > 0 ? MobileUiKit.COLOR_WARNING : MobileUiKit.COLOR_DANGER));
 
                 holder.progressTrack.setVisibility(VISIBLE);
-                final float fraction = Math.max(0.02f, group.aggregateProgress / 100f);
+                final float fraction = Math.max(0.02f, Math.min(1f, group.aggregateProgress / 100f));
                 int fillColor = group.activeCount > 0 ? MobileUiKit.COLOR_ACCENT
                         : (group.pausedCount > 0 ? MobileUiKit.COLOR_WARNING : MobileUiKit.COLOR_DANGER);
-                holder.progressFill.setBackground(MobileUiKit.roundedRect(
-                        fillColor, MobileUiKit.dp(mActivity, 2), 0, 0));
-                updateProgressFillWidth(holder.progressTrack, holder.progressFill, fraction);
+                holder.progressFill.setBackground(MobileUiKit.smoothSurface(
+                        fillColor, MobileUiKit.dp(mActivity, 2), 0, 0f));
+                updateProgressFillWeight(holder.progressFill, fraction);
             }
 
             holder.chevronIcon.setRotation(expanded ? 90f : 0f);
@@ -1681,6 +1629,15 @@ public final class MobileProfilePanel extends LinearLayout {
         private void bindEpisode(@NonNull final EpisodeVH holder, final DownloadTask task) {
             final MobileDownloadManager dm = MobileDownloadManager.getInstance(mActivity);
 
+            // Indent child rows only in single-column portrait mode so 2-column landscape grid stays aligned
+            RecyclerView.LayoutParams itemLp = (RecyclerView.LayoutParams) holder.itemView.getLayoutParams();
+            int leftMargin = (mGridLayoutManager != null && mGridLayoutManager.getSpanCount() == 1)
+                    ? MobileUiKit.dp(mActivity, 18) : MobileUiKit.dp(mActivity, 4);
+            if (itemLp.leftMargin != leftMargin) {
+                itemLp.leftMargin = leftMargin;
+                holder.itemView.setLayoutParams(itemLp);
+            }
+
             String shortEp = extractShortEpisodeLabel(task.episodeTitle, task.episodeIndex);
             holder.epTv.setText(shortEp + (!TextUtils.isEmpty(task.sourceName) ? (" · " + task.sourceName) : ""));
 
@@ -1691,28 +1648,28 @@ public final class MobileProfilePanel extends LinearLayout {
             final boolean isFailed = task.status == MobileDownloadManager.STATUS_FAILED;
 
             if (isDone) {
-                holder.accentBar.setBackground(MobileUiKit.roundedRect(
-                        MobileUiKit.COLOR_SUCCESS, MobileUiKit.dp(mActivity, 2), 0, 0));
+                holder.accentBar.setBackground(MobileUiKit.smoothSurface(
+                        MobileUiKit.COLOR_SUCCESS, MobileUiKit.dp(mActivity, 2), 0, 0f));
                 holder.progressTrack.setVisibility(GONE);
                 holder.detailTv.setText("本地已缓存 · " + MobileDownloadManager.formatFileSize(task.downloadedBytes));
                 holder.detailTv.setTextColor(MobileUiKit.COLOR_SUCCESS);
                 holder.statusIconBtn.setIconType(MobileUiKit.PlayerIconView.ICON_PLAY);
                 holder.statusIconBtn.setIconColor(MobileUiKit.COLOR_SUCCESS);
                 holder.statusIconBtn.setContentDescription("本地播放");
-                holder.statusIconBtn.setBackground(MobileUiKit.rippleRounded(
-                        Color.parseColor("#2430D158"), MobileUiKit.dp(mActivity, 16),
-                        Color.parseColor("#6630D158"), MobileUiKit.dp(mActivity, 1)));
+                holder.statusIconBtn.setBackground(MobileUiKit.rippleSmooth(
+                        AuraPalette.GREEN_SOFT, MobileUiKit.dp(mActivity, 16),
+                        AuraPalette.GREEN_STROKE, MobileUiKit.dp(mActivity, 1)));
             } else {
                 holder.progressTrack.setVisibility(VISIBLE);
-                final float fraction = Math.max(0.02f, task.progress / 100f);
+                final float fraction = Math.max(0.02f, Math.min(1f, task.progress / 100f));
                 final int fillColor = isFailed
                         ? MobileUiKit.COLOR_DANGER
                         : (isPaused ? MobileUiKit.COLOR_WARNING : MobileUiKit.COLOR_ACCENT);
-                holder.accentBar.setBackground(MobileUiKit.roundedRect(
-                        fillColor, MobileUiKit.dp(mActivity, 2), 0, 0));
-                holder.progressFill.setBackground(MobileUiKit.roundedRect(
-                        fillColor, MobileUiKit.dp(mActivity, 2), 0, 0));
-                updateProgressFillWidth(holder.progressTrack, holder.progressFill, fraction);
+                holder.accentBar.setBackground(MobileUiKit.smoothSurface(
+                        fillColor, MobileUiKit.dp(mActivity, 2), 0, 0f));
+                holder.progressFill.setBackground(MobileUiKit.smoothSurface(
+                        fillColor, MobileUiKit.dp(mActivity, 2), 0, 0f));
+                updateProgressFillWeight(holder.progressFill, fraction);
 
                 if (isDownloading || isQueued) {
                     String progressDesc;
@@ -1736,9 +1693,9 @@ public final class MobileProfilePanel extends LinearLayout {
                     holder.statusIconBtn.setIconType(MobileUiKit.PlayerIconView.ICON_PAUSE);
                     holder.statusIconBtn.setIconColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
                     holder.statusIconBtn.setContentDescription("暂停下载");
-                    holder.statusIconBtn.setBackground(MobileUiKit.rippleRounded(
-                            Color.parseColor("#240A84FF"), MobileUiKit.dp(mActivity, 16),
-                            Color.parseColor("#665AC8FA"), MobileUiKit.dp(mActivity, 1)));
+                    holder.statusIconBtn.setBackground(MobileUiKit.rippleSmooth(
+                            AuraPalette.BLUE_SOFT, MobileUiKit.dp(mActivity, 16),
+                            0x665AC8FA, MobileUiKit.dp(mActivity, 1)));
                 } else if (isPaused) {
                     holder.detailTv.setText("已暂停 · " + task.progress + "% · "
                             + MobileDownloadManager.formatFileSize(task.downloadedBytes));
@@ -1746,18 +1703,18 @@ public final class MobileProfilePanel extends LinearLayout {
                     holder.statusIconBtn.setIconType(MobileUiKit.PlayerIconView.ICON_PLAY);
                     holder.statusIconBtn.setIconColor(MobileUiKit.COLOR_WARNING);
                     holder.statusIconBtn.setContentDescription("继续下载");
-                    holder.statusIconBtn.setBackground(MobileUiKit.rippleRounded(
-                            Color.parseColor("#24FF9F0A"), MobileUiKit.dp(mActivity, 16),
-                            Color.parseColor("#66FF9F0A"), MobileUiKit.dp(mActivity, 1)));
+                    holder.statusIconBtn.setBackground(MobileUiKit.rippleSmooth(
+                            AuraPalette.ORANGE_SOFT, MobileUiKit.dp(mActivity, 16),
+                            AuraPalette.ORANGE_STROKE, MobileUiKit.dp(mActivity, 1)));
                 } else {
                     holder.detailTv.setText(!TextUtils.isEmpty(task.errorMessage) ? task.errorMessage : "下载失败");
                     holder.detailTv.setTextColor(MobileUiKit.COLOR_DANGER);
                     holder.statusIconBtn.setIconType(MobileUiKit.PlayerIconView.ICON_REFRESH);
                     holder.statusIconBtn.setIconColor(MobileUiKit.COLOR_DANGER);
                     holder.statusIconBtn.setContentDescription("重试下载");
-                    holder.statusIconBtn.setBackground(MobileUiKit.rippleRounded(
-                            Color.parseColor("#24FF453A"), MobileUiKit.dp(mActivity, 16),
-                            Color.parseColor("#66FF453A"), MobileUiKit.dp(mActivity, 1)));
+                    holder.statusIconBtn.setBackground(MobileUiKit.rippleSmooth(
+                            AuraPalette.RED_SOFT, MobileUiKit.dp(mActivity, 16),
+                            AuraPalette.RED_STROKE, MobileUiKit.dp(mActivity, 1)));
                 }
             }
 
@@ -1788,25 +1745,10 @@ public final class MobileProfilePanel extends LinearLayout {
             });
         }
 
-        private void updateProgressFillWidth(final FrameLayout track, final View fill, final float fraction) {
-            int trackW = track.getWidth();
-            if (trackW > 0) {
-                ViewGroup.LayoutParams lp = fill.getLayoutParams();
-                lp.width = Math.max(MobileUiKit.dp(mActivity, 4), Math.round(trackW * fraction));
-                fill.setLayoutParams(lp);
-            } else {
-                track.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        int w = track.getWidth();
-                        if (w > 0) {
-                            ViewGroup.LayoutParams lp = fill.getLayoutParams();
-                            lp.width = Math.max(MobileUiKit.dp(mActivity, 4), Math.round(w * fraction));
-                            fill.setLayoutParams(lp);
-                        }
-                    }
-                });
-            }
+        private void updateProgressFillWeight(View fill, float fraction) {
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) fill.getLayoutParams();
+            lp.weight = Math.max(0.02f, Math.min(1f, fraction)) * 1000f;
+            fill.setLayoutParams(lp);
         }
 
         @Override
@@ -1820,7 +1762,7 @@ public final class MobileProfilePanel extends LinearLayout {
             final TextView statusCorner;
             final TextView titleTv;
             final TextView summaryTv;
-            final FrameLayout progressTrack;
+            final LinearLayout progressTrack;
             final View progressFill;
             final MobileUiKit.PlayerIconView chevronIcon;
             final MobileUiKit.PlayerIconView deleteBtn;
@@ -1831,7 +1773,7 @@ public final class MobileProfilePanel extends LinearLayout {
                     TextView statusCorner,
                     TextView titleTv,
                     TextView summaryTv,
-                    FrameLayout progressTrack,
+                    LinearLayout progressTrack,
                     View progressFill,
                     MobileUiKit.PlayerIconView chevronIcon,
                     MobileUiKit.PlayerIconView deleteBtn) {
@@ -1851,7 +1793,7 @@ public final class MobileProfilePanel extends LinearLayout {
         class EpisodeVH extends RecyclerView.ViewHolder {
             final View accentBar;
             final TextView epTv;
-            final FrameLayout progressTrack;
+            final LinearLayout progressTrack;
             final View progressFill;
             final TextView detailTv;
             final MobileUiKit.PlayerIconView statusIconBtn;
@@ -1860,7 +1802,7 @@ public final class MobileProfilePanel extends LinearLayout {
             EpisodeVH(View itemView,
                       View accentBar,
                       TextView epTv,
-                      FrameLayout progressTrack,
+                      LinearLayout progressTrack,
                       View progressFill,
                       TextView detailTv,
                       MobileUiKit.PlayerIconView statusIconBtn,

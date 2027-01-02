@@ -21,6 +21,7 @@ import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.Rational;
 import android.util.TypedValue;
+import android.view.DisplayCutout;
 import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -29,6 +30,7 @@ import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -52,6 +54,9 @@ import com.debugly.aura.remote.RemoteCastHelper;
 import com.debugly.aura.remote.RemoteProtocol;
 import com.debugly.aura.tv.model.TVBoxModels.PlaylistItemMeta;
 import com.debugly.aura.tv.source.TVBoxSourceManager;
+import com.debugly.aura.ui.AuraAmbientBackdrop;
+import com.debugly.aura.ui.AuraFonts;
+import com.debugly.aura.ui.AuraPalette;
 import com.debugly.fsplayer.player.FSHudView;
 import com.debugly.fsplayer.player.FSPlayer;
 import com.debugly.fsplayer.player.IMediaPlayer;
@@ -93,8 +98,14 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
     private SurfaceView mSurfaceView;
     private SurfaceHolder mSurfaceHolder;
     private FSHudView mHudView;
-    private ProgressBar mBufferingSpinner;
+    private View mBufferingSpinner;
     private TextView mCenterToastTv;
+    private TextView mErrorPill;
+    private TextView mChannelTitleTv;
+    private int mInsetLeft = 0;
+    private int mInsetTop = 0;
+    private int mInsetRight = 0;
+    private int mInsetBottom = 0;
     private boolean mIsPrepared = false;
     private boolean mControlsVisible = true;
     private boolean mIsLocked = false;
@@ -188,6 +199,8 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
         mAudioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         loadPreferences();
         FSPlayer.loadLibrariesOnce(null);
+        mInsetTop = MobileUiKit.getStatusBarHeight(this);
+        mInsetBottom = MobileUiKit.getNavBarHeight(this);
 
         if (sPendingLiveList == null || sPendingLiveList.isEmpty()) {
             Toast.makeText(this, "暂无可播放直播频道", Toast.LENGTH_SHORT).show();
@@ -195,6 +208,7 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
             return;
         }
         mAllChannels.addAll(sPendingLiveList);
+        sPendingLiveList = null;
         organizeChannelGroups();
 
         int startIdx = sPendingStartIndex;
@@ -323,7 +337,38 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
     private void setupUI() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(MobileUiKit.COLOR_BG_CANVAS);
+        AuraAmbientBackdrop.attachTo(root);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                @Override
+                public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                    int left = insets.getSystemWindowInsetLeft();
+                    int top = insets.getSystemWindowInsetTop();
+                    int right = insets.getSystemWindowInsetRight();
+                    int bottom = insets.getSystemWindowInsetBottom();
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        DisplayCutout cutout = insets.getDisplayCutout();
+                        if (cutout != null) {
+                            left = Math.max(left, cutout.getSafeInsetLeft());
+                            top = Math.max(top, cutout.getSafeInsetTop());
+                            right = Math.max(right, cutout.getSafeInsetRight());
+                            bottom = Math.max(bottom, cutout.getSafeInsetBottom());
+                        }
+                    }
+                    if (left != mInsetLeft || top != mInsetTop
+                            || right != mInsetRight || bottom != mInsetBottom) {
+                        mInsetLeft = left;
+                        mInsetTop = top;
+                        mInsetRight = right;
+                        mInsetBottom = bottom;
+                        if (mVideoContainer != null && mBrowserPanel != null) {
+                            applyOrientationLayout();
+                        }
+                    }
+                    return insets;
+                }
+            });
+        }
 
         // 1. Video Viewport Container
         mVideoContainer = new FrameLayout(this);
@@ -343,19 +388,15 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
         hudLp.rightMargin = MobileUiKit.dp(this, 10);
         mVideoContainer.addView(mHudView, hudLp);
 
-        mBufferingSpinner = new ProgressBar(this);
-        mVideoContainer.addView(mBufferingSpinner, new FrameLayout.LayoutParams(
-                MobileUiKit.dp(this, 42), MobileUiKit.dp(this, 42), Gravity.CENTER));
+        mBufferingSpinner = MobileUiKit.makeGlassSpinnerPill(this);
+        mVideoContainer.addView(mBufferingSpinner);
 
         mCenterToastTv = new TextView(this);
         mCenterToastTv.setTextColor(Color.WHITE);
-        mCenterToastTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-        mCenterToastTv.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(mCenterToastTv, 14.5f, 600, false, 0f);
         mCenterToastTv.setPadding(MobileUiKit.dp(this, 18), MobileUiKit.dp(this, 10),
                 MobileUiKit.dp(this, 18), MobileUiKit.dp(this, 10));
-        mCenterToastTv.setBackground(MobileUiKit.roundedRect(
-                Color.parseColor("#CC111622"), MobileUiKit.dp(this, 12),
-                MobileUiKit.COLOR_BORDER_SUBTLE, MobileUiKit.dp(this, 1)));
+        mCenterToastTv.setBackground(MobileUiKit.liquidGlass(this, mCenterToastTv, 16f, true, true));
         mCenterToastTv.setVisibility(View.GONE);
         mVideoContainer.addView(mCenterToastTv, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
@@ -378,14 +419,14 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
         mTopBar = new LinearLayout(this);
         mTopBar.setOrientation(LinearLayout.HORIZONTAL);
         mTopBar.setGravity(Gravity.CENTER_VERTICAL);
-        mTopBar.setBackground(MobileUiKit.verticalGradient(
-                Color.parseColor("#C8000000"), Color.TRANSPARENT, 0f));
+        mTopBar.setBackground(MobileUiKit.verticalGradient(0xC8000000, Color.TRANSPARENT, 0f));
         mTopBar.setPadding(MobileUiKit.dp(this, 8), MobileUiKit.dp(this, 8),
                 MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 14));
 
         MobileUiKit.PlayerIconView backBtn = new MobileUiKit.PlayerIconView(
                 this, MobileUiKit.PlayerIconView.ICON_BACK, 19f);
         backBtn.setContentDescription("返回");
+        backBtn.setBackground(MobileUiKit.overlayGlassDrawable(this, 18f));
         backBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -395,7 +436,15 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
         mTopBar.addView(backBtn, new LinearLayout.LayoutParams(
                 MobileUiKit.dp(this, 36), MobileUiKit.dp(this, 36)));
 
-        mTopBar.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        mChannelTitleTv = new TextView(this);
+        mChannelTitleTv.setTextColor(Color.WHITE);
+        AuraFonts.apply(mChannelTitleTv, 14.5f, 600, false, 0f);
+        mChannelTitleTv.setSingleLine(true);
+        mChannelTitleTv.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams ctLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        ctLp.leftMargin = MobileUiKit.dp(this, 10);
+        ctLp.rightMargin = MobileUiKit.dp(this, 8);
+        mTopBar.addView(mChannelTitleTv, ctLp);
 
         LinearLayout castBtn = RemoteCastHelper.makeOverlayCastButton(this, new View.OnClickListener() {
             @Override
@@ -453,8 +502,7 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
         mBottomBar = new LinearLayout(this);
         mBottomBar.setOrientation(LinearLayout.HORIZONTAL);
         mBottomBar.setGravity(Gravity.CENTER_VERTICAL);
-        mBottomBar.setBackground(MobileUiKit.verticalGradient(
-                Color.TRANSPARENT, Color.parseColor("#D8000000"), 0f));
+        mBottomBar.setBackground(MobileUiKit.verticalGradient(Color.TRANSPARENT, 0xD8000000, 0f));
         mBottomBar.setPadding(MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 14),
                 MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 8));
 
@@ -505,6 +553,7 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
         mFullscreenToggleBtn = new MobileUiKit.PlayerIconView(
                 this, MobileUiKit.PlayerIconView.ICON_FULLSCREEN_ENTER, 18f);
         mFullscreenToggleBtn.setContentDescription("切换全屏");
+        mFullscreenToggleBtn.setBackground(MobileUiKit.overlayGlassDrawable(this, 18f));
         mFullscreenToggleBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -522,33 +571,72 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
         mVideoContainer.addView(mControlsOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        // Inline error / retry pill (persists, unlike the auto-hiding controls)
+        mErrorPill = new TextView(this);
+        mErrorPill.setTextColor(Color.WHITE);
+        AuraFonts.apply(mErrorPill, 13.5f, 600, false, 0f);
+        mErrorPill.setGravity(Gravity.CENTER);
+        mErrorPill.setPadding(MobileUiKit.dp(this, 20), MobileUiKit.dp(this, 12),
+                MobileUiKit.dp(this, 20), MobileUiKit.dp(this, 12));
+        mErrorPill.setBackground(MobileUiKit.liquidGlass(this, mErrorPill, 18f, true, true));
+        mErrorPill.setVisibility(View.GONE);
+        mErrorPill.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                playChannelAt(mCurrentChannelIndex);
+            }
+        });
+        FrameLayout.LayoutParams epLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        epLp.leftMargin = MobileUiKit.dp(this, 24);
+        epLp.rightMargin = MobileUiKit.dp(this, 24);
+        mVideoContainer.addView(mErrorPill, epLp);
+
         root.addView(mVideoContainer, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, MobileUiKit.dp(this, 220)));
 
         // 2. Portrait Channel Browser Panel
         mBrowserPanel = new LinearLayout(this);
         mBrowserPanel.setOrientation(LinearLayout.VERTICAL);
-        mBrowserPanel.setBackgroundColor(MobileUiKit.COLOR_BG_CANVAS);
+        mBrowserPanel.setBackgroundColor(Color.TRANSPARENT);
 
         // Search Box
         LinearLayout searchWrap = new LinearLayout(this);
         searchWrap.setOrientation(LinearLayout.HORIZONTAL);
         searchWrap.setGravity(Gravity.CENTER_VERTICAL);
-        searchWrap.setBackgroundColor(MobileUiKit.COLOR_BG_SURFACE);
+        searchWrap.setBackgroundColor(AuraPalette.BG_BAR_GLASS);
         searchWrap.setPadding(MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 10),
                 MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 8));
+
+        LinearLayout searchBox = new LinearLayout(this);
+        searchBox.setOrientation(LinearLayout.HORIZONTAL);
+        searchBox.setGravity(Gravity.CENTER_VERTICAL);
+        searchBox.setBackground(MobileUiKit.smoothSurface(
+                AuraPalette.FILL_INPUT, MobileUiKit.dp(this, 18),
+                AuraPalette.HAIRLINE, MobileUiKit.dp(this, 1)));
 
         mChannelSearchEdit = new EditText(this);
         mChannelSearchEdit.setHint("搜索频道（共 " + mAllChannels.size() + " 个）…");
         mChannelSearchEdit.setHintTextColor(MobileUiKit.COLOR_TEXT_MUTED);
         mChannelSearchEdit.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        mChannelSearchEdit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        AuraFonts.apply(mChannelSearchEdit, 13.5f, 400, false, 0f);
         mChannelSearchEdit.setSingleLine(true);
-        mChannelSearchEdit.setPadding(MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 8),
-                MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 8));
-        mChannelSearchEdit.setBackground(MobileUiKit.roundedRect(
-                MobileUiKit.COLOR_BG_INPUT, MobileUiKit.dp(this, 16),
-                MobileUiKit.COLOR_BORDER_SUBTLE, MobileUiKit.dp(this, 1)));
+        mChannelSearchEdit.setPadding(MobileUiKit.dp(this, 14), MobileUiKit.dp(this, 9),
+                MobileUiKit.dp(this, 6), MobileUiKit.dp(this, 9));
+        mChannelSearchEdit.setBackground(null);
+        final TextView searchClear = new TextView(this);
+        searchClear.setText("✕");
+        searchClear.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+        AuraFonts.apply(searchClear, 13f, 600, false, 0f);
+        searchClear.setGravity(Gravity.CENTER);
+        searchClear.setPadding(MobileUiKit.dp(this, 10), 0, MobileUiKit.dp(this, 12), 0);
+        searchClear.setVisibility(View.GONE);
+        searchClear.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                mChannelSearchEdit.setText("");
+            }
+        });
         mChannelSearchEdit.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {
@@ -557,6 +645,7 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
             @Override
             public void onTextChanged(CharSequence s, int start, int before, int count) {
                 mFilterKeyword = s != null ? s.toString().trim().toLowerCase() : "";
+                searchClear.setVisibility(mFilterKeyword.isEmpty() ? View.GONE : View.VISIBLE);
                 refreshVisibleChannelList();
             }
 
@@ -564,15 +653,19 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
             public void afterTextChanged(Editable s) {
             }
         });
-        searchWrap.addView(mChannelSearchEdit, new LinearLayout.LayoutParams(
+        searchBox.addView(mChannelSearchEdit, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        searchBox.addView(searchClear, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, MobileUiKit.dp(this, 36)));
+        searchWrap.addView(searchBox, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         mBrowserPanel.addView(searchWrap);
 
         // Group Chips Bar
         HorizontalScrollView groupScroll = new HorizontalScrollView(this);
         groupScroll.setHorizontalScrollBarEnabled(false);
-        groupScroll.setBackgroundColor(MobileUiKit.COLOR_BG_SURFACE);
-        groupScroll.setPadding(MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 2),
+        groupScroll.setBackgroundColor(AuraPalette.BG_BAR_GLASS);
+        groupScroll.setPadding(MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 4),
                 MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 10));
         groupScroll.setClipToPadding(false);
         mGroupChipContainer = new LinearLayout(this);
@@ -602,33 +695,23 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
         setContentView(root);
     }
 
-    private TextView makeOverlayBtn(String text, float sp) {
-        TextView tv = new TextView(this);
-        tv.setText(text);
-        tv.setTextColor(Color.WHITE);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
-        tv.setGravity(Gravity.CENTER);
-        tv.setClickable(true);
-        tv.setPadding(MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 6),
-                MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 6));
-        tv.setBackground(MobileUiKit.rippleRounded(Color.TRANSPARENT, MobileUiKit.dp(this, 16), 0, 0));
-        return tv;
-    }
-
     private TextView makeOverlayChip(String text) {
         TextView tv = new TextView(this);
         tv.setText(text);
         tv.setTextColor(Color.WHITE);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(tv, 12f, 600, false, 0f);
         tv.setGravity(Gravity.CENTER);
         tv.setClickable(true);
-        tv.setPadding(MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 5),
-                MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 5));
-        tv.setBackground(MobileUiKit.rippleRounded(
-                Color.parseColor("#66000000"), MobileUiKit.dp(this, 14),
-                Color.parseColor("#44FFFFFF"), MobileUiKit.dp(this, 1)));
+        tv.setPadding(MobileUiKit.dp(this, 11), MobileUiKit.dp(this, 6),
+                MobileUiKit.dp(this, 11), MobileUiKit.dp(this, 6));
+        tv.setBackground(MobileUiKit.overlayGlassDrawable(this, 16f));
         return tv;
+    }
+
+    private void showPlaybackError(String msg) {
+        if (mErrorPill == null) return;
+        mErrorPill.setText(msg + "\n点击重试");
+        mErrorPill.setVisibility(View.VISIBLE);
     }
 
     // ==================== Adaptive Portrait / Landscape ====================
@@ -636,7 +719,29 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
     private void applyOrientationLayout() {
         if (mIsInPip) return;
         boolean land = MobileUiKit.isLandscape(this);
-        MobileUiKit.setupEdgeToEdgeBars(this, land);
+        if (land) {
+            MobileUiKit.setupEdgeToEdgeBars(this, true);
+        } else {
+            MobileUiKit.setupTranslucentBackdropBars(this);
+        }
+
+        // Keep overlays clear of display cutouts / system bars
+        mTopBar.setPadding(mInsetLeft + MobileUiKit.dp(this, 8),
+                (land ? mInsetTop : 0) + MobileUiKit.dp(this, 8),
+                mInsetRight + MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 14));
+        mBottomBar.setPadding(mInsetLeft + MobileUiKit.dp(this, 10), MobileUiKit.dp(this, 14),
+                mInsetRight + MobileUiKit.dp(this, 10),
+                (land ? mInsetBottom : 0) + MobileUiKit.dp(this, 8));
+        FrameLayout.LayoutParams lockLp = (FrameLayout.LayoutParams) mLockBtn.getLayoutParams();
+        lockLp.rightMargin = mInsetRight + MobileUiKit.dp(this, 14);
+        mLockBtn.setLayoutParams(lockLp);
+        FrameLayout.LayoutParams hudLp = (FrameLayout.LayoutParams) mHudView.getLayoutParams();
+        hudLp.leftMargin = mInsetLeft;
+        hudLp.rightMargin = mInsetRight + MobileUiKit.dp(this, 10);
+        hudLp.topMargin = (land ? mInsetTop : 0) + MobileUiKit.dp(this, 44);
+        mHudView.setLayoutParams(hudLp);
+        mChannelRecycler.setPadding(mInsetLeft + MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 8),
+                mInsetRight + MobileUiKit.dp(this, 12), mInsetBottom + MobileUiKit.dp(this, 16));
 
         LinearLayout.LayoutParams vcLp = (LinearLayout.LayoutParams) mVideoContainer.getLayoutParams();
         if (land) {
@@ -654,7 +759,7 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
             vcLp.width = ViewGroup.LayoutParams.MATCH_PARENT;
             vcLp.height = (int) (w * 9f / 16f);
             vcLp.weight = 0f;
-            vcLp.topMargin = MobileUiKit.getStatusBarHeight(this);
+            vcLp.topMargin = mInsetTop;
             mBrowserPanel.setVisibility(View.VISIBLE);
             mLockBtn.setVisibility(View.GONE);
             if (mIsLocked) {
@@ -678,10 +783,8 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
                 : MobileUiKit.PlayerIconView.ICON_UNLOCKED);
         mLockBtn.setIconColor(mIsLocked ? MobileUiKit.COLOR_ACCENT_BRIGHT : Color.WHITE);
         mLockBtn.setContentDescription(mIsLocked ? "解锁屏幕" : "锁定屏幕");
-        mLockBtn.setBackground(MobileUiKit.rippleRounded(
-                Color.parseColor("#88000000"), MobileUiKit.dp(this, 20),
-                mIsLocked ? Color.parseColor("#AA5AC8FA") : Color.parseColor("#44FFFFFF"),
-                MobileUiKit.dp(this, 1)));
+        mLockBtn.setBackground(MobileUiKit.overlayGlassDrawable(this, 20f,
+                mIsLocked ? 0xAA5AC8FA : AuraPalette.HAIRLINE_STRONG));
     }
 
     private void setScreenLocked(boolean locked, boolean showToast) {
@@ -828,16 +931,16 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
             TextView chip = new TextView(this);
             chip.setText(gName);
             chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-            chip.setTextColor(sel ? Color.WHITE : MobileUiKit.COLOR_TEXT_SECONDARY);
-            chip.setTypeface(sel ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            chip.setTextColor(sel ? AuraPalette.ON_FOCUS : MobileUiKit.COLOR_TEXT_SECONDARY);
+            chip.setTypeface(sel ? AuraFonts.semiBold(this) : AuraFonts.medium(this));
             chip.setSingleLine(true);
             chip.setClickable(true);
             chip.setPadding(MobileUiKit.dp(this, 13), MobileUiKit.dp(this, 6),
                     MobileUiKit.dp(this, 13), MobileUiKit.dp(this, 6));
-            chip.setBackground(MobileUiKit.rippleRounded(
-                    sel ? MobileUiKit.COLOR_ACCENT : MobileUiKit.COLOR_BG_CHIP,
+            chip.setBackground(MobileUiKit.rippleSmooth(
+                    sel ? AuraPalette.FOCUS : AuraPalette.FILL,
                     MobileUiKit.dp(this, 16),
-                    sel ? MobileUiKit.COLOR_ACCENT_BRIGHT : MobileUiKit.COLOR_BORDER_SUBTLE,
+                    sel ? 0x33FFFFFF : AuraPalette.HAIRLINE,
                     MobileUiKit.dp(this, 1)));
             chip.setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -891,7 +994,16 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
         mPrefs.edit().putString(KEY_LAST_LIVE_CHANNEL_URL, channel.url).apply();
         String chNum = String.format(Locale.US, "%03d", targetIdx + 1);
         String title = !TextUtils.isEmpty(channel.title) ? channel.title : ("频道 " + chNum);
-        showCenterToast(chNum + " · " + title);
+        mHandler.removeCallbacks(mHideToastRunnable);
+        if (mCenterToastTv != null) {
+            mCenterToastTv.setVisibility(View.GONE);
+        }
+        if (mChannelTitleTv != null) {
+            mChannelTitleTv.setText(chNum + "  " + title);
+        }
+        if (mErrorPill != null) {
+            mErrorPill.setVisibility(View.GONE);
+        }
         mBufferingSpinner.setVisibility(View.VISIBLE);
 
         if (mChannelAdapter != null) {
@@ -1009,6 +1121,7 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
                 if (mp != mPlayer) return;
                 mIsPrepared = true;
                 mBufferingSpinner.setVisibility(View.GONE);
+                mErrorPill.setVisibility(View.GONE);
                 mPlayer.setScalingMode(mScalingMode);
                 mPlayer.setRotateDegrees(0f, 0f, mRotateZIndex * 90f);
                 mPlayer.setDeinterlace(mDeinterlace ? 1 : 0);
@@ -1041,7 +1154,7 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
             public boolean onError(IMediaPlayer mp, int what, int extra) {
                 if (mp != mPlayer) return true;
                 mBufferingSpinner.setVisibility(View.GONE);
-                showCenterToast("信号连接失败 (" + what + ")，可切换其他频道或重连");
+                showPlaybackError("信号连接失败 (" + what + ")");
                 return true;
             }
         });
@@ -1053,7 +1166,7 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
             mBufferingSpinner.setVisibility(View.GONE);
             releasePlayer();
             String msg = !TextUtils.isEmpty(e.getMessage()) ? e.getMessage() : e.getClass().getSimpleName();
-            showCenterToast("无法打开直播流：" + msg);
+            showPlaybackError("无法打开直播流：" + msg);
         }
     }
 
@@ -1222,8 +1335,7 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
         TextView title = new TextView(this);
         title.setText("选择直播频道（共 " + mAllChannels.size() + " 台）");
         title.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(title, 16f, 700, true, -0.01f);
         content.addView(title);
 
         final Dialog[] dlgRef = new Dialog[1];
@@ -1239,14 +1351,20 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
         gsLp.topMargin = MobileUiKit.dp(this, 10);
         content.addView(gScroll, gsLp);
 
-        ScrollView chScroll = new ScrollView(this);
-        final LinearLayout chList = new LinearLayout(this);
-        chList.setOrientation(LinearLayout.VERTICAL);
-        chScroll.addView(chList);
+        final RecyclerView chRecycler = new RecyclerView(this);
+        chRecycler.setLayoutManager(new LinearLayoutManager(this));
+        final SheetChannelAdapter sheetAdapter = new SheetChannelAdapter(new SheetPick() {
+            @Override
+            public void onPick(int chIdx) {
+                if (dlgRef[0] != null) dlgRef[0].dismiss();
+                playChannelAt(chIdx);
+            }
+        });
+        chRecycler.setAdapter(sheetAdapter);
         LinearLayout.LayoutParams csLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         csLp.topMargin = MobileUiKit.dp(this, 8);
-        content.addView(chScroll, csLp);
+        content.addView(chRecycler, csLp);
 
         final int[] sheetGroup = {mActiveGroupIndex};
         final Runnable[] renderSheet = new Runnable[1];
@@ -1257,8 +1375,16 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
                 for (int i = 0; i < mGroupNames.size(); i++) {
                     final int idx = i;
                     boolean sel = (i == sheetGroup[0]);
-                    TextView chip = MobileUiKit.makePillButton(MobileLivePlayerActivity.this, mGroupNames.get(i), sel);
+                    TextView chip = MobileUiKit.makePillButton(MobileLivePlayerActivity.this, mGroupNames.get(i), false);
                     chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+                    chip.setTextColor(sel ? AuraPalette.ON_FOCUS : MobileUiKit.COLOR_TEXT_PRIMARY);
+                    chip.setTypeface(sel ? AuraFonts.semiBold(MobileLivePlayerActivity.this)
+                            : AuraFonts.medium(MobileLivePlayerActivity.this));
+                    chip.setBackground(MobileUiKit.rippleSmooth(
+                            sel ? AuraPalette.FOCUS : AuraPalette.FILL,
+                            MobileUiKit.dp(MobileLivePlayerActivity.this, 17),
+                            sel ? 0x33FFFFFF : AuraPalette.HAIRLINE,
+                            MobileUiKit.dp(MobileLivePlayerActivity.this, 1)));
                     chip.setPadding(MobileUiKit.dp(MobileLivePlayerActivity.this, 12),
                             MobileUiKit.dp(MobileLivePlayerActivity.this, 6),
                             MobileUiKit.dp(MobileLivePlayerActivity.this, 12),
@@ -1276,49 +1402,86 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
                     gRow.addView(chip, lp);
                 }
 
-                chList.removeAllViews();
                 List<Integer> indices = (sheetGroup[0] >= 0 && sheetGroup[0] < mGroupNames.size())
                         ? mGroupToIndices.get(mGroupNames.get(sheetGroup[0])) : null;
-                if (indices != null) {
-                    for (final Integer chIdx : indices) {
-                        PlaylistItemMeta ch = mAllChannels.get(chIdx);
-                        boolean active = (chIdx == mCurrentChannelIndex);
-                        String num = String.format(Locale.US, "%03d", chIdx + 1);
-                        TextView row = new TextView(MobileLivePlayerActivity.this);
-                        row.setText((active ? "▶  " : "") + num + "  " + ch.title);
-                        row.setTextColor(active ? Color.WHITE : MobileUiKit.COLOR_TEXT_PRIMARY);
-                        row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-                        row.setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-                        row.setSingleLine(true);
-                        row.setEllipsize(TextUtils.TruncateAt.END);
-                        row.setPadding(MobileUiKit.dp(MobileLivePlayerActivity.this, 12),
-                                MobileUiKit.dp(MobileLivePlayerActivity.this, 10),
-                                MobileUiKit.dp(MobileLivePlayerActivity.this, 12),
-                                MobileUiKit.dp(MobileLivePlayerActivity.this, 10));
-                        row.setBackground(MobileUiKit.rippleRounded(
-                                active ? MobileUiKit.COLOR_ACCENT : MobileUiKit.COLOR_BG_ELEVATED,
-                                MobileUiKit.dp(MobileLivePlayerActivity.this, 9),
-                                active ? MobileUiKit.COLOR_ACCENT_BRIGHT : MobileUiKit.COLOR_BORDER_SUBTLE,
-                                MobileUiKit.dp(MobileLivePlayerActivity.this, 1)));
-                        row.setOnClickListener(new View.OnClickListener() {
-                            @Override
-                            public void onClick(View v) {
-                                if (dlgRef[0] != null) dlgRef[0].dismiss();
-                                playChannelAt(chIdx);
-                            }
-                        });
-                        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                        rLp.topMargin = MobileUiKit.dp(MobileLivePlayerActivity.this, 6);
-                        chList.addView(row, rLp);
-                    }
-                }
+                sheetAdapter.setIndices(indices);
             }
         };
         renderSheet[0].run();
 
         dlgRef[0] = MobileUiKit.createBottomSheetDialog(this, content, 0.84f);
         dlgRef[0].show();
+    }
+
+    private interface SheetPick {
+        void onPick(int chIdx);
+    }
+
+    /** Virtualized channel rows for the fullscreen sheet (handles 500+ channel playlists smoothly). */
+    private final class SheetChannelAdapter extends RecyclerView.Adapter<SheetChannelAdapter.VH> {
+        private final List<Integer> mRows = new ArrayList<>();
+        private final SheetPick mOnPick;
+
+        SheetChannelAdapter(SheetPick onPick) {
+            mOnPick = onPick;
+        }
+
+        void setIndices(List<Integer> indices) {
+            mRows.clear();
+            if (indices != null) mRows.addAll(indices);
+            notifyDataSetChanged();
+        }
+
+        @NonNull
+        @Override
+        public VH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            Context ctx = parent.getContext();
+            TextView row = new TextView(ctx);
+            row.setSingleLine(true);
+            row.setEllipsize(TextUtils.TruncateAt.END);
+            row.setClickable(true);
+            row.setPadding(MobileUiKit.dp(ctx, 12), MobileUiKit.dp(ctx, 10),
+                    MobileUiKit.dp(ctx, 12), MobileUiKit.dp(ctx, 10));
+            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = MobileUiKit.dp(ctx, 6);
+            row.setLayoutParams(lp);
+            return new VH(row);
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull VH holder, int position) {
+            final int chIdx = mRows.get(position);
+            PlaylistItemMeta ch = mAllChannels.get(chIdx);
+            boolean active = (chIdx == mCurrentChannelIndex);
+            String num = String.format(Locale.US, "%03d", chIdx + 1);
+            TextView row = (TextView) holder.itemView;
+            row.setText((active ? "▶  " : "") + num + "  " + ch.title);
+            row.setTextColor(active ? MobileUiKit.COLOR_LIVE_CYAN : MobileUiKit.COLOR_TEXT_PRIMARY);
+            AuraFonts.apply(row, 13.5f, active ? 600 : 400, false, 0f);
+            row.setBackground(MobileUiKit.rippleSmooth(
+                    active ? AuraPalette.LIVE_CYAN_SOFT : AuraPalette.FILL,
+                    MobileUiKit.dp(MobileLivePlayerActivity.this, 12),
+                    active ? AuraPalette.LIVE_CYAN_STROKE : AuraPalette.HAIRLINE,
+                    MobileUiKit.dp(MobileLivePlayerActivity.this, 1)));
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    mOnPick.onPick(chIdx);
+                }
+            });
+        }
+
+        @Override
+        public int getItemCount() {
+            return mRows.size();
+        }
+
+        final class VH extends RecyclerView.ViewHolder {
+            VH(View itemView) {
+                super(itemView);
+            }
+        }
     }
 
     private void showLiveSettingsSheet() {
@@ -1330,8 +1493,7 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
         TextView title = new TextView(this);
         title.setText("直播设置");
         title.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(title, 16.5f, 700, true, -0.01f);
         content.addView(title);
 
         final Dialog[] dlgRef = new Dialog[1];
@@ -1437,7 +1599,7 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
         TextView tv = new TextView(this);
         tv.setText(label);
         tv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        AuraFonts.apply(tv, 12.5f, 500, false, 0f);
         LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tLp.topMargin = MobileUiKit.dp(this, 14);
@@ -1453,8 +1615,15 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
         for (int i = 0; i < options.length; i++) {
             final int idx = i;
             boolean sel = (i == activeIdx);
-            TextView btn = MobileUiKit.makePillButton(this, options[i], sel);
+            TextView btn = MobileUiKit.makePillButton(this, options[i], false);
             btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            btn.setTextColor(sel ? AuraPalette.ON_FOCUS : MobileUiKit.COLOR_TEXT_PRIMARY);
+            btn.setTypeface(sel ? AuraFonts.semiBold(this) : AuraFonts.medium(this));
+            btn.setBackground(MobileUiKit.rippleSmooth(
+                    sel ? AuraPalette.FOCUS : AuraPalette.FILL,
+                    MobileUiKit.dp(this, 18),
+                    sel ? 0x33FFFFFF : AuraPalette.HAIRLINE,
+                    MobileUiKit.dp(this, 1)));
             btn.setPadding(MobileUiKit.dp(this, 6), MobileUiKit.dp(this, 9),
                     MobileUiKit.dp(this, 6), MobileUiKit.dp(this, 9));
             btn.setOnClickListener(new View.OnClickListener() {
@@ -1462,12 +1631,13 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
                 public void onClick(View v) {
                     for (int j = 0; j < btns.length; j++) {
                         boolean isSel = (j == idx);
-                        btns[j].setTextColor(isSel ? Color.WHITE : MobileUiKit.COLOR_TEXT_PRIMARY);
-                        btns[j].setTypeface(isSel ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-                        btns[j].setBackground(MobileUiKit.rippleRounded(
-                                isSel ? MobileUiKit.COLOR_ACCENT : MobileUiKit.COLOR_BG_ELEVATED,
+                        btns[j].setTextColor(isSel ? AuraPalette.ON_FOCUS : MobileUiKit.COLOR_TEXT_PRIMARY);
+                        btns[j].setTypeface(isSel ? AuraFonts.semiBold(MobileLivePlayerActivity.this)
+                                : AuraFonts.medium(MobileLivePlayerActivity.this));
+                        btns[j].setBackground(MobileUiKit.rippleSmooth(
+                                isSel ? AuraPalette.FOCUS : AuraPalette.FILL,
                                 MobileUiKit.dp(MobileLivePlayerActivity.this, 18),
-                                isSel ? MobileUiKit.COLOR_ACCENT_BRIGHT : MobileUiKit.COLOR_BORDER_SUBTLE,
+                                isSel ? 0x33FFFFFF : AuraPalette.HAIRLINE,
                                 MobileUiKit.dp(MobileLivePlayerActivity.this, 1)
                         ));
                     }
@@ -1569,8 +1739,8 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
             row.addView(nameTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
             TextView groupTv = new TextView(ctx);
-            groupTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
-            groupTv.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
+            AuraFonts.apply(groupTv, 11f, 400, false, 0f);
+            groupTv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
             LinearLayout.LayoutParams gLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             gLp.leftMargin = MobileUiKit.dp(ctx, 8);
@@ -1586,11 +1756,12 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
             boolean active = (chIdx == mCurrentChannelIndex);
 
             holder.numTv.setText(String.format(Locale.US, "%03d", chIdx + 1));
-            holder.numTv.setTextColor(active ? MobileUiKit.COLOR_LIVE_CYAN : MobileUiKit.COLOR_TEXT_MUTED);
+            holder.numTv.setTextColor(active ? MobileUiKit.COLOR_LIVE_CYAN : MobileUiKit.COLOR_TEXT_SECONDARY);
 
             holder.nameTv.setText(!TextUtils.isEmpty(ch.title) ? ch.title : ("频道 " + (chIdx + 1)));
             holder.nameTv.setTextColor(active ? Color.WHITE : MobileUiKit.COLOR_TEXT_PRIMARY);
-            holder.nameTv.setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            holder.nameTv.setTypeface(active ? AuraFonts.semiBold(MobileLivePlayerActivity.this)
+                    : AuraFonts.regular(MobileLivePlayerActivity.this));
 
             holder.groupTv.setText(!TextUtils.isEmpty(ch.group) ? ch.group : "");
 
@@ -1601,10 +1772,10 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
                 holder.logo.setVisibility(View.GONE);
             }
 
-            holder.itemView.setBackground(MobileUiKit.rippleRounded(
-                    active ? Color.parseColor("#2422D3EE") : MobileUiKit.COLOR_BG_SURFACE,
-                    MobileUiKit.dp(MobileLivePlayerActivity.this, 10),
-                    active ? MobileUiKit.COLOR_LIVE_CYAN : MobileUiKit.COLOR_BORDER_SUBTLE,
+            holder.itemView.setBackground(MobileUiKit.rippleSmooth(
+                    active ? AuraPalette.LIVE_CYAN_SOFT : AuraPalette.FILL,
+                    MobileUiKit.dp(MobileLivePlayerActivity.this, 13),
+                    active ? AuraPalette.LIVE_CYAN_STROKE : AuraPalette.HAIRLINE,
                     MobileUiKit.dp(MobileLivePlayerActivity.this, 1)
             ));
 

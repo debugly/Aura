@@ -6,13 +6,10 @@ import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.database.Cursor;
 import android.graphics.Color;
-import android.graphics.Typeface;
-import android.graphics.drawable.ClipDrawable;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.LayerDrawable;
 import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Build;
@@ -25,9 +22,11 @@ import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.TypedValue;
+import android.view.DisplayCutout;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -36,6 +35,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.annotation.NonNull;
+
 import com.debugly.aura.mobile.MobileDownloadManager.DownloadAlbumGroup;
 import com.debugly.aura.mobile.MobileDownloadManager.DownloadTask;
 import com.debugly.aura.remote.PairedDeviceStore;
@@ -43,6 +44,9 @@ import com.debugly.aura.remote.PairedDeviceStore.PairedDevice;
 import com.debugly.aura.remote.QrScanActivity;
 import com.debugly.aura.remote.RemoteCastClient;
 import com.debugly.aura.remote.RemoteCastClient.CastItem;
+import com.debugly.aura.ui.AuraAmbientBackdrop;
+import com.debugly.aura.ui.AuraFonts;
+import com.debugly.aura.ui.AuraPalette;
 import com.debugly.aura.remote.RemoteMediaShareServer;
 import com.debugly.aura.remote.RemoteProtocol;
 import com.debugly.aura.remote.RemoteShareKeepAliveService;
@@ -111,12 +115,48 @@ public final class MobileRemoteControlActivity extends Activity {
                 }
             };
 
+    private int mInsetLeft = 0;
+    private int mInsetTop = 0;
+    private int mInsetRight = 0;
+    private int mInsetBottom = 0;
+    private LinearLayout mBodyContent;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        MobileUiKit.setupEdgeToEdgeBars(this, false);
+        MobileUiKit.setupTranslucentBackdropBars(this);
+        mInsetTop = MobileUiKit.getStatusBarHeight(this);
+        mInsetBottom = MobileUiKit.getNavBarHeight(this);
         buildUI();
         refreshAll();
+    }
+
+    @Override
+    public void onConfigurationChanged(@NonNull Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        MobileUiKit.setupTranslucentBackdropBars(this);
+        applyInsets();
+    }
+
+    private void applyInsets() {
+        boolean land = MobileUiKit.isLandscape(this);
+        if (mHeaderBar != null) {
+            mHeaderBar.setPadding(
+                    mInsetLeft + MobileUiKit.dp(this, 10),
+                    mInsetTop + MobileUiKit.dp(this, land ? 4 : 8),
+                    mInsetRight + MobileUiKit.dp(this, 14),
+                    MobileUiKit.dp(this, land ? 6 : 10)
+            );
+        }
+        if (mBodyContent != null) {
+            int padH = MobileUiKit.dp(this, land ? 18 : 14);
+            mBodyContent.setPadding(
+                    mInsetLeft + padH,
+                    MobileUiKit.dp(this, 14),
+                    mInsetRight + padH,
+                    mInsetBottom + MobileUiKit.dp(this, 28)
+            );
+        }
     }
 
     @Override
@@ -146,18 +186,17 @@ public final class MobileRemoteControlActivity extends Activity {
     private void buildUI() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(MobileUiKit.COLOR_BG_CANVAS);
+        AuraAmbientBackdrop.attachTo(root);
 
         // 1. Top Navigation Bar (Back + Title + Top-Right Scan QR button)
         mHeaderBar = new LinearLayout(this);
         mHeaderBar.setOrientation(LinearLayout.HORIZONTAL);
         mHeaderBar.setGravity(Gravity.CENTER_VERTICAL);
-        mHeaderBar.setBackgroundColor(MobileUiKit.COLOR_BG_SURFACE);
-        int statusH = MobileUiKit.getStatusBarHeight(this);
+        mHeaderBar.setBackgroundColor(AuraPalette.BG_BAR_GLASS);
         mHeaderBar.setPadding(
-                MobileUiKit.dp(this, 10),
-                statusH + MobileUiKit.dp(this, 8),
-                MobileUiKit.dp(this, 14),
+                mInsetLeft + MobileUiKit.dp(this, 10),
+                mInsetTop + MobileUiKit.dp(this, 8),
+                mInsetRight + MobileUiKit.dp(this, 14),
                 MobileUiKit.dp(this, 10)
         );
 
@@ -174,8 +213,7 @@ public final class MobileRemoteControlActivity extends Activity {
         TextView titleTv = new TextView(this);
         titleTv.setText("远程控制");
         titleTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
-        titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(titleTv, 18.5f, 600, true, -0.01f);
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         titleLp.leftMargin = MobileUiKit.dp(this, 6);
@@ -186,12 +224,13 @@ public final class MobileRemoteControlActivity extends Activity {
         scanBtn.setGravity(Gravity.CENTER_VERTICAL);
         scanBtn.setClickable(true);
         scanBtn.setContentDescription("扫码配对");
+        scanBtn.setMinimumHeight(MobileUiKit.dp(this, 36));
         scanBtn.setPadding(MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 7),
                 MobileUiKit.dp(this, 13), MobileUiKit.dp(this, 7));
-        scanBtn.setBackground(MobileUiKit.rippleRounded(
-                MobileUiKit.COLOR_ACCENT,
+        scanBtn.setBackground(MobileUiKit.rippleSmooth(
+                AuraPalette.BLUE,
                 MobileUiKit.dp(this, 18),
-                MobileUiKit.COLOR_ACCENT_BRIGHT,
+                0x33FFFFFF,
                 MobileUiKit.dp(this, 1)
         ));
 
@@ -207,8 +246,7 @@ public final class MobileRemoteControlActivity extends Activity {
         TextView scanLabel = new TextView(this);
         scanLabel.setText("扫码");
         scanLabel.setTextColor(Color.WHITE);
-        scanLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-        scanLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(scanLabel, 13f, 600, false, 0f);
         LinearLayout.LayoutParams slLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         slLp.leftMargin = MobileUiKit.dp(this, 5);
@@ -221,7 +259,7 @@ public final class MobileRemoteControlActivity extends Activity {
             }
         });
         mHeaderBar.addView(scanBtn, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, MobileUiKit.dp(this, 36)));
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         root.addView(mHeaderBar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -236,10 +274,11 @@ public final class MobileRemoteControlActivity extends Activity {
         scroll.setFillViewport(true);
 
         LinearLayout content = new LinearLayout(this);
+        mBodyContent = content;
         content.setOrientation(LinearLayout.VERTICAL);
         int padH = MobileUiKit.dp(this, 14);
-        int navH = MobileUiKit.getNavBarHeight(this);
-        content.setPadding(padH, MobileUiKit.dp(this, 14), padH, navH + MobileUiKit.dp(this, 28));
+        content.setPadding(mInsetLeft + padH, MobileUiKit.dp(this, 14),
+                mInsetRight + padH, mInsetBottom + MobileUiKit.dp(this, 28));
 
         // Active Background Keep-Alive Banner (visible while LAN sharing is active)
         mKeepAliveBanner = new LinearLayout(this);
@@ -247,23 +286,22 @@ public final class MobileRemoteControlActivity extends Activity {
         mKeepAliveBanner.setGravity(Gravity.CENTER_VERTICAL);
         mKeepAliveBanner.setPadding(MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 10),
                 MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 10));
-        mKeepAliveBanner.setBackground(MobileUiKit.roundedRect(
-                Color.parseColor("#1A30D158"),
-                MobileUiKit.dp(this, 11),
-                Color.parseColor("#5530D158"),
+        mKeepAliveBanner.setBackground(MobileUiKit.smoothSurface(
+                AuraPalette.GREEN_SOFT,
+                MobileUiKit.dp(this, 14),
+                AuraPalette.GREEN_STROKE,
                 MobileUiKit.dp(this, 1)
         ));
         mKeepAliveText = new TextView(this);
         mKeepAliveText.setTextColor(MobileUiKit.COLOR_SUCCESS);
-        mKeepAliveText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        mKeepAliveText.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(mKeepAliveText, 12.5f, 600, false, 0f);
         mKeepAliveText.setSingleLine(true);
         mKeepAliveText.setEllipsize(TextUtils.TruncateAt.END);
         mKeepAliveBanner.addView(mKeepAliveText, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView stopShareBtn = MobileUiKit.makeIconChip(this, "停止共享",
-                MobileUiKit.COLOR_DANGER, Color.parseColor("#22FF453A"), Color.parseColor("#55FF453A"));
+                MobileUiKit.COLOR_DANGER, AuraPalette.RED_SOFT, AuraPalette.RED_STROKE);
         stopShareBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -291,7 +329,7 @@ public final class MobileRemoteControlActivity extends Activity {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         mBatteryOptChip = MobileUiKit.makeIconChip(this, "允许后台保活",
-                MobileUiKit.COLOR_WARNING, Color.parseColor("#1EFF9F0A"), Color.parseColor("#55FF9F0A"));
+                MobileUiKit.COLOR_WARNING, AuraPalette.ORANGE_SOFT, AuraPalette.ORANGE_STROKE);
         mBatteryOptChip.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -334,7 +372,37 @@ public final class MobileRemoteControlActivity extends Activity {
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                @Override
+                public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                    int left = insets.getSystemWindowInsetLeft();
+                    int top = insets.getSystemWindowInsetTop();
+                    int right = insets.getSystemWindowInsetRight();
+                    int bottom = insets.getSystemWindowInsetBottom();
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        DisplayCutout cutout = insets.getDisplayCutout();
+                        if (cutout != null) {
+                            left = Math.max(left, cutout.getSafeInsetLeft());
+                            top = Math.max(top, cutout.getSafeInsetTop());
+                            right = Math.max(right, cutout.getSafeInsetRight());
+                            bottom = Math.max(bottom, cutout.getSafeInsetBottom());
+                        }
+                    }
+                    mInsetLeft = left;
+                    mInsetTop = top;
+                    mInsetRight = right;
+                    mInsetBottom = bottom;
+                    applyInsets();
+                    return insets;
+                }
+            });
+        }
+
         setContentView(root);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT_WATCH) {
+            root.requestApplyInsets();
+        }
     }
 
     private LinearLayout buildLocalMediaGrid() {
@@ -343,14 +411,14 @@ public final class MobileRemoteControlActivity extends Activity {
 
         LinearLayout row1 = new LinearLayout(this);
         row1.setOrientation(LinearLayout.HORIZONTAL);
-        row1.addView(makeMediaPickCard("🎬", "相册视频", "推送相册视频",
+        row1.addView(makeMediaPickCard(MobileUiKit.PlayerIconView.ICON_VIDEO, "相册视频", "推送相册视频",
                 MobileUiKit.COLOR_ACCENT_BRIGHT, new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
                         openMediaPicker(REQ_PICK_GALLERY_VIDEO, "video/*", null, "选择相册视频");
                     }
                 }), makeGridCellLp(false));
-        row1.addView(makeMediaPickCard("🖼️", "相册照片", "多选照片投屏",
+        row1.addView(makeMediaPickCard(MobileUiKit.PlayerIconView.ICON_PHOTO, "相册照片", "多选照片投屏",
                 MobileUiKit.COLOR_SUCCESS, new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
@@ -361,14 +429,14 @@ public final class MobileRemoteControlActivity extends Activity {
 
         LinearLayout row2 = new LinearLayout(this);
         row2.setOrientation(LinearLayout.HORIZONTAL);
-        row2.addView(makeMediaPickCard("🎵", "本地音乐", "推送本地音频",
+        row2.addView(makeMediaPickCard(MobileUiKit.PlayerIconView.ICON_AUDIO, "本地音乐", "推送本地音频",
                 MobileUiKit.COLOR_WARNING, new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
                         openMediaPicker(REQ_PICK_LOCAL_AUDIO, "audio/*", null, "选择本地音乐");
                     }
                 }), makeGridCellLp(false));
-        row2.addView(makeMediaPickCard("📁", "手机存储", "视频/图片/音乐",
+        row2.addView(makeMediaPickCard(MobileUiKit.PlayerIconView.ICON_FOLDER, "手机存储", "视频/图片/音乐",
                 MobileUiKit.COLOR_LIVE_CYAN, new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
@@ -379,7 +447,7 @@ public final class MobileRemoteControlActivity extends Activity {
         LinearLayout.LayoutParams r2Lp = makeTopMarginLp(9);
         grid.addView(row2, r2Lp);
 
-        LinearLayout apkCard = makeMediaPickCard("📦", "电视安装 APK", "选择 .apk 安装到电视，支持更新 Aura 自身",
+        LinearLayout apkCard = makeMediaPickCard(MobileUiKit.PlayerIconView.ICON_APK, "电视安装 APK", "选择 .apk 安装到电视，支持更新 Aura 自身",
                 MobileUiKit.COLOR_ACCENT, new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
@@ -391,7 +459,7 @@ public final class MobileRemoteControlActivity extends Activity {
         return grid;
     }
 
-    private LinearLayout makeMediaPickCard(String emoji, String title, String subtitle,
+    private LinearLayout makeMediaPickCard(int iconType, String title, String subtitle,
                                            int tintColor, View.OnClickListener onClick) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.HORIZONTAL);
@@ -399,44 +467,47 @@ public final class MobileRemoteControlActivity extends Activity {
         card.setClickable(true);
         int pad = MobileUiKit.dp(this, 12);
         card.setPadding(pad, MobileUiKit.dp(this, 12), pad, MobileUiKit.dp(this, 12));
-        card.setBackground(MobileUiKit.rippleRounded(
-                MobileUiKit.COLOR_BG_SURFACE,
-                MobileUiKit.dp(this, 12),
-                MobileUiKit.COLOR_BORDER_SUBTLE,
+        card.setBackground(MobileUiKit.rippleSmooth(
+                AuraPalette.FILL,
+                MobileUiKit.dp(this, 16),
+                AuraPalette.HAIRLINE,
                 MobileUiKit.dp(this, 1)
         ));
 
-        TextView iconBadge = new TextView(this);
-        iconBadge.setText(emoji);
-        iconBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
-        iconBadge.setGravity(Gravity.CENTER);
-        iconBadge.setBackground(MobileUiKit.roundedRect(
-                Color.argb(36, Color.red(tintColor), Color.green(tintColor), Color.blue(tintColor)),
-                MobileUiKit.dp(this, 10),
-                Color.argb(72, Color.red(tintColor), Color.green(tintColor), Color.blue(tintColor)),
+        FrameLayout iconBadge = new FrameLayout(this);
+        iconBadge.setBackground(MobileUiKit.smoothSurface(
+                Color.argb(38, Color.red(tintColor), Color.green(tintColor), Color.blue(tintColor)),
+                MobileUiKit.dp(this, 12),
+                Color.argb(80, Color.red(tintColor), Color.green(tintColor), Color.blue(tintColor)),
                 MobileUiKit.dp(this, 1)
         ));
+        MobileUiKit.PlayerIconView iv = new MobileUiKit.PlayerIconView(this, iconType, 20f);
+        iv.setIconColor(tintColor);
+        iv.setClickable(false);
+        iv.setFocusable(false);
+        iv.setBackground(null);
+        iconBadge.addView(iv, new FrameLayout.LayoutParams(
+                MobileUiKit.dp(this, 24), MobileUiKit.dp(this, 24), Gravity.CENTER));
         card.addView(iconBadge, new LinearLayout.LayoutParams(
-                MobileUiKit.dp(this, 38), MobileUiKit.dp(this, 38)));
+                MobileUiKit.dp(this, 40), MobileUiKit.dp(this, 40)));
 
         LinearLayout textCol = new LinearLayout(this);
         textCol.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams tcLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        tcLp.leftMargin = MobileUiKit.dp(this, 10);
+        tcLp.leftMargin = MobileUiKit.dp(this, 11);
 
         TextView tTv = new TextView(this);
         tTv.setText(title);
         tTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        tTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        tTv.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(tTv, 14f, 600, false, -0.005f);
         tTv.setSingleLine(true);
         textCol.addView(tTv);
 
         TextView sTv = new TextView(this);
         sTv.setText(subtitle);
-        sTv.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
-        sTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        sTv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+        AuraFonts.apply(sTv, 11.5f, 400, false, 0f);
         sTv.setSingleLine(true);
         sTv.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
@@ -508,24 +579,18 @@ public final class MobileRemoteControlActivity extends Activity {
             emptyCard.setGravity(Gravity.CENTER_HORIZONTAL);
             int pad = MobileUiKit.dp(this, 18);
             emptyCard.setPadding(pad, MobileUiKit.dp(this, 18), pad, MobileUiKit.dp(this, 18));
-            emptyCard.setBackground(MobileUiKit.roundedRect(
-                    MobileUiKit.COLOR_BG_SURFACE,
-                    MobileUiKit.dp(this, 13),
-                    MobileUiKit.COLOR_BORDER_SUBTLE,
-                    MobileUiKit.dp(this, 1)
-            ));
+            emptyCard.setBackground(MobileUiKit.glassCardDrawable(this, 15f));
 
             TextView emptyTitle = new TextView(this);
             emptyTitle.setText("尚未配对任何播放设备");
             emptyTitle.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-            emptyTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-            emptyTitle.setTypeface(Typeface.DEFAULT_BOLD);
+            AuraFonts.apply(emptyTitle, 14.5f, 600, false, 0f);
             emptyCard.addView(emptyTitle);
 
             TextView emptySub = new TextView(this);
             emptySub.setText("在电视或 Mac 端打开「个人中心 → 远程控制」，使用右上角扫码配对（支持同时保存多个设备）");
             emptySub.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
-            emptySub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            AuraFonts.apply(emptySub, 12f, 400, false, 0f);
             emptySub.setGravity(Gravity.CENTER);
             LinearLayout.LayoutParams esLp = makeTopMarginLp(6);
             emptyCard.addView(emptySub, esLp);
@@ -553,10 +618,10 @@ public final class MobileRemoteControlActivity extends Activity {
             row.setGravity(Gravity.CENTER_VERTICAL);
             int pad = MobileUiKit.dp(this, 12);
             row.setPadding(pad, MobileUiKit.dp(this, 11), pad, MobileUiKit.dp(this, 11));
-            row.setBackground(MobileUiKit.roundedRect(
-                    MobileUiKit.COLOR_BG_SURFACE,
-                    MobileUiKit.dp(this, 12),
-                    i == 0 ? Color.parseColor("#5522D3EE") : MobileUiKit.COLOR_BORDER_SUBTLE,
+            row.setBackground(MobileUiKit.smoothSurface(
+                    AuraPalette.FILL,
+                    MobileUiKit.dp(this, 14),
+                    i == 0 ? AuraPalette.LIVE_CYAN_STROKE : AuraPalette.HAIRLINE,
                     MobileUiKit.dp(this, 1)
             ));
 
@@ -574,16 +639,15 @@ public final class MobileRemoteControlActivity extends Activity {
             TextView nameTv = new TextView(this);
             nameTv.setText(dev.name);
             nameTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-            nameTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-            nameTv.setTypeface(Typeface.DEFAULT_BOLD);
+            AuraFonts.apply(nameTv, 14.5f, 600, false, 0f);
             nameTv.setSingleLine(true);
             nameTv.setEllipsize(TextUtils.TruncateAt.END);
             infoCol.addView(nameTv);
 
             TextView addrTv = new TextView(this);
             addrTv.setText(dev.addressLabel() + " · " + dev.platformLabel());
-            addrTv.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
-            addrTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            addrTv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+            AuraFonts.apply(addrTv, 11.5f, 400, false, 0f);
             addrTv.setSingleLine(true);
             LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -592,7 +656,7 @@ public final class MobileRemoteControlActivity extends Activity {
             row.addView(infoCol, icLp);
 
             TextView removeBtn = MobileUiKit.makeIconChip(this, "移除",
-                    MobileUiKit.COLOR_DANGER, Color.parseColor("#1AFF453A"), Color.parseColor("#44FF453A"));
+                    MobileUiKit.COLOR_DANGER, AuraPalette.RED_SOFT, AuraPalette.RED_STROKE);
             removeBtn.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -642,22 +706,22 @@ public final class MobileRemoteControlActivity extends Activity {
             empty.setGravity(Gravity.CENTER_HORIZONTAL);
             int pad = MobileUiKit.dp(this, 22);
             empty.setPadding(pad, pad, pad, pad);
-            empty.setBackground(MobileUiKit.roundedRect(
-                    MobileUiKit.COLOR_BG_SURFACE,
-                    MobileUiKit.dp(this, 12),
-                    MobileUiKit.COLOR_BORDER_SUBTLE,
+            empty.setBackground(MobileUiKit.smoothSurface(
+                    AuraPalette.FILL,
+                    MobileUiKit.dp(this, 14),
+                    AuraPalette.HAIRLINE,
                     MobileUiKit.dp(this, 1)
             ));
             TextView t = new TextView(this);
             t.setText("手机上暂无已完成的离线下载剧集");
             t.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
-            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+            AuraFonts.apply(t, 13.5f, 500, false, 0f);
             empty.addView(t);
 
             TextView s = new TextView(this);
             s.setText("离线下载完成后会显示在这里，点击任意剧集即可通过局域网推送到配对的电视或 Mac 播放");
             s.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
-            s.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            AuraFonts.apply(s, 11.5f, 400, false, 0f);
             s.setGravity(Gravity.CENTER);
             empty.addView(s, makeTopMarginLp(5));
             mDownloadsContainer.addView(empty);
@@ -670,12 +734,7 @@ public final class MobileRemoteControlActivity extends Activity {
 
             LinearLayout albumBlock = new LinearLayout(this);
             albumBlock.setOrientation(LinearLayout.VERTICAL);
-            albumBlock.setBackground(MobileUiKit.roundedRect(
-                    MobileUiKit.COLOR_BG_SURFACE,
-                    MobileUiKit.dp(this, 13),
-                    MobileUiKit.COLOR_BORDER_SUBTLE,
-                    MobileUiKit.dp(this, 1)
-            ));
+            albumBlock.setBackground(MobileUiKit.glassCardDrawable(this, 15f));
 
             // Album header row
             LinearLayout header = new LinearLayout(this);
@@ -684,18 +743,19 @@ public final class MobileRemoteControlActivity extends Activity {
             header.setClickable(true);
             int hPad = MobileUiKit.dp(this, 12);
             header.setPadding(hPad, MobileUiKit.dp(this, 11), hPad, MobileUiKit.dp(this, 11));
-            header.setBackground(MobileUiKit.rippleRounded(
-                    Color.TRANSPARENT, MobileUiKit.dp(this, 13), 0, 0));
+            header.setBackground(MobileUiKit.rippleSmooth(
+                    Color.TRANSPARENT, MobileUiKit.dp(this, 15), 0, 0f));
 
+            MobileUiKit.MobilePosterFrame posterFrame = new MobileUiKit.MobilePosterFrame(this, 8f);
             ImageView poster = new ImageView(this);
             poster.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            poster.setBackgroundColor(MobileUiKit.COLOR_BG_ELEVATED);
-            MobileUiKit.clipToRoundedRect(poster, MobileUiKit.dp(this, 6));
+            posterFrame.addView(poster, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             String posterSource = album.posterPathOrUrl;
             if (!TextUtils.isEmpty(posterSource)) {
                 TVBoxSourceManager.getInstance(this).loadImage(posterSource, poster);
             }
-            header.addView(poster, new LinearLayout.LayoutParams(
+            header.addView(posterFrame, new LinearLayout.LayoutParams(
                     MobileUiKit.dp(this, 42), MobileUiKit.dp(this, 56)));
 
             LinearLayout metaCol = new LinearLayout(this);
@@ -707,8 +767,7 @@ public final class MobileRemoteControlActivity extends Activity {
             TextView albumTitle = new TextView(this);
             albumTitle.setText(album.title);
             albumTitle.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-            albumTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-            albumTitle.setTypeface(Typeface.DEFAULT_BOLD);
+            AuraFonts.apply(albumTitle, 15f, 600, false, -0.005f);
             albumTitle.setSingleLine(true);
             albumTitle.setEllipsize(TextUtils.TruncateAt.END);
             metaCol.addView(albumTitle);
@@ -717,17 +776,22 @@ public final class MobileRemoteControlActivity extends Activity {
             albumSub.setText("已离线 " + album.tasks.size() + " 集 · "
                     + MobileDownloadManager.formatFileSize(album.totalDownloadedBytes));
             albumSub.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
-            albumSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            AuraFonts.apply(albumSub, 12f, 400, false, 0f);
             albumSub.setSingleLine(true);
             metaCol.addView(albumSub, makeTopMarginLp(3));
             header.addView(metaCol, mLp);
 
-            TextView chevron = new TextView(this);
-            chevron.setText(expanded ? "收起 ▾" : "展开 ▸");
-            chevron.setTextColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
-            chevron.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-            chevron.setTypeface(Typeface.DEFAULT_BOLD);
-            header.addView(chevron);
+            MobileUiKit.PlayerIconView chevron = new MobileUiKit.PlayerIconView(
+                    this,
+                    expanded ? MobileUiKit.PlayerIconView.ICON_CHEVRON_UP
+                            : MobileUiKit.PlayerIconView.ICON_CHEVRON_DOWN,
+                    16f);
+            chevron.setIconColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
+            chevron.setClickable(false);
+            chevron.setFocusable(false);
+            chevron.setBackground(null);
+            header.addView(chevron, new LinearLayout.LayoutParams(
+                    MobileUiKit.dp(this, 24), MobileUiKit.dp(this, 24)));
 
             header.setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -764,11 +828,11 @@ public final class MobileRemoteControlActivity extends Activity {
                     epRow.setClickable(true);
                     epRow.setPadding(MobileUiKit.dp(this, 11), MobileUiKit.dp(this, 9),
                             MobileUiKit.dp(this, 11), MobileUiKit.dp(this, 9));
-                    epRow.setBackground(MobileUiKit.rippleRounded(
-                            MobileUiKit.COLOR_BG_ELEVATED,
-                            MobileUiKit.dp(this, 9),
-                            MobileUiKit.COLOR_BORDER_SUBTLE,
-                            MobileUiKit.dp(this, 1)
+                    epRow.setBackground(MobileUiKit.rippleSmooth(
+                            AuraPalette.FILL,
+                            MobileUiKit.dp(this, 11),
+                            AuraPalette.HAIRLINE,
+                            MobileUiKit.dp(this, 0.8f)
                     ));
 
                     LinearLayout epInfo = new LinearLayout(this);
@@ -776,23 +840,22 @@ public final class MobileRemoteControlActivity extends Activity {
                     TextView epTitleTv = new TextView(this);
                     epTitleTv.setText(epLabel);
                     epTitleTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-                    epTitleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-                    epTitleTv.setTypeface(Typeface.DEFAULT_BOLD);
+                    AuraFonts.apply(epTitleTv, 13.5f, 600, false, 0f);
                     epTitleTv.setSingleLine(true);
                     epInfo.addView(epTitleTv);
 
                     TextView epSizeTv = new TextView(this);
                     epSizeTv.setText((task.isHls ? "HLS 离线缓存" : "本地视频") + " · "
                             + MobileDownloadManager.formatFileSize(task.downloadedBytes));
-                    epSizeTv.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
-                    epSizeTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+                    epSizeTv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+                    AuraFonts.apply(epSizeTv, 11f, 400, false, 0f);
                     epSizeTv.setSingleLine(true);
                     epInfo.addView(epSizeTv, makeTopMarginLp(2));
                     epRow.addView(epInfo, new LinearLayout.LayoutParams(
                             0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
                     TextView pushTag = MobileUiKit.makeIconChip(
-                            this, "▶ 推送播放", Color.WHITE, MobileUiKit.COLOR_ACCENT, MobileUiKit.COLOR_ACCENT_BRIGHT);
+                            this, "推送播放", Color.WHITE, AuraPalette.BLUE, 0x33FFFFFF);
                     epRow.addView(pushTag);
 
                     epRow.setOnClickListener(new View.OnClickListener() {
@@ -902,14 +965,13 @@ public final class MobileRemoteControlActivity extends Activity {
         TextView titleTv = new TextView(this);
         titleTv.setText(titleText);
         titleTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f);
-        titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(titleTv, 17f, 700, true, -0.01f);
         sheet.addView(titleTv);
 
         TextView descTv = new TextView(this);
         descTv.setText(descText);
         descTv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
-        descTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        AuraFonts.apply(descTv, 13.5f, 400, false, 0f);
         sheet.addView(descTv, makeTopMarginLp(8));
 
         LinearLayout btnRow = new LinearLayout(this);
@@ -933,9 +995,9 @@ public final class MobileRemoteControlActivity extends Activity {
         okBtn.setGravity(Gravity.CENTER);
         okBtn.setPadding(0, MobileUiKit.dp(this, 11), 0, MobileUiKit.dp(this, 11));
         if (danger) {
-            okBtn.setBackground(MobileUiKit.rippleRounded(
-                    MobileUiKit.COLOR_DANGER, MobileUiKit.dp(this, 20),
-                    Color.parseColor("#FFFF6961"), MobileUiKit.dp(this, 1)));
+            okBtn.setBackground(MobileUiKit.rippleSmooth(
+                    AuraPalette.RED, MobileUiKit.dp(this, 20),
+                    AuraPalette.RED_STROKE, MobileUiKit.dp(this, 1)));
         }
         okBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -968,17 +1030,20 @@ public final class MobileRemoteControlActivity extends Activity {
         TextView title = new TextView(this);
         title.setText(headerTitle);
         title.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(title, 17f, 700, true, -0.01f);
         sheet.addView(title);
 
         TextView sub = new TextView(this);
         sub.setText("当前已配对 " + devices.size() + " 台设备，请选择推送目标");
-        sub.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
-        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        sub.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+        AuraFonts.apply(sub, 12f, 400, false, 0f);
         sheet.addView(sub, makeTopMarginLp(3));
 
-        final Dialog dialog = MobileUiKit.createBottomSheetDialog(this, sheet, 0.7f);
+        final Dialog dialog = MobileUiKit.createBottomSheetDialog(this, sheet, 0.72f);
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout listCol = new LinearLayout(this);
+        listCol.setOrientation(LinearLayout.VERTICAL);
 
         for (int i = 0; i < devices.size(); i++) {
             final PairedDevice dev = devices.get(i);
@@ -988,10 +1053,10 @@ public final class MobileRemoteControlActivity extends Activity {
             row.setClickable(true);
             row.setPadding(MobileUiKit.dp(this, 13), MobileUiKit.dp(this, 12),
                     MobileUiKit.dp(this, 13), MobileUiKit.dp(this, 12));
-            row.setBackground(MobileUiKit.rippleRounded(
-                    MobileUiKit.COLOR_BG_ELEVATED,
-                    MobileUiKit.dp(this, 11),
-                    i == 0 ? Color.parseColor("#6622D3EE") : MobileUiKit.COLOR_BORDER_SUBTLE,
+            row.setBackground(MobileUiKit.rippleSmooth(
+                    AuraPalette.FILL,
+                    MobileUiKit.dp(this, 13),
+                    i == 0 ? AuraPalette.LIVE_CYAN_STROKE : AuraPalette.HAIRLINE,
                     MobileUiKit.dp(this, 1)
             ));
 
@@ -1008,22 +1073,20 @@ public final class MobileRemoteControlActivity extends Activity {
             TextView nTv = new TextView(this);
             nTv.setText(dev.name);
             nTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-            nTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-            nTv.setTypeface(Typeface.DEFAULT_BOLD);
+            AuraFonts.apply(nTv, 14.5f, 600, false, 0f);
             col.addView(nTv);
 
             TextView aTv = new TextView(this);
             aTv.setText(dev.addressLabel() + " · " + dev.platformLabel());
-            aTv.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
-            aTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            aTv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+            AuraFonts.apply(aTv, 11.5f, 400, false, 0f);
             col.addView(aTv, makeTopMarginLp(2));
             row.addView(col, cLp);
 
             TextView arrow = new TextView(this);
             arrow.setText(actionLabel);
             arrow.setTextColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
-            arrow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-            arrow.setTypeface(Typeface.DEFAULT_BOLD);
+            AuraFonts.apply(arrow, 13f, 600, false, 0f);
             row.addView(arrow);
 
             row.setOnClickListener(new View.OnClickListener() {
@@ -1036,9 +1099,12 @@ public final class MobileRemoteControlActivity extends Activity {
 
             LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rLp.topMargin = MobileUiKit.dp(this, i == 0 ? 14 : 9);
-            sheet.addView(row, rLp);
+            rLp.topMargin = MobileUiKit.dp(this, i == 0 ? 4 : 9);
+            listCol.addView(row, rLp);
         }
+
+        scroll.addView(listCol);
+        sheet.addView(scroll, makeTopMarginLp(10));
 
         dialog.show();
     }
@@ -1289,8 +1355,7 @@ public final class MobileRemoteControlActivity extends Activity {
         TextView titleTv = new TextView(this);
         titleTv.setText("推送安装 APK · " + device.name);
         titleTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
-        titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(titleTv, 16.5f, 700, true, -0.01f);
         titleTv.setSingleLine(true);
         titleTv.setEllipsize(TextUtils.TruncateAt.END);
         titleRow.addView(titleTv, new LinearLayout.LayoutParams(
@@ -1520,19 +1585,7 @@ public final class MobileRemoteControlActivity extends Activity {
     }
 
     private Drawable buildApkProgressDrawable() {
-        float r = MobileUiKit.dp(this, 4);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.parseColor("#252D3D"));
-        bg.setCornerRadius(r);
-
-        GradientDrawable fill = new GradientDrawable();
-        fill.setColor(MobileUiKit.COLOR_ACCENT);
-        fill.setCornerRadius(r);
-        ClipDrawable clip = new ClipDrawable(fill, Gravity.START, ClipDrawable.HORIZONTAL);
-        LayerDrawable layer = new LayerDrawable(new Drawable[]{bg, clip});
-        layer.setId(0, android.R.id.background);
-        layer.setId(1, android.R.id.progress);
-        return layer;
+        return MobileUiKit.makeProgressBarDrawable(this, AuraPalette.BLUE);
     }
 
     private long queryFileSize(Uri uri) {
@@ -1661,8 +1714,7 @@ public final class MobileRemoteControlActivity extends Activity {
         TextView tv = new TextView(this);
         tv.setText(text);
         tv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(tv, 15.5f, 700, true, -0.01f);
         return tv;
     }
 

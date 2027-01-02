@@ -6,7 +6,6 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Matrix;
-import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -23,10 +22,12 @@ import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.TextView;
 
+import com.debugly.aura.tv.ui.TvSounds;
 import com.debugly.aura.tv.ui.TvUiKit;
+import com.debugly.aura.ui.AuraFonts;
+import com.debugly.aura.ui.AuraPalette;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -82,7 +83,7 @@ public final class TvImageViewerActivity extends Activity {
     private boolean mSlideshow = false;
 
     private ImageView mImageView;
-    private ProgressBar mSpinner;
+    private FrameLayout mSpinner;
     private LinearLayout mTopOverlay;
     private TextView mTitleTv;
     private TextView mCounterTv;
@@ -92,8 +93,8 @@ public final class TvImageViewerActivity extends Activity {
     private final Runnable mHideOverlay = new Runnable() {
         @Override
         public void run() {
-            mTopOverlay.animate().alpha(0f).setDuration(250).start();
-            mHintTv.animate().alpha(0f).setDuration(250).start();
+            mTopOverlay.animate().alpha(0f).setDuration(250).setInterpolator(AuraPalette.easeOut()).start();
+            mHintTv.animate().alpha(0f).setDuration(250).setInterpolator(AuraPalette.easeOut()).start();
         }
     };
 
@@ -114,6 +115,7 @@ public final class TvImageViewerActivity extends Activity {
         getWindow().setFlags(
                 WindowManager.LayoutParams.FLAG_FULLSCREEN | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
                 WindowManager.LayoutParams.FLAG_FULLSCREEN | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        TvSounds.init(this);
         buildUI();
         applyIntent(getIntent());
     }
@@ -171,13 +173,13 @@ public final class TvImageViewerActivity extends Activity {
         root.addView(mImageView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        mSpinner = new ProgressBar(this);
-        root.addView(mSpinner, new FrameLayout.LayoutParams(
-                TvUiKit.dp(this, 48), TvUiKit.dp(this, 48), Gravity.CENTER));
+        mSpinner = TvUiKit.makeGlassSpinnerPill(this);
+        root.addView(mSpinner);
 
         mErrorTv = new TextView(this);
         mErrorTv.setTextColor(TvUiKit.COLOR_TEXT_SECONDARY);
         mErrorTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        mErrorTv.setTypeface(AuraFonts.regular(this));
         mErrorTv.setGravity(Gravity.CENTER);
         mErrorTv.setVisibility(View.GONE);
         root.addView(mErrorTv, new FrameLayout.LayoutParams(
@@ -186,14 +188,13 @@ public final class TvImageViewerActivity extends Activity {
         mTopOverlay = new LinearLayout(this);
         mTopOverlay.setOrientation(LinearLayout.HORIZONTAL);
         mTopOverlay.setGravity(Gravity.CENTER_VERTICAL);
-        mTopOverlay.setBackground(TvUiKit.verticalGradient(Color.parseColor("#CC000000"), Color.TRANSPARENT, 0f));
+        mTopOverlay.setBackground(TvUiKit.verticalGradient(0xCC000000, Color.TRANSPARENT, 0f));
         int padH = TvUiKit.dp(this, 28);
         mTopOverlay.setPadding(padH, TvUiKit.dp(this, 18), padH, TvUiKit.dp(this, 36));
 
         mTitleTv = new TextView(this);
-        mTitleTv.setTextColor(Color.WHITE);
-        mTitleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
-        mTitleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        mTitleTv.setTextColor(AuraPalette.LABEL);
+        AuraFonts.apply(mTitleTv, 17f, 600, true, -0.01f);
         mTitleTv.setSingleLine(true);
         mTitleTv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         mTopOverlay.addView(mTitleTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -209,10 +210,11 @@ public final class TvImageViewerActivity extends Activity {
 
         mHintTv = new TextView(this);
         mHintTv.setText("◀ ▶ 切换图片    OK 幻灯片播放    返回 退出");
-        mHintTv.setTextColor(Color.parseColor("#E6FFFFFF"));
+        mHintTv.setTextColor(AuraPalette.LABEL);
         mHintTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        mHintTv.setBackground(TvUiKit.roundedRect(Color.parseColor("#99000000"), TvUiKit.dp(this, 16), 0, 0));
-        mHintTv.setPadding(TvUiKit.dp(this, 16), TvUiKit.dp(this, 7), TvUiKit.dp(this, 16), TvUiKit.dp(this, 7));
+        mHintTv.setTypeface(AuraFonts.medium(this));
+        mHintTv.setBackground(TvUiKit.glassPanel(this, mHintTv, 18f, true, true));
+        mHintTv.setPadding(TvUiKit.dp(this, 18), TvUiKit.dp(this, 8), TvUiKit.dp(this, 18), TvUiKit.dp(this, 8));
         FrameLayout.LayoutParams hLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
@@ -392,22 +394,28 @@ public final class TvImageViewerActivity extends Activity {
             case KeyEvent.KEYCODE_DPAD_LEFT:
             case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
             case KeyEvent.KEYCODE_PAGE_UP:
+                TvSounds.playMove(this);
                 step(-1);
                 return true;
             case KeyEvent.KEYCODE_DPAD_RIGHT:
             case KeyEvent.KEYCODE_MEDIA_NEXT:
             case KeyEvent.KEYCODE_PAGE_DOWN:
+                TvSounds.playMove(this);
                 step(1);
                 return true;
             case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_ENTER:
             case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
             case KeyEvent.KEYCODE_SPACE:
+                TvSounds.playSelect(this);
                 setSlideshow(!mSlideshow);
                 mCounterTv.setText(String.format(Locale.US, "%d / %d%s", mIndex + 1, mUrls.size(),
                         mSlideshow ? "  ▶" : ""));
                 revealOverlay();
                 return true;
+            case KeyEvent.KEYCODE_BACK:
+                TvSounds.playBack(this);
+                return super.onKeyDown(keyCode, event);
             case KeyEvent.KEYCODE_DPAD_UP:
             case KeyEvent.KEYCODE_DPAD_DOWN:
             case KeyEvent.KEYCODE_MENU:

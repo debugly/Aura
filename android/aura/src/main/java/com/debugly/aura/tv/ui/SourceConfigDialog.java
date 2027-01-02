@@ -6,7 +6,6 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Color;
-import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.Environment;
 import android.text.TextUtils;
@@ -28,6 +27,8 @@ import com.debugly.aura.tv.model.TVBoxModels.SubscriptionEntry;
 import com.debugly.aura.tv.server.AuraConfigHttpServer;
 import com.debugly.aura.tv.server.QrCodeGenerator;
 import com.debugly.aura.tv.source.TVBoxSourceManager;
+import com.debugly.aura.ui.AuraFonts;
+import com.debugly.aura.ui.AuraPalette;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -80,7 +81,7 @@ public class SourceConfigDialog extends Dialog {
 
         Context ctx = getContext();
         FrameWrapper rootOverlay = new FrameWrapper(ctx);
-        rootOverlay.setBackgroundColor(Color.parseColor("#B8080A0F"));
+        rootOverlay.setBackgroundColor(0x8A000000);
         rootOverlay.setGravity(Gravity.CENTER);
         int outerPadH = TvUiKit.dp(ctx, 44);
         int outerPadV = TvUiKit.dp(ctx, 26);
@@ -88,14 +89,9 @@ public class SourceConfigDialog extends Dialog {
 
         LinearLayout panel = new LinearLayout(ctx);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackground(TvUiKit.roundedRect(
-                Color.parseColor("#14171F"),
-                TvUiKit.dp(ctx, 14),
-                Color.parseColor("#2E374A"),
-                TvUiKit.dp(ctx, 1.5f)
-        ));
-        int pad = TvUiKit.dp(ctx, 20);
-        panel.setPadding(pad, TvUiKit.dp(ctx, 18), pad, TvUiKit.dp(ctx, 14));
+        panel.setBackground(TvUiKit.glassPanel(ctx, panel, 24f, false, true));
+        int pad = TvUiKit.dp(ctx, 22);
+        panel.setPadding(pad, TvUiKit.dp(ctx, 20), pad, TvUiKit.dp(ctx, 16));
 
         // 1. Header Row (No big logo — focused configuration title & close button)
         LinearLayout headerRow = new LinearLayout(ctx);
@@ -107,14 +103,14 @@ public class SourceConfigDialog extends Dialog {
         TextView titleTv = new TextView(ctx);
         titleTv.setText("配置影视库 JSON / M3U 源");
         titleTv.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
-        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
-        titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(titleTv, 20f, 600, true, -0.01f);
         titleCol.addView(titleTv);
 
         TextView subTv = new TextView(ctx);
         subTv.setText("支持 TVBox 多仓 (urls)、单仓 (sites)、直播 (lives)、苹果 CMS JSON 接口及 M3U 直播列表");
         subTv.setTextColor(TvUiKit.COLOR_TEXT_SECONDARY);
         subTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        subTv.setTypeface(AuraFonts.regular(ctx));
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         subLp.topMargin = TvUiKit.dp(ctx, 3);
@@ -136,10 +132,10 @@ public class SourceConfigDialog extends Dialog {
         // 2. Add / Import Card
         LinearLayout importCard = new LinearLayout(ctx);
         importCard.setOrientation(LinearLayout.VERTICAL);
-        importCard.setBackground(TvUiKit.roundedRect(
-                TvUiKit.COLOR_BG_CARD,
-                TvUiKit.dp(ctx, 11),
-                Color.parseColor("#2A3244"),
+        importCard.setBackground(TvUiKit.smoothRect(
+                AuraPalette.FILL,
+                TvUiKit.dp(ctx, 14),
+                AuraPalette.HAIRLINE,
                 TvUiKit.dp(ctx, 1)
         ));
         int cardPad = TvUiKit.dp(ctx, 14);
@@ -149,7 +145,7 @@ public class SourceConfigDialog extends Dialog {
         cardTitle.setText("添加远程订阅或本地文件");
         cardTitle.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
         cardTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        cardTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        cardTitle.setTypeface(AuraFonts.semiBold(ctx));
         importCard.addView(cardTitle);
 
         // Input row: EditText + Paste + Local File
@@ -172,11 +168,11 @@ public class SourceConfigDialog extends Dialog {
         mUrlEdit.setPadding(editPadH, editPadV, editPadH, editPadV);
         TvUiKit.bindTvFocusStyle(
                 mUrlEdit,
-                TvUiKit.COLOR_BG_INPUT,
-                Color.parseColor("#131822"),
-                Color.parseColor("#333D52"),
-                TvUiKit.COLOR_ACCENT_BRIGHT,
-                8f,
+                AuraPalette.FILL_INPUT,
+                0x521C1C22,
+                AuraPalette.HAIRLINE,
+                AuraPalette.FOCUS,
+                10f,
                 1.0f
         );
         mUrlEdit.setOnEditorActionListener(new TextView.OnEditorActionListener() {
@@ -232,6 +228,7 @@ public class SourceConfigDialog extends Dialog {
         modeLbl.setText("导入方式：");
         modeLbl.setTextColor(TvUiKit.COLOR_TEXT_SECONDARY);
         modeLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        modeLbl.setTypeface(AuraFonts.medium(ctx));
         modeRow.addView(modeLbl);
 
         int modePadH = TvUiKit.dp(ctx, 11);
@@ -302,18 +299,18 @@ public class SourceConfigDialog extends Dialog {
         LinearLayout qrCard = new LinearLayout(ctx);
         qrCard.setOrientation(LinearLayout.HORIZONTAL);
         qrCard.setGravity(Gravity.CENTER_VERTICAL);
-        qrCard.setBackground(TvUiKit.roundedRect(
-                TvUiKit.COLOR_BG_CARD,
-                TvUiKit.dp(ctx, 11),
-                Color.parseColor("#2A445E"),
+        qrCard.setBackground(TvUiKit.smoothRect(
+                AuraPalette.FILL,
+                TvUiKit.dp(ctx, 14),
+                AuraPalette.HAIRLINE_STRONG,
                 TvUiKit.dp(ctx, 1)
         ));
         int qrPad = TvUiKit.dp(ctx, 12);
         qrCard.setPadding(qrPad, qrPad, qrPad, qrPad);
 
         ImageView qrImg = new ImageView(ctx);
-        qrImg.setBackground(TvUiKit.roundedRect(Color.WHITE, TvUiKit.dp(ctx, 6), 0, 0));
-        int qrImgPad = TvUiKit.dp(ctx, 3);
+        qrImg.setBackground(TvUiKit.smoothRect(Color.WHITE, TvUiKit.dp(ctx, 10), 0, 0));
+        int qrImgPad = TvUiKit.dp(ctx, 4);
         qrImg.setPadding(qrImgPad, qrImgPad, qrImgPad, qrImgPad);
         Bitmap qrBmp = QrCodeGenerator.generate(serverUrl, TvUiKit.dp(ctx, 110));
         if (qrBmp != null) {
@@ -331,13 +328,14 @@ public class SourceConfigDialog extends Dialog {
         qrTitle.setText("手机扫码免输入配置");
         qrTitle.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
         qrTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-        qrTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        qrTitle.setTypeface(AuraFonts.semiBold(ctx));
         qrTextCol.addView(qrTitle);
 
         TextView qrDesc = new TextView(ctx);
         qrDesc.setText("手机扫码或浏览器访问下方地址，可推送源、上传 JSON/M3U、推送播放或安装 APK：");
         qrDesc.setTextColor(TvUiKit.COLOR_TEXT_SECONDARY);
         qrDesc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        qrDesc.setTypeface(AuraFonts.regular(ctx));
         LinearLayout.LayoutParams qrDescLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         qrDescLp.topMargin = TvUiKit.dp(ctx, 3);
@@ -347,7 +345,7 @@ public class SourceConfigDialog extends Dialog {
         qrUrlTv.setText(serverUrl);
         qrUrlTv.setTextColor(TvUiKit.COLOR_LIVE_CYAN);
         qrUrlTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-        qrUrlTv.setTypeface(Typeface.DEFAULT_BOLD);
+        qrUrlTv.setTypeface(AuraFonts.semiBold(ctx));
         LinearLayout.LayoutParams qrUrlLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         qrUrlLp.topMargin = TvUiKit.dp(ctx, 5);
@@ -378,12 +376,13 @@ public class SourceConfigDialog extends Dialog {
         activeTitle.setText("当前已启用源");
         activeTitle.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
         activeTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        activeTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        activeTitle.setTypeface(AuraFonts.semiBold(ctx));
         activeHeader.addView(activeTitle);
 
         mActiveCountBadge = new TextView(ctx);
         mActiveCountBadge.setTextColor(TvUiKit.COLOR_ACCENT_BRIGHT);
         mActiveCountBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        mActiveCountBadge.setTypeface(AuraFonts.medium(ctx));
         LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         badgeLp.leftMargin = TvUiKit.dp(ctx, 8);
@@ -391,11 +390,11 @@ public class SourceConfigDialog extends Dialog {
 
         activeHeader.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
 
-        mClearActiveBtn = TvUiKit.makeActionButton(ctx, "全部清空", false);
-        mClearActiveBtn.setTextColor(TvUiKit.COLOR_DANGER);
+        mClearActiveBtn = TvUiKit.makeDangerActionButton(ctx, "全部清空");
         mClearActiveBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                TvSounds.playSelect(getContext());
                 TVBoxSourceManager.getInstance(getContext()).clearActiveSubscriptions();
                 reloadLists();
                 showFooterToast("已清空所有启用源");
@@ -411,10 +410,10 @@ public class SourceConfigDialog extends Dialog {
         ScrollView activeScroll = new ScrollView(ctx);
         activeScroll.setFocusable(false);
         activeScroll.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
-        activeScroll.setBackground(TvUiKit.roundedRect(
-                Color.parseColor("#181C25"),
-                TvUiKit.dp(ctx, 10),
-                Color.parseColor("#262E3E"),
+        activeScroll.setBackground(TvUiKit.smoothRect(
+                AuraPalette.BG_SURFACE,
+                TvUiKit.dp(ctx, 12),
+                AuraPalette.HAIRLINE,
                 TvUiKit.dp(ctx, 1)
         ));
         mActiveListContainer = new LinearLayout(ctx);
@@ -443,12 +442,13 @@ public class SourceConfigDialog extends Dialog {
         historyTitle.setText("历史订阅记录");
         historyTitle.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
         historyTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        historyTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        historyTitle.setTypeface(AuraFonts.semiBold(ctx));
         historyHeader.addView(historyTitle);
 
         mHistoryCountLabel = new TextView(ctx);
         mHistoryCountLabel.setTextColor(TvUiKit.COLOR_TEXT_MUTED);
         mHistoryCountLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        mHistoryCountLabel.setTypeface(AuraFonts.medium(ctx));
         LinearLayout.LayoutParams hCountLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         hCountLp.leftMargin = TvUiKit.dp(ctx, 8);
@@ -459,10 +459,10 @@ public class SourceConfigDialog extends Dialog {
         ScrollView historyScroll = new ScrollView(ctx);
         historyScroll.setFocusable(false);
         historyScroll.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
-        historyScroll.setBackground(TvUiKit.roundedRect(
-                Color.parseColor("#181C25"),
-                TvUiKit.dp(ctx, 10),
-                Color.parseColor("#262E3E"),
+        historyScroll.setBackground(TvUiKit.smoothRect(
+                AuraPalette.BG_SURFACE,
+                TvUiKit.dp(ctx, 12),
+                AuraPalette.HAIRLINE,
                 TvUiKit.dp(ctx, 1)
         ));
         mHistoryListContainer = new LinearLayout(ctx);
@@ -492,6 +492,7 @@ public class SourceConfigDialog extends Dialog {
         mFooterHintLabel.setText("提示：遥控器方向键选择，OK 键确认，返回键关闭窗口；默认「追加」可汇集多个源");
         mFooterHintLabel.setTextColor(TvUiKit.COLOR_TEXT_MUTED);
         mFooterHintLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        mFooterHintLabel.setTypeface(AuraFonts.regular(ctx));
         footerRow.addView(mFooterHintLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView doneBtn = TvUiKit.makeActionButton(ctx, "完成", false);
@@ -521,27 +522,26 @@ public class SourceConfigDialog extends Dialog {
 
     private void setAppendMode(boolean append) {
         mShouldAppend = append;
-        Context ctx = getContext();
         mAppendModeBtn.setText(append ? "✓ 追加（汇集多源）" : "追加（汇集多源）");
         mOverwriteModeBtn.setText(!append ? "✓ 覆盖（替换现有）" : "覆盖（替换现有）");
 
-        TvUiKit.bindTvFocusStyle(
+        TvUiKit.bindTvWhitePlateFocus(
                 mAppendModeBtn,
-                append ? TvUiKit.COLOR_ACCENT : Color.parseColor("#232836"),
-                append ? Color.parseColor("#2494FF") : Color.parseColor("#30384C"),
-                append ? TvUiKit.COLOR_ACCENT_BRIGHT : Color.parseColor("#363F54"),
-                Color.WHITE,
-                8f,
-                1.04f
+                append ? AuraPalette.BLUE : AuraPalette.FILL,
+                append ? 0x33FFFFFF : AuraPalette.HAIRLINE,
+                AuraPalette.LABEL,
+                10f,
+                1.04f,
+                null
         );
-        TvUiKit.bindTvFocusStyle(
+        TvUiKit.bindTvWhitePlateFocus(
                 mOverwriteModeBtn,
-                !append ? TvUiKit.COLOR_ACCENT : Color.parseColor("#232836"),
-                !append ? Color.parseColor("#2494FF") : Color.parseColor("#30384C"),
-                !append ? TvUiKit.COLOR_ACCENT_BRIGHT : Color.parseColor("#363F54"),
-                Color.WHITE,
-                8f,
-                1.04f
+                !append ? AuraPalette.BLUE : AuraPalette.FILL,
+                !append ? 0x33FFFFFF : AuraPalette.HAIRLINE,
+                AuraPalette.LABEL,
+                10f,
+                1.04f,
+                null
         );
     }
 
@@ -618,19 +618,21 @@ public class SourceConfigDialog extends Dialog {
                 String name = savedNames.containsKey(url) ? savedNames.get(url) : shortName(url);
 
                 List<View> actions = new ArrayList<>();
-                TextView copyBtn = makeRowActionBtn(ctx, "复制", TvUiKit.COLOR_TEXT_PRIMARY, Color.parseColor("#2A3142"));
+                TextView copyBtn = makeRowActionBtn(ctx, "复制", TvUiKit.COLOR_TEXT_PRIMARY, AuraPalette.FILL, AuraPalette.HAIRLINE, AuraPalette.ON_FOCUS);
                 copyBtn.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
+                        TvSounds.playSelect(getContext());
                         copyToClipboard(url);
                     }
                 });
                 actions.add(copyBtn);
 
-                TextView removeBtn = makeRowActionBtn(ctx, "移除", TvUiKit.COLOR_DANGER, Color.parseColor("#3A2026"));
+                TextView removeBtn = makeRowActionBtn(ctx, "移除", TvUiKit.COLOR_DANGER, AuraPalette.RED_SOFT, AuraPalette.RED_STROKE, AuraPalette.DANGER_ON_FOCUS);
                 removeBtn.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
+                        TvSounds.playSelect(getContext());
                         TVBoxSourceManager.getInstance(getContext()).removeActiveSubscriptionUrl(url);
                         reloadLists();
                         showFooterToast("已移除该启用源");
@@ -668,10 +670,11 @@ public class SourceConfigDialog extends Dialog {
                 boolean isLocal = url.startsWith("/") || url.startsWith("file://");
 
                 List<View> actions = new ArrayList<>();
-                TextView fillBtn = makeRowActionBtn(ctx, "填入", TvUiKit.COLOR_TEXT_PRIMARY, Color.parseColor("#2A3142"));
+                TextView fillBtn = makeRowActionBtn(ctx, "填入", TvUiKit.COLOR_TEXT_PRIMARY, AuraPalette.FILL, AuraPalette.HAIRLINE, AuraPalette.ON_FOCUS);
                 fillBtn.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
+                        TvSounds.playSelect(getContext());
                         mUrlEdit.setText(url);
                         mUrlEdit.setSelection(url.length());
                         showFooterToast("已填入地址栏");
@@ -679,10 +682,11 @@ public class SourceConfigDialog extends Dialog {
                 });
                 actions.add(fillBtn);
 
-                TextView loadBtn = makeRowActionBtn(ctx, isActive ? "重载" : "加载", Color.WHITE, TvUiKit.COLOR_ACCENT);
+                TextView loadBtn = makeRowActionBtn(ctx, isActive ? "重载" : "加载", Color.WHITE, AuraPalette.BLUE, 0x33FFFFFF, AuraPalette.ON_FOCUS);
                 loadBtn.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
+                        TvSounds.playSelect(getContext());
                         dismiss();
                         if (mListener != null) {
                             mListener.onLoadSource(url, mShouldAppend);
@@ -691,10 +695,11 @@ public class SourceConfigDialog extends Dialog {
                 });
                 actions.add(loadBtn);
 
-                TextView delBtn = makeRowActionBtn(ctx, "✕", TvUiKit.COLOR_TEXT_SECONDARY, Color.parseColor("#252B3A"));
+                TextView delBtn = makeRowActionBtn(ctx, "✕", TvUiKit.COLOR_TEXT_SECONDARY, AuraPalette.FILL, AuraPalette.HAIRLINE, AuraPalette.DANGER_ON_FOCUS);
                 delBtn.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
+                        TvSounds.playSelect(getContext());
                         TVBoxSourceManager.getInstance(getContext()).removeSubscriptionWithUrl(url);
                         reloadLists();
                         showFooterToast("已从历史记录删除");
@@ -719,22 +724,25 @@ public class SourceConfigDialog extends Dialog {
         tv.setText(text);
         tv.setTextColor(TvUiKit.COLOR_TEXT_MUTED);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        tv.setTypeface(AuraFonts.regular(ctx));
         tv.setGravity(Gravity.CENTER);
         int pad = TvUiKit.dp(ctx, 28);
         tv.setPadding(pad, pad, pad, pad);
         return tv;
     }
 
-    private TextView makeRowActionBtn(Context ctx, String title, int textColor, int normalBg) {
+    private TextView makeRowActionBtn(Context ctx, String title, int textColor,
+                                      int normalBg, int normalStroke, int focusedTextColor) {
         TextView btn = new TextView(ctx);
         btn.setText(title);
         btn.setTextColor(textColor);
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        btn.setTypeface(AuraFonts.semiBold(ctx));
         btn.setGravity(Gravity.CENTER);
         int padH = TvUiKit.dp(ctx, 10);
-        int padV = TvUiKit.dp(ctx, 4);
+        int padV = TvUiKit.dp(ctx, 4.5f);
         btn.setPadding(padH, padV, padH, padV);
-        TvUiKit.bindTvFocusStyle(btn, normalBg, TvUiKit.COLOR_ACCENT, Color.parseColor("#384258"), Color.WHITE, 6f, 1.05f);
+        TvUiKit.bindTvWhitePlateFocus(btn, normalBg, normalStroke, textColor, focusedTextColor, 8f, 1.05f, null);
         return btn;
     }
 
@@ -747,10 +755,12 @@ public class SourceConfigDialog extends Dialog {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setBackground(TvUiKit.roundedRect(
-                Color.parseColor("#212634"),
-                TvUiKit.dp(ctx, 8),
-                Color.parseColor("#2D3548"),
+        row.setClipChildren(false);
+        row.setClipToPadding(false);
+        row.setBackground(TvUiKit.smoothRect(
+                AuraPalette.FILL,
+                TvUiKit.dp(ctx, 10),
+                AuraPalette.HAIRLINE,
                 TvUiKit.dp(ctx, 1)
         ));
         int padH = TvUiKit.dp(ctx, 10);
@@ -770,7 +780,7 @@ public class SourceConfigDialog extends Dialog {
         nameTv.setText(name);
         nameTv.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
         nameTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        nameTv.setTypeface(Typeface.DEFAULT_BOLD);
+        nameTv.setTypeface(AuraFonts.semiBold(ctx));
         nameTv.setSingleLine(true);
         nameTv.setEllipsize(TextUtils.TruncateAt.END);
         infoCol.addView(nameTv);
@@ -779,6 +789,7 @@ public class SourceConfigDialog extends Dialog {
         urlTv.setText(url);
         urlTv.setTextColor(TvUiKit.COLOR_TEXT_MUTED);
         urlTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        urlTv.setTypeface(AuraFonts.regular(ctx));
         urlTv.setSingleLine(true);
         urlTv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         infoCol.addView(urlTv);
@@ -828,32 +839,36 @@ public class SourceConfigDialog extends Dialog {
 
         final Dialog picker = new Dialog(ctx, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen);
         FrameWrapper wrap = new FrameWrapper(ctx);
-        wrap.setBackgroundColor(Color.parseColor("#B0000000"));
+        wrap.setClipChildren(false);
+        wrap.setClipToPadding(false);
+        wrap.setBackgroundColor(0x99000000);
         wrap.setGravity(Gravity.CENTER);
-        int pad = TvUiKit.dp(ctx, 180);
-        wrap.setPadding(pad, TvUiKit.dp(ctx, 60), pad, TvUiKit.dp(ctx, 60));
+        int pad = TvUiKit.dp(ctx, 160);
+        wrap.setPadding(pad, TvUiKit.dp(ctx, 56), pad, TvUiKit.dp(ctx, 56));
 
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(TvUiKit.roundedRect(
-                TvUiKit.COLOR_BG_CARD,
-                TvUiKit.dp(ctx, 12),
-                Color.parseColor("#344058"),
-                TvUiKit.dp(ctx, 1.5f)
-        ));
-        int inner = TvUiKit.dp(ctx, 18);
-        box.setPadding(inner, inner, inner, inner);
+        box.setClipChildren(false);
+        box.setClipToPadding(false);
+        box.setBackground(TvUiKit.glassPanel(ctx, box, 24f, false, true));
+        int inner = TvUiKit.dp(ctx, 22);
+        box.setPadding(inner, TvUiKit.dp(ctx, 20), inner, inner);
 
         TextView header = new TextView(ctx);
         header.setText("选择本地 .json / .m3u 源");
         header.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
-        header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        header.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(header, 17f, 600, true, -0.01f);
         box.addView(header);
 
         ScrollView scroll = new ScrollView(ctx);
+        scroll.setClipToPadding(false);
         LinearLayout list = new LinearLayout(ctx);
         list.setOrientation(LinearLayout.VERTICAL);
+        list.setClipChildren(false);
+        list.setClipToPadding(false);
+        int listPad = TvUiKit.dp(ctx, 4);
+        list.setPadding(listPad, listPad, listPad, listPad);
+        View firstItem = null;
         for (final File f : candidates) {
             TextView itemBtn = TvUiKit.makeActionButton(ctx, f.getName() + "  (" + f.getAbsolutePath() + ")", false);
             itemBtn.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
@@ -863,6 +878,7 @@ public class SourceConfigDialog extends Dialog {
             itemBtn.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
+                    TvSounds.playSelect(getContext());
                     picker.dismiss();
                     dismiss();
                     if (mListener != null) {
@@ -870,6 +886,7 @@ public class SourceConfigDialog extends Dialog {
                     }
                 }
             });
+            if (firstItem == null) firstItem = itemBtn;
             list.addView(itemBtn, lp);
         }
         scroll.addView(list);
@@ -881,11 +898,12 @@ public class SourceConfigDialog extends Dialog {
         TextView cancelBtn = TvUiKit.makeActionButton(ctx, "取消", false);
         LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cLp.topMargin = TvUiKit.dp(ctx, 10);
+        cLp.topMargin = TvUiKit.dp(ctx, 12);
         cLp.gravity = Gravity.END;
         cancelBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                TvSounds.playBack(getContext());
                 picker.dismiss();
             }
         });
@@ -895,6 +913,11 @@ public class SourceConfigDialog extends Dialog {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         picker.setContentView(wrap);
         picker.show();
+        if (firstItem != null) {
+            firstItem.requestFocus();
+        } else {
+            cancelBtn.requestFocus();
+        }
     }
 
     private void scanJsonAndM3uFiles(File dir, List<File> out, int depth) {

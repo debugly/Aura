@@ -38,6 +38,9 @@ import com.debugly.aura.tv.model.TVBoxModels.SubscriptionEntry;
 import com.debugly.aura.tv.server.AuraConfigHttpServer;
 import com.debugly.aura.tv.server.QrCodeGenerator;
 import com.debugly.aura.tv.source.TVBoxSourceManager;
+import com.debugly.aura.ui.AuraAmbientBackdrop;
+import com.debugly.aura.ui.AuraFonts;
+import com.debugly.aura.ui.AuraPalette;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -135,13 +138,13 @@ public class MobileSourceConfigActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(MobileUiKit.COLOR_BG_CANVAS);
+        AuraAmbientBackdrop.attachTo(root);
 
         // 1. Top Navigation Bar (extends seamlessly into status bar & notch/cutout)
         final LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setBackgroundColor(MobileUiKit.COLOR_BG_SURFACE);
+        topBar.setBackgroundColor(AuraPalette.BG_BAR_GLASS);
         topBar.setPadding(
                 mInsetLeft + MobileUiKit.dp(this, 6),
                 mInsetTop + MobileUiKit.dp(this, land ? 4 : 8),
@@ -161,8 +164,7 @@ public class MobileSourceConfigActivity extends Activity {
         TextView titleTv = new TextView(this);
         titleTv.setText("源管理");
         titleTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
-        titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(titleTv, 18f, 600, true, -0.01f);
         LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         tLp.leftMargin = MobileUiKit.dp(this, 4);
         topBar.addView(titleTv, tLp);
@@ -171,8 +173,8 @@ public class MobileSourceConfigActivity extends Activity {
                 this,
                 "扫码添加",
                 MobileUiKit.COLOR_LIVE_CYAN,
-                Color.parseColor("#1822D3EE"),
-                Color.parseColor("#4422D3EE")
+                AuraPalette.LIVE_CYAN_SOFT,
+                AuraPalette.LIVE_CYAN_STROKE
         );
         qrBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -304,26 +306,20 @@ public class MobileSourceConfigActivity extends Activity {
     private View buildAddSourceCard() {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(MobileUiKit.roundedRect(
-                MobileUiKit.COLOR_BG_SURFACE,
-                MobileUiKit.dp(this, 14),
-                MobileUiKit.COLOR_BORDER_SUBTLE,
-                MobileUiKit.dp(this, 1)
-        ));
+        card.setBackground(MobileUiKit.glassCardDrawable(this, 16f));
         int pad = MobileUiKit.dp(this, 14);
         card.setPadding(pad, pad, pad, pad);
 
         TextView title = new TextView(this);
         title.setText("添加订阅链接或本地文件");
         title.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(title, 15f, 700, true, -0.01f);
         card.addView(title);
 
         TextView desc = new TextView(this);
         desc.setText("支持 TVBox 多仓 / 单仓 JSON、直播 (lives)、苹果 CMS 及 M3U");
-        desc.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
-        desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        desc.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+        AuraFonts.apply(desc, 12f, 400, false, 0f);
         LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         dLp.topMargin = MobileUiKit.dp(this, 3);
@@ -334,15 +330,15 @@ public class MobileSourceConfigActivity extends Activity {
         mUrlEdit.setHint("https://example.com/tvbox.json 或 .m3u");
         mUrlEdit.setHintTextColor(MobileUiKit.COLOR_TEXT_MUTED);
         mUrlEdit.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        mUrlEdit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        AuraFonts.apply(mUrlEdit, 14f, 400, false, 0f);
         mUrlEdit.setSingleLine(true);
         mUrlEdit.setImeOptions(EditorInfo.IME_ACTION_DONE);
         mUrlEdit.setPadding(MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 11),
                 MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 11));
-        mUrlEdit.setBackground(MobileUiKit.roundedRect(
-                MobileUiKit.COLOR_BG_INPUT,
-                MobileUiKit.dp(this, 10),
-                MobileUiKit.COLOR_BORDER_SUBTLE,
+        mUrlEdit.setBackground(MobileUiKit.smoothSurface(
+                AuraPalette.FILL_INPUT,
+                MobileUiKit.dp(this, 12),
+                AuraPalette.HAIRLINE,
                 MobileUiKit.dp(this, 1)
         ));
         mUrlEdit.setOnEditorActionListener(new TextView.OnEditorActionListener() {
@@ -393,10 +389,10 @@ public class MobileSourceConfigActivity extends Activity {
         // Segmented Mode Toggle: 追加（汇集多源） vs 覆盖（替换现有）
         LinearLayout segWrap = new LinearLayout(this);
         segWrap.setOrientation(LinearLayout.HORIZONTAL);
-        segWrap.setBackground(MobileUiKit.roundedRect(
-                MobileUiKit.COLOR_BG_INPUT,
-                MobileUiKit.dp(this, 10),
-                MobileUiKit.COLOR_BORDER_SUBTLE,
+        segWrap.setBackground(MobileUiKit.smoothSurface(
+                AuraPalette.FILL,
+                MobileUiKit.dp(this, 12),
+                AuraPalette.HAIRLINE,
                 MobileUiKit.dp(this, 1)
         ));
         int segPad = MobileUiKit.dp(this, 3);
@@ -407,7 +403,7 @@ public class MobileSourceConfigActivity extends Activity {
 
         mAppendTab = new TextView(this);
         mAppendTab.setText("追加（汇集多源）");
-        mAppendTab.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        AuraFonts.apply(mAppendTab, 12.5f, 500, false, 0f);
         mAppendTab.setGravity(Gravity.CENTER);
         mAppendTab.setPadding(0, MobileUiKit.dp(this, 8), 0, MobileUiKit.dp(this, 8));
         mAppendTab.setOnClickListener(new View.OnClickListener() {
@@ -421,7 +417,7 @@ public class MobileSourceConfigActivity extends Activity {
 
         mOverwriteTab = new TextView(this);
         mOverwriteTab.setText("覆盖（替换现有）");
-        mOverwriteTab.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        AuraFonts.apply(mOverwriteTab, 12.5f, 500, false, 0f);
         mOverwriteTab.setGravity(Gravity.CENTER);
         mOverwriteTab.setPadding(0, MobileUiKit.dp(this, 8), 0, MobileUiKit.dp(this, 8));
         mOverwriteTab.setOnClickListener(new View.OnClickListener() {
@@ -464,13 +460,12 @@ public class MobileSourceConfigActivity extends Activity {
         TextView activeTitle = new TextView(this);
         activeTitle.setText("当前已启用源");
         activeTitle.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        activeTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-        activeTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(activeTitle, 15.5f, 700, true, -0.01f);
         activeHeader.addView(activeTitle);
 
         mActiveCountLabel = new TextView(this);
         mActiveCountLabel.setTextColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
-        mActiveCountLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        AuraFonts.apply(mActiveCountLabel, 12.5f, 500, false, 0f);
         LinearLayout.LayoutParams acLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         acLp.leftMargin = MobileUiKit.dp(this, 8);
@@ -481,8 +476,7 @@ public class MobileSourceConfigActivity extends Activity {
         mClearActiveBtn = new TextView(this);
         mClearActiveBtn.setText("全部清空");
         mClearActiveBtn.setTextColor(MobileUiKit.COLOR_DANGER);
-        mClearActiveBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        mClearActiveBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(mClearActiveBtn, 12.5f, 600, false, 0f);
         mClearActiveBtn.setPadding(MobileUiKit.dp(this, 8), MobileUiKit.dp(this, 4),
                 MobileUiKit.dp(this, 4), MobileUiKit.dp(this, 4));
         mClearActiveBtn.setOnClickListener(new View.OnClickListener() {
@@ -515,13 +509,12 @@ public class MobileSourceConfigActivity extends Activity {
         TextView historyTitle = new TextView(this);
         historyTitle.setText("历史订阅记录");
         historyTitle.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        historyTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-        historyTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(historyTitle, 15.5f, 700, true, -0.01f);
         historyHeader.addView(historyTitle);
 
         mHistoryCountLabel = new TextView(this);
-        mHistoryCountLabel.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
-        mHistoryCountLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        mHistoryCountLabel.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+        AuraFonts.apply(mHistoryCountLabel, 12.5f, 400, false, 0f);
         LinearLayout.LayoutParams hcLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         hcLp.leftMargin = MobileUiKit.dp(this, 8);
@@ -540,16 +533,16 @@ public class MobileSourceConfigActivity extends Activity {
 
     private void updateAppendToggleUI() {
         if (mAppendTab == null || mOverwriteTab == null) return;
-        mAppendTab.setTextColor(mShouldAppend ? Color.WHITE : MobileUiKit.COLOR_TEXT_SECONDARY);
-        mAppendTab.setTypeface(mShouldAppend ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        mAppendTab.setTextColor(mShouldAppend ? AuraPalette.ON_FOCUS : MobileUiKit.COLOR_TEXT_SECONDARY);
+        mAppendTab.setTypeface(mShouldAppend ? AuraFonts.semiBold(this) : AuraFonts.medium(this));
         mAppendTab.setBackground(mShouldAppend
-                ? MobileUiKit.roundedRect(MobileUiKit.COLOR_ACCENT, MobileUiKit.dp(this, 8), 0, 0)
+                ? MobileUiKit.smoothSurface(AuraPalette.FOCUS, MobileUiKit.dp(this, 9), 0, 0f)
                 : null);
 
-        mOverwriteTab.setTextColor(!mShouldAppend ? Color.WHITE : MobileUiKit.COLOR_TEXT_SECONDARY);
-        mOverwriteTab.setTypeface(!mShouldAppend ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        mOverwriteTab.setTextColor(!mShouldAppend ? AuraPalette.ON_FOCUS : MobileUiKit.COLOR_TEXT_SECONDARY);
+        mOverwriteTab.setTypeface(!mShouldAppend ? AuraFonts.semiBold(this) : AuraFonts.medium(this));
         mOverwriteTab.setBackground(!mShouldAppend
-                ? MobileUiKit.roundedRect(MobileUiKit.COLOR_ACCENT, MobileUiKit.dp(this, 8), 0, 0)
+                ? MobileUiKit.smoothSurface(AuraPalette.FOCUS, MobileUiKit.dp(this, 9), 0, 0f)
                 : null);
     }
 
@@ -584,7 +577,7 @@ public class MobileSourceConfigActivity extends Activity {
                 actions.setOrientation(LinearLayout.HORIZONTAL);
                 actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
 
-                TextView copyBtn = makeMiniAction("复制", MobileUiKit.COLOR_TEXT_SECONDARY, MobileUiKit.COLOR_BG_ELEVATED);
+                TextView copyBtn = makeMiniAction("复制", MobileUiKit.COLOR_TEXT_PRIMARY, AuraPalette.FILL);
                 copyBtn.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
@@ -593,7 +586,7 @@ public class MobileSourceConfigActivity extends Activity {
                 });
                 actions.addView(copyBtn);
 
-                TextView removeBtn = makeMiniAction("移除", MobileUiKit.COLOR_DANGER, Color.parseColor("#2E191E"));
+                TextView removeBtn = makeMiniAction("移除", MobileUiKit.COLOR_DANGER, AuraPalette.RED_SOFT);
                 LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 rLp.leftMargin = MobileUiKit.dp(this, 8);
@@ -636,7 +629,7 @@ public class MobileSourceConfigActivity extends Activity {
                 actions.setOrientation(LinearLayout.HORIZONTAL);
                 actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
 
-                TextView fillBtn = makeMiniAction("填入", MobileUiKit.COLOR_TEXT_SECONDARY, MobileUiKit.COLOR_BG_ELEVATED);
+                TextView fillBtn = makeMiniAction("填入", MobileUiKit.COLOR_TEXT_PRIMARY, AuraPalette.FILL);
                 fillBtn.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
@@ -659,7 +652,7 @@ public class MobileSourceConfigActivity extends Activity {
                 });
                 actions.addView(loadBtn, lLp);
 
-                TextView delBtn = makeMiniAction("删除", MobileUiKit.COLOR_DANGER, Color.parseColor("#2E191E"));
+                TextView delBtn = makeMiniAction("删除", MobileUiKit.COLOR_DANGER, AuraPalette.RED_SOFT);
                 LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 dLp.leftMargin = MobileUiKit.dp(this, 8);
@@ -686,15 +679,15 @@ public class MobileSourceConfigActivity extends Activity {
     private View makeEmptyCard(String text) {
         TextView tv = new TextView(this);
         tv.setText(text);
-        tv.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        tv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+        AuraFonts.apply(tv, 13f, 400, false, 0f);
         tv.setGravity(Gravity.CENTER);
         tv.setPadding(MobileUiKit.dp(this, 16), MobileUiKit.dp(this, 22),
                 MobileUiKit.dp(this, 16), MobileUiKit.dp(this, 22));
-        tv.setBackground(MobileUiKit.roundedRect(
-                MobileUiKit.COLOR_BG_SURFACE,
-                MobileUiKit.dp(this, 12),
-                MobileUiKit.COLOR_BORDER_SUBTLE,
+        tv.setBackground(MobileUiKit.smoothSurface(
+                AuraPalette.FILL,
+                MobileUiKit.dp(this, 14),
+                AuraPalette.HAIRLINE,
                 MobileUiKit.dp(this, 1)
         ));
         return tv;
@@ -703,12 +696,7 @@ public class MobileSourceConfigActivity extends Activity {
     private View makeSourceCard(String name, String url, String tagText, int tagColor, View actionsRow) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(MobileUiKit.roundedRect(
-                MobileUiKit.COLOR_BG_SURFACE,
-                MobileUiKit.dp(this, 12),
-                MobileUiKit.COLOR_BORDER_SUBTLE,
-                MobileUiKit.dp(this, 1)
-        ));
+        card.setBackground(MobileUiKit.glassCardDrawable(this, 14f));
         int pad = MobileUiKit.dp(this, 12);
         card.setPadding(pad, pad, pad, pad);
 
@@ -719,8 +707,7 @@ public class MobileSourceConfigActivity extends Activity {
         TextView nameTv = new TextView(this);
         nameTv.setText(name);
         nameTv.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        nameTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        nameTv.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(nameTv, 14f, 600, false, -0.005f);
         nameTv.setSingleLine(true);
         nameTv.setEllipsize(TextUtils.TruncateAt.END);
         topRow.addView(nameTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -734,8 +721,8 @@ public class MobileSourceConfigActivity extends Activity {
 
         TextView urlTv = new TextView(this);
         urlTv.setText(url);
-        urlTv.setTextColor(MobileUiKit.COLOR_TEXT_MUTED);
-        urlTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        urlTv.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
+        AuraFonts.apply(urlTv, 11.5f, 400, false, 0f);
         urlTv.setSingleLine(true);
         urlTv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         LinearLayout.LayoutParams uLp = new LinearLayout.LayoutParams(
@@ -759,13 +746,12 @@ public class MobileSourceConfigActivity extends Activity {
         TextView btn = new TextView(this);
         btn.setText(label);
         btn.setTextColor(textColor);
-        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        btn.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(btn, 12f, 600, false, 0f);
         btn.setGravity(Gravity.CENTER);
         btn.setClickable(true);
         btn.setPadding(MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 6),
                 MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 6));
-        btn.setBackground(MobileUiKit.rippleRounded(bgColor, MobileUiKit.dp(this, 8), 0, 0));
+        btn.setBackground(MobileUiKit.rippleSmooth(bgColor, MobileUiKit.dp(this, 9), 0, 0f));
         return btn;
     }
 
@@ -903,14 +889,13 @@ public class MobileSourceConfigActivity extends Activity {
         TextView title = new TextView(this);
         title.setText("局域网扫码 / 浏览器传源");
         title.setTextColor(MobileUiKit.COLOR_TEXT_PRIMARY);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(title, 16.5f, 700, true, -0.01f);
         content.addView(title);
 
         TextView desc = new TextView(this);
         desc.setText("同一 Wi-Fi 下，电脑或其他设备浏览器打开下方地址即可直接推送源链接或上传 JSON/M3U 文件");
         desc.setTextColor(MobileUiKit.COLOR_TEXT_SECONDARY);
-        desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        AuraFonts.apply(desc, 12.5f, 400, false, 0f);
         desc.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -918,8 +903,8 @@ public class MobileSourceConfigActivity extends Activity {
         content.addView(desc, dLp);
 
         ImageView qrImg = new ImageView(this);
-        qrImg.setBackground(MobileUiKit.roundedRect(Color.WHITE, MobileUiKit.dp(this, 10), 0, 0));
-        int qPad = MobileUiKit.dp(this, 6);
+        qrImg.setBackground(MobileUiKit.smoothSurface(Color.WHITE, MobileUiKit.dp(this, 14), 0, 0f));
+        int qPad = MobileUiKit.dp(this, 8);
         qrImg.setPadding(qPad, qPad, qPad, qPad);
         int qrSize = MobileUiKit.dp(this, MobileUiKit.isLandscape(this) ? 120 : 168);
         Bitmap bmp = QrCodeGenerator.generate(serverUrl, qrSize);
@@ -933,8 +918,7 @@ public class MobileSourceConfigActivity extends Activity {
         TextView urlTv = new TextView(this);
         urlTv.setText(serverUrl);
         urlTv.setTextColor(MobileUiKit.COLOR_LIVE_CYAN);
-        urlTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        urlTv.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(urlTv, 14f, 600, false, 0f);
         LinearLayout.LayoutParams uLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         uLp.topMargin = MobileUiKit.dp(this, 12);

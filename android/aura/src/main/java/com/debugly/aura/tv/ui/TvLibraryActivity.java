@@ -48,6 +48,9 @@ import com.debugly.aura.tv.player.TvVodEpisode;
 import com.debugly.aura.tv.server.AuraConfigHttpServer;
 import com.debugly.aura.tv.server.QrCodeGenerator;
 import com.debugly.aura.tv.source.TVBoxSourceManager;
+import com.debugly.aura.ui.AuraAmbientBackdrop;
+import com.debugly.aura.ui.AuraFonts;
+import com.debugly.aura.ui.AuraPalette;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
@@ -158,6 +161,7 @@ public final class TvLibraryActivity extends Activity {
         mUserStore = MobileUserStore.getInstance(this);
         mDownloadManager = MobileDownloadManager.getInstance(this);
         AuraConfigHttpServer.getInstance(this).startIfNeeded();
+        TvSounds.init(this);
 
         if (savedInstanceState != null) {
             mActiveSection = clampSection(savedInstanceState.getInt(STATE_SECTION, SECTION_HISTORY));
@@ -272,7 +276,7 @@ public final class TvLibraryActivity extends Activity {
     private void buildUI() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(TvUiKit.COLOR_BG_PRIMARY);
+        AuraAmbientBackdrop.attachTo(root);
         // Keep scrolling content below the pinned bar while allowing focus zoom inside the list.
         root.setClipChildren(true);
 
@@ -280,22 +284,21 @@ public final class TvLibraryActivity extends Activity {
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setBackgroundColor(TvUiKit.COLOR_BG_TOPBAR);
+        topBar.setBackground(TvUiKit.verticalGradient(0x99080A10, 0x00080A10, 0f));
         topBar.setClipChildren(false);
         topBar.setClipToPadding(false);
-        topBar.setPadding(TvUiKit.dp(this, 24), TvUiKit.dp(this, 12),
-                TvUiKit.dp(this, 24), TvUiKit.dp(this, 12));
+        topBar.setPadding(TvUiKit.dp(this, 28), TvUiKit.dp(this, 14),
+                TvUiKit.dp(this, 28), TvUiKit.dp(this, 14));
 
         View brandDot = new View(this);
-        brandDot.setBackground(TvUiKit.roundedRect(TvUiKit.COLOR_ACCENT, TvUiKit.dp(this, 5), 0, 0));
-        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(TvUiKit.dp(this, 10), TvUiKit.dp(this, 22));
+        brandDot.setBackground(TvUiKit.smoothRect(TvUiKit.COLOR_ACCENT, TvUiKit.dp(this, 5), 0, 0f));
+        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(TvUiKit.dp(this, 9), TvUiKit.dp(this, 22));
         topBar.addView(brandDot, dotLp);
 
         TextView titleTv = new TextView(this);
         titleTv.setText("个人中心");
         titleTv.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
-        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f);
-        titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(titleTv, 20f, 600, true, -0.01f);
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         titleLp.leftMargin = TvUiKit.dp(this, 10);
@@ -308,15 +311,6 @@ public final class TvLibraryActivity extends Activity {
         mRemoteControlBtn.setContentDescription("远程控制");
         mRemoteControlBtn.setPadding(TvUiKit.dp(this, 13), TvUiKit.dp(this, 7),
                 TvUiKit.dp(this, 14), TvUiKit.dp(this, 7));
-        TvUiKit.bindTvFocusStyle(
-                mRemoteControlBtn,
-                Color.parseColor("#232836"),
-                Color.parseColor("#30384C"),
-                Color.parseColor("#442AC3DE"),
-                Color.WHITE,
-                16f,
-                1.04f
-        );
 
         MobileUiKit.PlayerIconView remoteIcon = new MobileUiKit.PlayerIconView(
                 this, MobileUiKit.PlayerIconView.ICON_CAST, 16f);
@@ -330,17 +324,26 @@ public final class TvLibraryActivity extends Activity {
         TextView remoteLabel = new TextView(this);
         remoteLabel.setText("远程控制");
         remoteLabel.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
-        remoteLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        remoteLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(remoteLabel, 13.5f, 600, false, 0f);
         remoteLabel.setSingleLine(true);
         LinearLayout.LayoutParams rlLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rlLp.leftMargin = TvUiKit.dp(this, 6);
         mRemoteControlBtn.addView(remoteLabel, rlLp);
 
+        // Bind AFTER children are added so resting cyan tint is snapshotted accurately
+        TvUiKit.bindTvWhitePlateFocus(
+                mRemoteControlBtn,
+                AuraPalette.LIVE_CYAN_SOFT,
+                AuraPalette.LIVE_CYAN_STROKE,
+                16f,
+                1.05f,
+                () -> TvSounds.playMove(this)
+        );
         mRemoteControlBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                TvSounds.playSelect(TvLibraryActivity.this);
                 openRemoteControlDialog();
             }
         });
@@ -356,15 +359,6 @@ public final class TvLibraryActivity extends Activity {
         mSourceManageBtn.setContentDescription("源管理");
         mSourceManageBtn.setPadding(TvUiKit.dp(this, 13), TvUiKit.dp(this, 7),
                 TvUiKit.dp(this, 14), TvUiKit.dp(this, 7));
-        TvUiKit.bindTvFocusStyle(
-                mSourceManageBtn,
-                Color.parseColor("#232836"),
-                Color.parseColor("#30384C"),
-                Color.parseColor("#363F54"),
-                Color.WHITE,
-                16f,
-                1.04f
-        );
 
         MobileUiKit.PlayerIconView srcIcon = new MobileUiKit.PlayerIconView(
                 this, MobileUiKit.PlayerIconView.ICON_SOURCES, 16f);
@@ -378,17 +372,25 @@ public final class TvLibraryActivity extends Activity {
         mSourceManageLabel = new TextView(this);
         mSourceManageLabel.setText("源管理");
         mSourceManageLabel.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
-        mSourceManageLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        mSourceManageLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(mSourceManageLabel, 13.5f, 600, false, 0f);
         mSourceManageLabel.setSingleLine(true);
         LinearLayout.LayoutParams smLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         smLp.leftMargin = TvUiKit.dp(this, 6);
         mSourceManageBtn.addView(mSourceManageLabel, smLp);
 
+        TvUiKit.bindTvWhitePlateFocus(
+                mSourceManageBtn,
+                AuraPalette.FILL,
+                AuraPalette.HAIRLINE,
+                16f,
+                1.05f,
+                () -> TvSounds.playMove(this)
+        );
         mSourceManageBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                TvSounds.playSelect(TvLibraryActivity.this);
                 openConfigDialog();
             }
         });
@@ -399,7 +401,7 @@ public final class TvLibraryActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         View topDiv = new View(this);
-        topDiv.setBackgroundColor(Color.parseColor("#222836"));
+        topDiv.setBackgroundColor(AuraPalette.DIVIDER);
         root.addView(topDiv, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, TvUiKit.dp(this, 1)));
 
@@ -446,7 +448,7 @@ public final class TvLibraryActivity extends Activity {
 
             TextView labelTv = new TextView(this);
             labelTv.setText(labels[i]);
-            labelTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+            AuraFonts.apply(labelTv, 15f, 500, false, 0f);
             labelTv.setSingleLine(true);
             LinearLayout.LayoutParams lbLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -455,8 +457,7 @@ public final class TvLibraryActivity extends Activity {
 
             TextView countTv = new TextView(this);
             countTv.setText("0");
-            countTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
-            countTv.setTypeface(Typeface.DEFAULT_BOLD);
+            AuraFonts.apply(countTv, 19f, 700, true, -0.02f);
             LinearLayout.LayoutParams cntLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             cntLp.leftMargin = TvUiKit.dp(this, 10);
@@ -497,13 +498,12 @@ public final class TvLibraryActivity extends Activity {
 
         mSectionTitleTv = new TextView(this);
         mSectionTitleTv.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
-        mSectionTitleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
-        mSectionTitleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(mSectionTitleTv, 16.5f, 700, true, -0.01f);
         secTitleCol.addView(mSectionTitleTv);
 
         mSectionSubTv = new TextView(this);
         mSectionSubTv.setTextColor(TvUiKit.COLOR_TEXT_SECONDARY);
-        mSectionSubTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        AuraFonts.apply(mSectionSubTv, 12f, 400, false, 0f);
         LinearLayout.LayoutParams sSubLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         sSubLp.topMargin = TvUiKit.dp(this, 2);
@@ -512,26 +512,13 @@ public final class TvLibraryActivity extends Activity {
         secRow.addView(secTitleCol, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        mSectionClearBtn = new TextView(this);
-        mSectionClearBtn.setText("清空");
-        mSectionClearBtn.setTextColor(TvUiKit.COLOR_DANGER);
-        mSectionClearBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-        mSectionClearBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        mSectionClearBtn.setGravity(Gravity.CENTER);
+        mSectionClearBtn = TvUiKit.makeDangerActionButton(this, "清空");
         mSectionClearBtn.setPadding(TvUiKit.dp(this, 14), TvUiKit.dp(this, 7),
                 TvUiKit.dp(this, 14), TvUiKit.dp(this, 7));
-        TvUiKit.bindTvFocusStyle(
-                mSectionClearBtn,
-                Color.parseColor("#1EFF453A"),
-                Color.parseColor("#44FF453A"),
-                Color.parseColor("#55FF453A"),
-                Color.WHITE,
-                14f,
-                1.04f
-        );
         mSectionClearBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                TvSounds.playSelect(TvLibraryActivity.this);
                 onSectionClearClicked();
             }
         });
@@ -548,9 +535,9 @@ public final class TvLibraryActivity extends Activity {
                 TvUiKit.dp(this, 32), TvUiKit.dp(this, 48));
 
         FrameLayout iconDisc = new FrameLayout(this);
-        iconDisc.setBackground(TvUiKit.roundedRect(
-                TvUiKit.COLOR_BG_CARD, TvUiKit.dp(this, 34),
-                TvUiKit.COLOR_BORDER_SUBTLE, TvUiKit.dp(this, 1)));
+        iconDisc.setBackground(TvUiKit.smoothRect(
+                AuraPalette.FILL, TvUiKit.dp(this, 34),
+                AuraPalette.HAIRLINE, TvUiKit.dp(this, 1)));
         mEmptyIconView = new MobileUiKit.PlayerIconView(
                 this, MobileUiKit.PlayerIconView.ICON_HISTORY, 28f);
         mEmptyIconView.setClickable(false);
@@ -563,8 +550,7 @@ public final class TvLibraryActivity extends Activity {
 
         mEmptyTitleTv = new TextView(this);
         mEmptyTitleTv.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
-        mEmptyTitleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
-        mEmptyTitleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(mEmptyTitleTv, 17.5f, 700, true, -0.01f);
         mEmptyTitleTv.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams etLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -572,8 +558,8 @@ public final class TvLibraryActivity extends Activity {
         mEmptyStateView.addView(mEmptyTitleTv, etLp);
 
         mEmptySubTv = new TextView(this);
-        mEmptySubTv.setTextColor(TvUiKit.COLOR_TEXT_MUTED);
-        mEmptySubTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        mEmptySubTv.setTextColor(TvUiKit.COLOR_TEXT_SECONDARY);
+        AuraFonts.apply(mEmptySubTv, 13.5f, 400, false, 0f);
         mEmptySubTv.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams esLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -702,32 +688,35 @@ public final class TvLibraryActivity extends Activity {
                 TvUiKit.COLOR_SUCCESS
         };
         int[] activeBgs = new int[]{
-                Color.parseColor("#220A84FF"),
-                Color.parseColor("#22FF9F0A"),
-                Color.parseColor("#2234C759")
+                AuraPalette.BLUE_SOFT,
+                AuraPalette.ORANGE_SOFT,
+                AuraPalette.GREEN_SOFT
         };
         int[] activeFocusBgs = new int[]{
-                Color.parseColor("#380A84FF"),
-                Color.parseColor("#38FF9F0A"),
-                Color.parseColor("#3834C759")
+                0x400A84FF,
+                0x40FF9F0A,
+                0x4030D158
         };
         int[] activeStrokes = new int[]{
-                Color.parseColor("#9947B2FF"),
-                Color.parseColor("#99FF9F0A"),
-                Color.parseColor("#9934C759")
+                0x885AC8FA,
+                0x88FF9F0A,
+                0x8830D158
         };
 
         for (int i = 0; i < 3; i++) {
             final int section = i;
             boolean sel = (i == mActiveSection);
             final LinearLayout card = mMetricCards[i];
-            int normalBg = sel ? activeBgs[i] : TvUiKit.COLOR_BG_CARD;
-            int focusedBg = sel ? activeFocusBgs[i] : TvUiKit.COLOR_BG_CARD_ELEVATED;
-            int normalStroke = sel ? activeStrokes[i] : TvUiKit.COLOR_BORDER_SUBTLE;
-            applyStatefulTvFocusStyle(card, normalBg, focusedBg, normalStroke, Color.WHITE, 12f, 1.03f,
+            int normalBg = sel ? activeBgs[i] : AuraPalette.FILL;
+            int normalStroke = sel ? activeStrokes[i] : AuraPalette.HAIRLINE;
+            mMetricLabels[i].setTextColor(sel ? activeColors[i] : TvUiKit.COLOR_TEXT_SECONDARY);
+            mMetricLabels[i].setTypeface(sel ? AuraFonts.semiBold(this) : AuraFonts.medium(this));
+            mMetricCounts[i].setTextColor(sel ? Color.WHITE : TvUiKit.COLOR_TEXT_PRIMARY);
+            TvUiKit.bindTvWhitePlateFocus(card, normalBg, normalStroke, 16f, 1.03f,
                     new Runnable() {
                         @Override
                         public void run() {
+                            TvSounds.playMove(TvLibraryActivity.this);
                             if (mActiveSection != section) {
                                 if (mRecyclerView != null && mRecyclerView.isComputingLayout()) {
                                     mRecyclerView.post(new Runnable() {
@@ -744,10 +733,6 @@ public final class TvLibraryActivity extends Activity {
                             }
                         }
                     });
-
-            mMetricLabels[i].setTextColor(sel ? activeColors[i] : TvUiKit.COLOR_TEXT_SECONDARY);
-            mMetricLabels[i].setTypeface(sel ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            mMetricCounts[i].setTextColor(sel ? Color.WHITE : TvUiKit.COLOR_TEXT_PRIMARY);
         }
         if (mRemoteControlBtn != null && mMetricCards[mActiveSection] != null) {
             mRemoteControlBtn.setNextFocusDownId(mMetricCards[mActiveSection].getId());
@@ -852,19 +837,14 @@ public final class TvLibraryActivity extends Activity {
         }
 
         FrameLayout backdrop = new FrameLayout(this);
-        backdrop.setBackgroundColor(Color.parseColor("#B3000000"));
+        backdrop.setBackgroundColor(0x99000000);
         backdrop.setClipChildren(false);
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setClipChildren(false);
         box.setClipToPadding(false);
-        box.setBackground(TvUiKit.roundedRect(
-                Color.parseColor("#181C26"),
-                TvUiKit.dp(this, 16),
-                Color.parseColor("#354057"),
-                TvUiKit.dp(this, 1.5f)
-        ));
+        box.setBackground(TvUiKit.glassPanel(this, box, 24f, false, true));
         int pad = TvUiKit.dp(this, 26);
         box.setPadding(pad, TvUiKit.dp(this, 22), pad, TvUiKit.dp(this, 22));
 
@@ -878,8 +858,7 @@ public final class TvLibraryActivity extends Activity {
         TextView dlgTitle = new TextView(this);
         dlgTitle.setText("远程控制");
         dlgTitle.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
-        dlgTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f);
-        dlgTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(dlgTitle, 21f, 700, true, -0.015f);
         headerRow.addView(dlgTitle, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -898,7 +877,7 @@ public final class TvLibraryActivity extends Activity {
         bodyLp.topMargin = TvUiKit.dp(this, 18);
 
         FrameLayout qrFrame = new FrameLayout(this);
-        qrFrame.setBackground(TvUiKit.roundedRect(Color.WHITE, TvUiKit.dp(this, 12), 0, 0));
+        qrFrame.setBackground(TvUiKit.smoothRect(Color.WHITE, TvUiKit.dp(this, 14), 0, 0f));
         int qrPad = TvUiKit.dp(this, 10);
         qrFrame.setPadding(qrPad, qrPad, qrPad, qrPad);
         mRemoteQrImage = new ImageView(this);
@@ -918,8 +897,7 @@ public final class TvLibraryActivity extends Activity {
 
         mRemoteDeviceNameTv = new TextView(this);
         mRemoteDeviceNameTv.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
-        mRemoteDeviceNameTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
-        mRemoteDeviceNameTv.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(mRemoteDeviceNameTv, 18.5f, 700, true, -0.01f);
         mRemoteDeviceNameTv.setSingleLine(true);
         right.addView(mRemoteDeviceNameTv);
 
@@ -938,7 +916,7 @@ public final class TvLibraryActivity extends Activity {
                 + "3. 点击右上角扫码扫描左侧二维码即可保存配对\n"
                 + "4. 配对后可推送剧集、相册与本地媒体播放，或推送 APK 安装与更新 Aura");
         stepsTv.setTextColor(TvUiKit.COLOR_TEXT_SECONDARY);
-        stepsTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        AuraFonts.apply(stepsTv, 13f, 400, false, 0f);
         stepsTv.setLineSpacing(TvUiKit.dp(this, 4), 1.0f);
         LinearLayout.LayoutParams stepsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -946,8 +924,7 @@ public final class TvLibraryActivity extends Activity {
         right.addView(stepsTv, stepsLp);
 
         mRemotePairedStatusTv = new TextView(this);
-        mRemotePairedStatusTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-        mRemotePairedStatusTv.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(mRemotePairedStatusTv, 13f, 600, false, 0f);
         mRemotePairedStatusTv.setPadding(TvUiKit.dp(this, 12), TvUiKit.dp(this, 7),
                 TvUiKit.dp(this, 12), TvUiKit.dp(this, 7));
         mRemotePairedStatusTv.setMaxLines(2);
@@ -1045,9 +1022,9 @@ public final class TvLibraryActivity extends Activity {
         if (phones.isEmpty()) {
             mRemotePairedStatusTv.setText("已配对设备：暂无（等待手机扫码配对）");
             mRemotePairedStatusTv.setTextColor(TvUiKit.COLOR_TEXT_SECONDARY);
-            mRemotePairedStatusTv.setBackground(TvUiKit.roundedRect(
-                    Color.parseColor("#14FFFFFF"), TvUiKit.dp(this, 8),
-                    Color.parseColor("#2AFFFFFF"), TvUiKit.dp(this, 1)));
+            mRemotePairedStatusTv.setBackground(TvUiKit.smoothRect(
+                    AuraPalette.FILL, TvUiKit.dp(this, 10),
+                    AuraPalette.HAIRLINE, TvUiKit.dp(this, 1)));
         } else {
             StringBuilder sb = new StringBuilder();
             sb.append("✓ 已配对设备");
@@ -1061,9 +1038,9 @@ public final class TvLibraryActivity extends Activity {
             }
             mRemotePairedStatusTv.setText(sb.toString());
             mRemotePairedStatusTv.setTextColor(TvUiKit.COLOR_SUCCESS);
-            mRemotePairedStatusTv.setBackground(TvUiKit.roundedRect(
-                    Color.parseColor("#2034C759"), TvUiKit.dp(this, 8),
-                    Color.parseColor("#6634C759"), TvUiKit.dp(this, 1)));
+            mRemotePairedStatusTv.setBackground(TvUiKit.smoothRect(
+                    AuraPalette.GREEN_SOFT, TvUiKit.dp(this, 10),
+                    AuraPalette.GREEN_STROKE, TvUiKit.dp(this, 1)));
         }
     }
 
@@ -1141,27 +1118,26 @@ public final class TvLibraryActivity extends Activity {
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
         FrameLayout backdrop = new FrameLayout(this);
-        backdrop.setBackgroundColor(Color.parseColor("#BF07090D"));
+        backdrop.setBackgroundColor(0xA6000000);
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(TvUiKit.roundedRect(
-                Color.parseColor("#181C26"), TvUiKit.dp(this, 14),
-                Color.parseColor("#354057"), TvUiKit.dp(this, 1.5f)));
+        box.setClipChildren(false);
+        box.setClipToPadding(false);
+        box.setBackground(TvUiKit.glassPanel(this, box, 24f, false, true));
         box.setPadding(TvUiKit.dp(this, 26), TvUiKit.dp(this, 22),
                 TvUiKit.dp(this, 26), TvUiKit.dp(this, 22));
 
         TextView titleTv = new TextView(this);
         titleTv.setText(title);
         titleTv.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
-        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
-        titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(titleTv, 18.5f, 700, true, -0.01f);
         box.addView(titleTv);
 
         TextView msgTv = new TextView(this);
         msgTv.setText(message);
         msgTv.setTextColor(TvUiKit.COLOR_TEXT_SECONDARY);
-        msgTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        AuraFonts.apply(msgTv, 13.5f, 400, false, 0f);
         msgTv.setLineSpacing(TvUiKit.dp(this, 3), 1f);
         LinearLayout.LayoutParams msgLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1171,6 +1147,8 @@ public final class TvLibraryActivity extends Activity {
         LinearLayout btnRow = new LinearLayout(this);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
         btnRow.setGravity(Gravity.END);
+        btnRow.setClipChildren(false);
+        btnRow.setClipToPadding(false);
         LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         brLp.topMargin = TvUiKit.dp(this, 20);
@@ -1179,25 +1157,17 @@ public final class TvLibraryActivity extends Activity {
         cancelBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                TvSounds.playBack(TvLibraryActivity.this);
                 dlg.dismiss();
             }
         });
         btnRow.addView(cancelBtn);
 
-        TextView okBtn = TvUiKit.makeActionButton(this, confirmText, false);
-        okBtn.setTextColor(Color.WHITE);
-        TvUiKit.bindTvFocusStyle(
-                okBtn,
-                Color.parseColor("#CCFF453A"),
-                TvUiKit.COLOR_DANGER,
-                Color.parseColor("#FFFF6961"),
-                Color.WHITE,
-                8f,
-                1.04f
-        );
+        TextView okBtn = TvUiKit.makeDangerActionButton(this, confirmText);
         okBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                TvSounds.playSelect(TvLibraryActivity.this);
                 dlg.dismiss();
                 if (onConfirm != null) {
                     onConfirm.run();
@@ -1253,7 +1223,7 @@ public final class TvLibraryActivity extends Activity {
         view.setFocusable(true);
         view.setClickable(true);
         boolean focused = view.hasFocus();
-        view.setBackground(TvUiKit.roundedRect(
+        view.setBackground(TvUiKit.smoothRect(
                 focused ? focusedBg : normalBg,
                 radiusPx,
                 focused ? focusedStroke : normalStroke,
@@ -1262,14 +1232,17 @@ public final class TvLibraryActivity extends Activity {
         view.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             @Override
             public void onFocusChange(View v, boolean hasFocus) {
-                v.setBackground(TvUiKit.roundedRect(
+                v.setBackground(TvUiKit.smoothRect(
                         hasFocus ? focusedBg : normalBg,
                         radiusPx,
                         hasFocus ? focusedStroke : normalStroke,
                         hasFocus ? strokeFocusPx : strokeNormalPx
                 ));
                 float targetScale = hasFocus ? focusScale : 1.0f;
-                v.animate().scaleX(targetScale).scaleY(targetScale).setDuration(120).start();
+                v.animate().scaleX(targetScale).scaleY(targetScale)
+                        .setDuration(140)
+                        .setInterpolator(AuraPalette.easeOut())
+                        .start();
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                     v.setTranslationZ(hasFocus ? TvUiKit.dp(TvLibraryActivity.this, 5) : 0f);
                 }
@@ -1291,16 +1264,12 @@ public final class TvLibraryActivity extends Activity {
     }
 
     private FrameLayout buildPosterBox(Context ctx, ImageView[] imgOut, TextView[] monoOut, TextView[] badgeOut) {
-        FrameLayout posterBox = new FrameLayout(ctx);
-        posterBox.setBackground(TvUiKit.roundedRect(
-                Color.parseColor("#222836"), TvUiKit.dp(ctx, 8),
-                Color.parseColor("#323B4E"), TvUiKit.dp(ctx, 1)));
+        FrameLayout posterBox = new TvUiKit.PosterClipFrame(ctx, 10f);
 
         TextView mono = new TextView(ctx);
         mono.setText("影");
-        mono.setTextColor(Color.parseColor("#47526A"));
-        mono.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
-        mono.setTypeface(Typeface.DEFAULT_BOLD);
+        mono.setTextColor(AuraPalette.TERTIARY_LABEL);
+        AuraFonts.apply(mono, 22f, 700, true, 0f);
         mono.setGravity(Gravity.CENTER);
         posterBox.addView(mono, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -1312,8 +1281,7 @@ public final class TvLibraryActivity extends Activity {
 
         TextView badge = new TextView(ctx);
         badge.setTextColor(Color.WHITE);
-        badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
-        badge.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(badge, 10f, 600, false, 0f);
         badge.setPadding(TvUiKit.dp(ctx, 6), TvUiKit.dp(ctx, 2), TvUiKit.dp(ctx, 6), TvUiKit.dp(ctx, 2));
         FrameLayout.LayoutParams bLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -1367,14 +1335,13 @@ public final class TvLibraryActivity extends Activity {
             card.setGravity(Gravity.CENTER_VERTICAL);
             card.setPadding(TvUiKit.dp(ctx, 11), TvUiKit.dp(ctx, 11),
                     TvUiKit.dp(ctx, 12), TvUiKit.dp(ctx, 11));
-            TvUiKit.bindTvFocusStyle(
+            TvUiKit.bindTvWhitePlateFocus(
                     card,
-                    TvUiKit.COLOR_BG_CARD,
-                    TvUiKit.COLOR_BG_CARD_ELEVATED,
-                    TvUiKit.COLOR_BORDER_SUBTLE,
-                    Color.WHITE,
-                    12f,
-                    1.02f
+                    AuraPalette.FILL,
+                    AuraPalette.HAIRLINE,
+                    14f,
+                    1.02f,
+                    () -> TvSounds.playMove(ctx)
             );
 
             ImageView[] imgOut = new ImageView[1];
@@ -1391,15 +1358,14 @@ public final class TvLibraryActivity extends Activity {
 
             TextView titleTv = new TextView(ctx);
             titleTv.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
-            titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-            titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+            AuraFonts.apply(titleTv, 15f, 600, false, -0.005f);
             titleTv.setSingleLine(true);
             titleTv.setEllipsize(TextUtils.TruncateAt.END);
             infoCol.addView(titleTv);
 
             TextView epTv = new TextView(ctx);
             epTv.setTextColor(TvUiKit.COLOR_TEXT_SECONDARY);
-            epTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            AuraFonts.apply(epTv, 12.5f, 400, false, 0f);
             epTv.setSingleLine(true);
             epTv.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams epLp = new LinearLayout.LayoutParams(
@@ -1408,9 +1374,9 @@ public final class TvLibraryActivity extends Activity {
             infoCol.addView(epTv, epLp);
 
             FrameLayout track = new FrameLayout(ctx);
-            track.setBackground(TvUiKit.roundedRect(Color.parseColor("#2A3244"), TvUiKit.dp(ctx, 2), 0, 0));
+            track.setBackground(TvUiKit.smoothRect(AuraPalette.FILL_STRONG, TvUiKit.dp(ctx, 2), 0, 0f));
             View fill = new View(ctx);
-            fill.setBackground(TvUiKit.roundedRect(TvUiKit.COLOR_ACCENT, TvUiKit.dp(ctx, 2), 0, 0));
+            fill.setBackground(TvUiKit.smoothRect(TvUiKit.COLOR_ACCENT, TvUiKit.dp(ctx, 2), 0, 0f));
             track.addView(fill, new FrameLayout.LayoutParams(TvUiKit.dp(ctx, 4), ViewGroup.LayoutParams.MATCH_PARENT));
             LinearLayout.LayoutParams trLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, TvUiKit.dp(ctx, 4));
@@ -1419,7 +1385,7 @@ public final class TvLibraryActivity extends Activity {
 
             TextView metaTv = new TextView(ctx);
             metaTv.setTextColor(TvUiKit.COLOR_ACCENT_BRIGHT);
-            metaTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            AuraFonts.apply(metaTv, 11.5f, 500, false, 0f);
             metaTv.setSingleLine(true);
             metaTv.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams mtLp = new LinearLayout.LayoutParams(
@@ -1433,16 +1399,17 @@ public final class TvLibraryActivity extends Activity {
             // Dedicated focusable trash button beside the card for effortless D-pad deletion
             MobileUiKit.PlayerIconView delBtn = buildCircularActionIcon(
                     ctx, MobileUiKit.PlayerIconView.ICON_TRASH, 15.5f);
-            delBtn.setIconColor(TvUiKit.COLOR_TEXT_MUTED);
+            delBtn.setIconColor(AuraPalette.RED);
             delBtn.setContentDescription("删除播放记录");
-            applyStatefulTvFocusStyle(
+            TvUiKit.bindTvWhitePlateFocus(
                     delBtn,
-                    TvUiKit.COLOR_BG_CARD,
-                    Color.parseColor("#38FF453A"),
-                    TvUiKit.COLOR_BORDER_SUBTLE,
-                    Color.WHITE,
+                    AuraPalette.RED_SOFT,
+                    AuraPalette.RED_STROKE,
+                    AuraPalette.RED,
+                    AuraPalette.DANGER_ON_FOCUS,
                     18f,
-                    1.08f
+                    1.08f,
+                    () -> TvSounds.playMove(ctx)
             );
             LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(
                     TvUiKit.dp(ctx, 36), TvUiKit.dp(ctx, 36));
@@ -1464,8 +1431,8 @@ public final class TvLibraryActivity extends Activity {
 
             int pct = Math.round(entry.getProgressFraction() * 100f);
             holder.badgeTv.setText(pct > 0 ? ("已看 " + pct + "%") : "续播");
-            holder.badgeTv.setBackground(TvUiKit.roundedRect(
-                    Color.parseColor("#CC0A84FF"), TvUiKit.dp(TvLibraryActivity.this, 5), 0, 0));
+            holder.badgeTv.setBackground(TvUiKit.smoothRect(
+                    0xCC0A84FF, TvUiKit.dp(TvLibraryActivity.this, 5), 0, 0f));
 
             String posStr = MobileUserStore.formatDuration(entry.positionMs);
             String durStr = entry.durationMs > 0 ? (" / " + MobileUserStore.formatDuration(entry.durationMs)) : "";
@@ -1586,14 +1553,13 @@ public final class TvLibraryActivity extends Activity {
             card.setGravity(Gravity.CENTER_VERTICAL);
             card.setPadding(TvUiKit.dp(ctx, 11), TvUiKit.dp(ctx, 11),
                     TvUiKit.dp(ctx, 12), TvUiKit.dp(ctx, 11));
-            TvUiKit.bindTvFocusStyle(
+            TvUiKit.bindTvWhitePlateFocus(
                     card,
-                    TvUiKit.COLOR_BG_CARD,
-                    TvUiKit.COLOR_BG_CARD_ELEVATED,
-                    TvUiKit.COLOR_BORDER_SUBTLE,
-                    Color.WHITE,
-                    12f,
-                    1.02f
+                    AuraPalette.FILL,
+                    AuraPalette.HAIRLINE,
+                    14f,
+                    1.02f,
+                    () -> TvSounds.playMove(ctx)
             );
 
             ImageView[] imgOut = new ImageView[1];
@@ -1610,15 +1576,14 @@ public final class TvLibraryActivity extends Activity {
 
             TextView titleTv = new TextView(ctx);
             titleTv.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
-            titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-            titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+            AuraFonts.apply(titleTv, 15f, 600, false, -0.005f);
             titleTv.setSingleLine(true);
             titleTv.setEllipsize(TextUtils.TruncateAt.END);
             infoCol.addView(titleTv);
 
             TextView metaTv = new TextView(ctx);
             metaTv.setTextColor(TvUiKit.COLOR_TEXT_SECONDARY);
-            metaTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            AuraFonts.apply(metaTv, 12.5f, 400, false, 0f);
             metaTv.setSingleLine(true);
             metaTv.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(
@@ -1627,7 +1592,7 @@ public final class TvLibraryActivity extends Activity {
             infoCol.addView(metaTv, mLp);
 
             TextView subTv = new TextView(ctx);
-            subTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            AuraFonts.apply(subTv, 11.5f, 500, false, 0f);
             subTv.setSingleLine(true);
             subTv.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
@@ -1640,16 +1605,17 @@ public final class TvLibraryActivity extends Activity {
 
             MobileUiKit.PlayerIconView delBtn = buildCircularActionIcon(
                     ctx, MobileUiKit.PlayerIconView.ICON_TRASH, 15.5f);
-            delBtn.setIconColor(TvUiKit.COLOR_TEXT_MUTED);
+            delBtn.setIconColor(AuraPalette.RED);
             delBtn.setContentDescription("取消收藏");
-            applyStatefulTvFocusStyle(
+            TvUiKit.bindTvWhitePlateFocus(
                     delBtn,
-                    TvUiKit.COLOR_BG_CARD,
-                    Color.parseColor("#38FF453A"),
-                    TvUiKit.COLOR_BORDER_SUBTLE,
-                    Color.WHITE,
+                    AuraPalette.RED_SOFT,
+                    AuraPalette.RED_STROKE,
+                    AuraPalette.RED,
+                    AuraPalette.DANGER_ON_FOCUS,
                     18f,
-                    1.08f
+                    1.08f,
+                    () -> TvSounds.playMove(ctx)
             );
             LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(
                     TvUiKit.dp(ctx, 36), TvUiKit.dp(ctx, 36));
@@ -1668,8 +1634,8 @@ public final class TvLibraryActivity extends Activity {
             holder.monoTv.setText(title.isEmpty() ? "影" : title.substring(0, 1));
 
             holder.badgeTv.setText("想看");
-            holder.badgeTv.setBackground(TvUiKit.roundedRect(
-                    Color.parseColor("#CCFF9F0A"), TvUiKit.dp(TvLibraryActivity.this, 5), 0, 0));
+            holder.badgeTv.setBackground(TvUiKit.smoothRect(
+                    0xCCFF9F0A, TvUiKit.dp(TvLibraryActivity.this, 5), 0, 0f));
 
             List<String> meta = new ArrayList<>();
             if (!TextUtils.isEmpty(entry.getSiteName())) meta.add(entry.getSiteName());
@@ -1836,14 +1802,13 @@ public final class TvLibraryActivity extends Activity {
             card.setClipToPadding(false);
             card.setPadding(TvUiKit.dp(ctx, 12), TvUiKit.dp(ctx, 10),
                     TvUiKit.dp(ctx, 14), TvUiKit.dp(ctx, 10));
-            TvUiKit.bindTvFocusStyle(
+            TvUiKit.bindTvWhitePlateFocus(
                     card,
-                    TvUiKit.COLOR_BG_CARD,
-                    TvUiKit.COLOR_BG_CARD_ELEVATED,
-                    TvUiKit.COLOR_BORDER_SUBTLE,
-                    Color.WHITE,
-                    12f,
-                    1.015f
+                    AuraPalette.FILL,
+                    AuraPalette.HAIRLINE,
+                    14f,
+                    1.015f,
+                    () -> TvSounds.playMove(ctx)
             );
 
             ImageView[] imgOut = new ImageView[1];
@@ -1861,14 +1826,13 @@ public final class TvLibraryActivity extends Activity {
 
             TextView titleTv = new TextView(ctx);
             titleTv.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
-            titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
-            titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+            AuraFonts.apply(titleTv, 15.5f, 600, false, -0.005f);
             titleTv.setSingleLine(true);
             titleTv.setEllipsize(TextUtils.TruncateAt.END);
             infoCol.addView(titleTv);
 
             TextView summaryTv = new TextView(ctx);
-            summaryTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            AuraFonts.apply(summaryTv, 12.5f, 400, false, 0f);
             summaryTv.setSingleLine(true);
             summaryTv.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams sumLp = new LinearLayout.LayoutParams(
@@ -1877,7 +1841,7 @@ public final class TvLibraryActivity extends Activity {
             infoCol.addView(summaryTv, sumLp);
 
             FrameLayout progressTrack = new FrameLayout(ctx);
-            progressTrack.setBackground(TvUiKit.roundedRect(Color.parseColor("#2A3244"), TvUiKit.dp(ctx, 2), 0, 0));
+            progressTrack.setBackground(TvUiKit.smoothRect(AuraPalette.FILL_STRONG, TvUiKit.dp(ctx, 2), 0, 0f));
             View progressFill = new View(ctx);
             progressTrack.addView(progressFill, new FrameLayout.LayoutParams(
                     TvUiKit.dp(ctx, 4), ViewGroup.LayoutParams.MATCH_PARENT));
@@ -1889,8 +1853,7 @@ public final class TvLibraryActivity extends Activity {
             card.addView(infoCol, infoLp);
 
             TextView expandChip = new TextView(ctx);
-            expandChip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-            expandChip.setTypeface(Typeface.DEFAULT_BOLD);
+            AuraFonts.apply(expandChip, 12f, 600, false, 0f);
             expandChip.setGravity(Gravity.CENTER);
             expandChip.setPadding(TvUiKit.dp(ctx, 12), TvUiKit.dp(ctx, 5),
                     TvUiKit.dp(ctx, 12), TvUiKit.dp(ctx, 5));
@@ -1902,16 +1865,17 @@ public final class TvLibraryActivity extends Activity {
 
             MobileUiKit.PlayerIconView deleteBtn = buildCircularActionIcon(
                     ctx, MobileUiKit.PlayerIconView.ICON_TRASH, 17f);
-            deleteBtn.setIconColor(Color.parseColor("#FF6B63"));
+            deleteBtn.setIconColor(AuraPalette.RED);
             deleteBtn.setContentDescription("删除整部专辑缓存");
-            applyStatefulTvFocusStyle(
+            TvUiKit.bindTvWhitePlateFocus(
                     deleteBtn,
-                    Color.parseColor("#1AFF453A"),
-                    Color.parseColor("#4DFF453A"),
-                    Color.parseColor("#40FF453A"),
-                    Color.WHITE,
+                    AuraPalette.RED_SOFT,
+                    AuraPalette.RED_STROKE,
+                    AuraPalette.RED,
+                    AuraPalette.DANGER_ON_FOCUS,
                     18f,
-                    1.10f
+                    1.10f,
+                    () -> TvSounds.playMove(ctx)
             );
             LinearLayout.LayoutParams delLp = new LinearLayout.LayoutParams(
                     TvUiKit.dp(ctx, 36), TvUiKit.dp(ctx, 36));
@@ -1943,14 +1907,13 @@ public final class TvLibraryActivity extends Activity {
             card.setClipToPadding(false);
             card.setPadding(TvUiKit.dp(ctx, 10), TvUiKit.dp(ctx, 9),
                     TvUiKit.dp(ctx, 12), TvUiKit.dp(ctx, 9));
-            TvUiKit.bindTvFocusStyle(
+            TvUiKit.bindTvWhitePlateFocus(
                     card,
-                    Color.parseColor("#161B26"),
-                    TvUiKit.COLOR_BG_CARD_ELEVATED,
-                    Color.parseColor("#252E40"),
-                    Color.WHITE,
-                    10f,
-                    1.02f
+                    AuraPalette.FILL,
+                    AuraPalette.HAIRLINE,
+                    12f,
+                    1.02f,
+                    () -> TvSounds.playMove(ctx)
             );
 
             View accentBar = new View(ctx);
@@ -1975,14 +1938,13 @@ public final class TvLibraryActivity extends Activity {
 
             TextView epTv = new TextView(ctx);
             epTv.setTextColor(TvUiKit.COLOR_TEXT_PRIMARY);
-            epTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-            epTv.setTypeface(Typeface.DEFAULT_BOLD);
+            AuraFonts.apply(epTv, 13.5f, 600, false, 0f);
             epTv.setSingleLine(true);
             epTv.setEllipsize(TextUtils.TruncateAt.END);
             infoCol.addView(epTv);
 
             FrameLayout progressTrack = new FrameLayout(ctx);
-            progressTrack.setBackground(TvUiKit.roundedRect(Color.parseColor("#2A3244"), TvUiKit.dp(ctx, 2), 0, 0));
+            progressTrack.setBackground(TvUiKit.smoothRect(AuraPalette.FILL_STRONG, TvUiKit.dp(ctx, 2), 0, 0f));
             View progressFill = new View(ctx);
             progressTrack.addView(progressFill, new FrameLayout.LayoutParams(
                     TvUiKit.dp(ctx, 4), ViewGroup.LayoutParams.MATCH_PARENT));
@@ -1992,7 +1954,7 @@ public final class TvLibraryActivity extends Activity {
             infoCol.addView(progressTrack, ptLp);
 
             TextView detailTv = new TextView(ctx);
-            detailTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            AuraFonts.apply(detailTv, 11.5f, 400, false, 0f);
             detailTv.setSingleLine(true);
             detailTv.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams dtLp = new LinearLayout.LayoutParams(
@@ -2006,16 +1968,17 @@ public final class TvLibraryActivity extends Activity {
 
             MobileUiKit.PlayerIconView deleteBtn = buildCircularActionIcon(
                     ctx, MobileUiKit.PlayerIconView.ICON_TRASH, 15.5f);
-            deleteBtn.setIconColor(Color.parseColor("#FF6B63"));
+            deleteBtn.setIconColor(AuraPalette.RED);
             deleteBtn.setContentDescription("删除单集缓存");
-            applyStatefulTvFocusStyle(
+            TvUiKit.bindTvWhitePlateFocus(
                     deleteBtn,
-                    Color.parseColor("#1AFF453A"),
-                    Color.parseColor("#4DFF453A"),
-                    Color.parseColor("#40FF453A"),
-                    Color.WHITE,
+                    AuraPalette.RED_SOFT,
+                    AuraPalette.RED_STROKE,
+                    AuraPalette.RED,
+                    AuraPalette.DANGER_ON_FOCUS,
                     16f,
-                    1.10f
+                    1.10f,
+                    () -> TvSounds.playMove(ctx)
             );
             LinearLayout.LayoutParams delLp = new LinearLayout.LayoutParams(
                     TvUiKit.dp(ctx, 32), TvUiKit.dp(ctx, 32));
@@ -2047,8 +2010,8 @@ public final class TvLibraryActivity extends Activity {
             boolean allDone = total > 0 && group.completedCount == total;
             if (allDone) {
                 holder.badgeTv.setText("共" + total + "集");
-                holder.badgeTv.setBackground(TvUiKit.roundedRect(
-                        Color.parseColor("#CC34C759"), TvUiKit.dp(TvLibraryActivity.this, 5), 0, 0));
+                holder.badgeTv.setBackground(TvUiKit.smoothRect(
+                        0xCC30D158, TvUiKit.dp(TvLibraryActivity.this, 5), 0, 0f));
                 holder.progressTrack.setVisibility(View.GONE);
                 holder.summaryTv.setText("全部已离线 · "
                         + MobileDownloadManager.formatFileSize(group.totalDownloadedBytes));
@@ -2056,11 +2019,11 @@ public final class TvLibraryActivity extends Activity {
             } else {
                 String badgeText = group.activeCount > 0 ? "下载中"
                         : (group.pausedCount > 0 ? "已暂停" : (group.failedCount > 0 ? "有失败" : ("共" + total + "集")));
-                int badgeBg = group.activeCount > 0 ? Color.parseColor("#CC0A84FF")
-                        : (group.pausedCount > 0 ? Color.parseColor("#CCFF9F0A")
-                        : (group.failedCount > 0 ? Color.parseColor("#CCFF453A") : Color.parseColor("#CC34C759")));
+                int badgeBg = group.activeCount > 0 ? 0xCC0A84FF
+                        : (group.pausedCount > 0 ? 0xCCFF9F0A
+                        : (group.failedCount > 0 ? 0xCCFF453A : 0xCC30D158));
                 holder.badgeTv.setText(badgeText);
-                holder.badgeTv.setBackground(TvUiKit.roundedRect(badgeBg, TvUiKit.dp(TvLibraryActivity.this, 5), 0, 0));
+                holder.badgeTv.setBackground(TvUiKit.smoothRect(badgeBg, TvUiKit.dp(TvLibraryActivity.this, 5), 0, 0f));
 
                 StringBuilder sb = new StringBuilder();
                 if (group.completedCount > 0) sb.append("已离线 ").append(group.completedCount);
@@ -2086,17 +2049,17 @@ public final class TvLibraryActivity extends Activity {
                 final float fraction = Math.max(0.02f, group.aggregateProgress / 100f);
                 int fillColor = group.activeCount > 0 ? TvUiKit.COLOR_ACCENT
                         : (group.pausedCount > 0 ? TvUiKit.COLOR_WARNING : TvUiKit.COLOR_DANGER);
-                holder.progressFill.setBackground(TvUiKit.roundedRect(
-                        fillColor, TvUiKit.dp(TvLibraryActivity.this, 2), 0, 0));
+                holder.progressFill.setBackground(TvUiKit.smoothRect(
+                        fillColor, TvUiKit.dp(TvLibraryActivity.this, 2), 0, 0f));
                 updateProgressFillWidth(holder.progressTrack, holder.progressFill, fraction);
             }
 
             holder.expandChip.setText(expanded ? "收起 ▴" : "展开 ▾");
             holder.expandChip.setTextColor(expanded ? TvUiKit.COLOR_ACCENT_BRIGHT : TvUiKit.COLOR_TEXT_SECONDARY);
-            holder.expandChip.setBackground(TvUiKit.roundedRect(
-                    expanded ? Color.parseColor("#260A84FF") : Color.parseColor("#232836"),
+            holder.expandChip.setBackground(TvUiKit.smoothRect(
+                    expanded ? AuraPalette.BLUE_SOFT : AuraPalette.FILL,
                     TvUiKit.dp(TvLibraryActivity.this, 14),
-                    expanded ? Color.parseColor("#6647B2FF") : Color.parseColor("#363F54"),
+                    expanded ? 0x665AC8FA : AuraPalette.HAIRLINE,
                     TvUiKit.dp(TvLibraryActivity.this, 1)));
 
             holder.card.setOnClickListener(new View.OnClickListener() {
@@ -2143,26 +2106,26 @@ public final class TvLibraryActivity extends Activity {
             final boolean isFailed = task.status == MobileDownloadManager.STATUS_FAILED;
 
             if (isDone) {
-                holder.accentBar.setBackground(TvUiKit.roundedRect(
-                        TvUiKit.COLOR_SUCCESS, TvUiKit.dp(TvLibraryActivity.this, 2), 0, 0));
+                holder.accentBar.setBackground(TvUiKit.smoothRect(
+                        TvUiKit.COLOR_SUCCESS, TvUiKit.dp(TvLibraryActivity.this, 2), 0, 0f));
                 holder.progressTrack.setVisibility(View.GONE);
                 holder.detailTv.setText("本地已缓存 · " + MobileDownloadManager.formatFileSize(task.downloadedBytes));
                 holder.detailTv.setTextColor(TvUiKit.COLOR_SUCCESS);
                 holder.statusIcon.setIconType(MobileUiKit.PlayerIconView.ICON_PLAY);
                 holder.statusIcon.setIconColor(TvUiKit.COLOR_SUCCESS);
-                holder.statusIcon.setBackground(TvUiKit.roundedRect(
-                        Color.parseColor("#2434C759"), TvUiKit.dp(TvLibraryActivity.this, 16),
-                        Color.parseColor("#6634C759"), TvUiKit.dp(TvLibraryActivity.this, 1)));
+                holder.statusIcon.setBackground(TvUiKit.smoothRect(
+                        AuraPalette.GREEN_SOFT, TvUiKit.dp(TvLibraryActivity.this, 16),
+                        AuraPalette.GREEN_STROKE, TvUiKit.dp(TvLibraryActivity.this, 1)));
             } else {
                 holder.progressTrack.setVisibility(View.VISIBLE);
                 final float fraction = Math.max(0.02f, task.progress / 100f);
                 final int fillColor = isFailed
                         ? TvUiKit.COLOR_DANGER
                         : (isPaused ? TvUiKit.COLOR_WARNING : TvUiKit.COLOR_ACCENT);
-                holder.accentBar.setBackground(TvUiKit.roundedRect(
-                        fillColor, TvUiKit.dp(TvLibraryActivity.this, 2), 0, 0));
-                holder.progressFill.setBackground(TvUiKit.roundedRect(
-                        fillColor, TvUiKit.dp(TvLibraryActivity.this, 2), 0, 0));
+                holder.accentBar.setBackground(TvUiKit.smoothRect(
+                        fillColor, TvUiKit.dp(TvLibraryActivity.this, 2), 0, 0f));
+                holder.progressFill.setBackground(TvUiKit.smoothRect(
+                        fillColor, TvUiKit.dp(TvLibraryActivity.this, 2), 0, 0f));
                 updateProgressFillWidth(holder.progressTrack, holder.progressFill, fraction);
 
                 if (isDownloading || isQueued) {
@@ -2186,26 +2149,26 @@ public final class TvLibraryActivity extends Activity {
                             : TvUiKit.COLOR_ACCENT_BRIGHT);
                     holder.statusIcon.setIconType(MobileUiKit.PlayerIconView.ICON_PAUSE);
                     holder.statusIcon.setIconColor(TvUiKit.COLOR_ACCENT_BRIGHT);
-                    holder.statusIcon.setBackground(TvUiKit.roundedRect(
-                            Color.parseColor("#240A84FF"), TvUiKit.dp(TvLibraryActivity.this, 16),
-                            Color.parseColor("#6647B2FF"), TvUiKit.dp(TvLibraryActivity.this, 1)));
+                    holder.statusIcon.setBackground(TvUiKit.smoothRect(
+                            AuraPalette.BLUE_SOFT, TvUiKit.dp(TvLibraryActivity.this, 16),
+                            0x665AC8FA, TvUiKit.dp(TvLibraryActivity.this, 1)));
                 } else if (isPaused) {
                     holder.detailTv.setText("已暂停 · " + task.progress + "% · "
                             + MobileDownloadManager.formatFileSize(task.downloadedBytes));
                     holder.detailTv.setTextColor(TvUiKit.COLOR_WARNING);
                     holder.statusIcon.setIconType(MobileUiKit.PlayerIconView.ICON_PLAY);
                     holder.statusIcon.setIconColor(TvUiKit.COLOR_WARNING);
-                    holder.statusIcon.setBackground(TvUiKit.roundedRect(
-                            Color.parseColor("#24FF9F0A"), TvUiKit.dp(TvLibraryActivity.this, 16),
-                            Color.parseColor("#66FF9F0A"), TvUiKit.dp(TvLibraryActivity.this, 1)));
+                    holder.statusIcon.setBackground(TvUiKit.smoothRect(
+                            AuraPalette.ORANGE_SOFT, TvUiKit.dp(TvLibraryActivity.this, 16),
+                            AuraPalette.ORANGE_STROKE, TvUiKit.dp(TvLibraryActivity.this, 1)));
                 } else {
                     holder.detailTv.setText(!TextUtils.isEmpty(task.errorMessage) ? task.errorMessage : "下载失败");
                     holder.detailTv.setTextColor(TvUiKit.COLOR_DANGER);
                     holder.statusIcon.setIconType(MobileUiKit.PlayerIconView.ICON_REFRESH);
                     holder.statusIcon.setIconColor(TvUiKit.COLOR_DANGER);
-                    holder.statusIcon.setBackground(TvUiKit.roundedRect(
-                            Color.parseColor("#24FF453A"), TvUiKit.dp(TvLibraryActivity.this, 16),
-                            Color.parseColor("#66FF453A"), TvUiKit.dp(TvLibraryActivity.this, 1)));
+                    holder.statusIcon.setBackground(TvUiKit.smoothRect(
+                            AuraPalette.RED_SOFT, TvUiKit.dp(TvLibraryActivity.this, 16),
+                            AuraPalette.RED_STROKE, TvUiKit.dp(TvLibraryActivity.this, 1)));
                 }
             }
 

@@ -8,9 +8,10 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.RectF;
-import android.graphics.Typeface;
+import android.graphics.Shader;
 import android.hardware.Camera;
 import android.net.Uri;
 import android.os.Build;
@@ -19,12 +20,14 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
 import android.util.TypedValue;
+import android.view.DisplayCutout;
 import android.view.Gravity;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -33,6 +36,9 @@ import android.widget.Toast;
 import androidx.annotation.NonNull;
 
 import com.debugly.aura.mobile.MobileUiKit;
+import com.debugly.aura.ui.AuraFonts;
+import com.debugly.aura.ui.AuraPalette;
+import com.debugly.aura.ui.AuraShapes;
 import com.google.zxing.BarcodeFormat;
 import com.google.zxing.BinaryBitmap;
 import com.google.zxing.DecodeHintType;
@@ -82,7 +88,7 @@ public final class QrScanActivity extends Activity implements SurfaceHolder.Call
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        MobileUiKit.setupEdgeToEdgeBars(this, false);
+        MobileUiKit.setupTranslucentBackdropBars(this);
 
         mReader = new MultiFormatReader();
         Map<DecodeHintType, Object> hints = new EnumMap<>(DecodeHintType.class);
@@ -119,15 +125,16 @@ public final class QrScanActivity extends Activity implements SurfaceHolder.Call
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // Top navigation bar
-        LinearLayout topBar = new LinearLayout(this);
+        final LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setBackground(MobileUiKit.verticalGradient(Color.parseColor("#CC000000"), Color.TRANSPARENT, 0f));
-        int statusH = MobileUiKit.getStatusBarHeight(this);
-        topBar.setPadding(MobileUiKit.dp(this, 12), statusH + MobileUiKit.dp(this, 10),
+        topBar.setBackground(MobileUiKit.verticalGradient(0xCC000000, Color.TRANSPARENT, 0f));
+        final int initStatusH = MobileUiKit.getStatusBarHeight(this);
+        topBar.setPadding(MobileUiKit.dp(this, 12), initStatusH + MobileUiKit.dp(this, 10),
                 MobileUiKit.dp(this, 14), MobileUiKit.dp(this, 18));
 
         MobileUiKit.PlayerIconView backBtn = MobileUiKit.makeIosBackButton(this);
+        backBtn.setBackground(MobileUiKit.overlayGlassDrawable(this, 18f));
         backBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -140,22 +147,18 @@ public final class QrScanActivity extends Activity implements SurfaceHolder.Call
         TextView titleTv = new TextView(this);
         titleTv.setText("扫描配对二维码");
         titleTv.setTextColor(Color.WHITE);
-        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
-        titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(titleTv, 17.5f, 700, true, -0.01f);
         LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        tLp.leftMargin = MobileUiKit.dp(this, 8);
+        tLp.leftMargin = MobileUiKit.dp(this, 10);
         topBar.addView(titleTv, tLp);
 
         TextView albumBtn = new TextView(this);
         albumBtn.setText("相册");
         albumBtn.setTextColor(Color.WHITE);
-        albumBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        albumBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        AuraFonts.apply(albumBtn, 13.5f, 600, false, 0f);
         albumBtn.setPadding(MobileUiKit.dp(this, 14), MobileUiKit.dp(this, 7),
                 MobileUiKit.dp(this, 14), MobileUiKit.dp(this, 7));
-        albumBtn.setBackground(MobileUiKit.rippleRounded(
-                Color.parseColor("#44FFFFFF"), MobileUiKit.dp(this, 18),
-                Color.parseColor("#55FFFFFF"), MobileUiKit.dp(this, 1)));
+        albumBtn.setBackground(MobileUiKit.overlayGlassDrawable(this, 18f));
         albumBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -174,30 +177,30 @@ public final class QrScanActivity extends Activity implements SurfaceHolder.Call
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
 
         // Bottom controls & hint
-        LinearLayout bottomCol = new LinearLayout(this);
+        final LinearLayout bottomCol = new LinearLayout(this);
         bottomCol.setOrientation(LinearLayout.VERTICAL);
         bottomCol.setGravity(Gravity.CENTER_HORIZONTAL);
-        int navH = MobileUiKit.getNavBarHeight(this);
+        final int initNavH = MobileUiKit.getNavBarHeight(this);
         bottomCol.setPadding(MobileUiKit.dp(this, 24), MobileUiKit.dp(this, 12),
-                MobileUiKit.dp(this, 24), navH + MobileUiKit.dp(this, 36));
+                MobileUiKit.dp(this, 24), initNavH + MobileUiKit.dp(this, 36));
 
         mStatusTv = new TextView(this);
         mStatusTv.setText("将电视或 Mac 个人中心的远程控制二维码放入框内");
-        mStatusTv.setTextColor(Color.parseColor("#E6FFFFFF"));
-        mStatusTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        mStatusTv.setTextColor(AuraPalette.LABEL);
+        AuraFonts.apply(mStatusTv, 13f, 500, false, 0f);
         mStatusTv.setGravity(Gravity.CENTER);
+        mStatusTv.setPadding(MobileUiKit.dp(this, 14), MobileUiKit.dp(this, 8),
+                MobileUiKit.dp(this, 14), MobileUiKit.dp(this, 8));
+        mStatusTv.setBackground(MobileUiKit.liquidGlass(this, mStatusTv, 16f, true, true));
         bottomCol.addView(mStatusTv);
 
         mTorchBtn = new TextView(this);
         mTorchBtn.setText("打开手电筒");
         mTorchBtn.setTextColor(Color.WHITE);
-        mTorchBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-        mTorchBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        mTorchBtn.setPadding(MobileUiKit.dp(this, 18), MobileUiKit.dp(this, 9),
-                MobileUiKit.dp(this, 18), MobileUiKit.dp(this, 9));
-        mTorchBtn.setBackground(MobileUiKit.rippleRounded(
-                Color.parseColor("#33FFFFFF"), MobileUiKit.dp(this, 20),
-                Color.parseColor("#44FFFFFF"), MobileUiKit.dp(this, 1)));
+        AuraFonts.apply(mTorchBtn, 13f, 600, false, 0f);
+        mTorchBtn.setPadding(MobileUiKit.dp(this, 20), MobileUiKit.dp(this, 10),
+                MobileUiKit.dp(this, 20), MobileUiKit.dp(this, 10));
+        mTorchBtn.setBackground(MobileUiKit.overlayGlassDrawable(this, 20f));
         mTorchBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -206,13 +209,46 @@ public final class QrScanActivity extends Activity implements SurfaceHolder.Call
         });
         LinearLayout.LayoutParams torchLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        torchLp.topMargin = MobileUiKit.dp(this, 18);
+        torchLp.topMargin = MobileUiKit.dp(this, 16);
         bottomCol.addView(mTorchBtn, torchLp);
 
         root.addView(bottomCol, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                @Override
+                public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                    int left = insets.getSystemWindowInsetLeft();
+                    int top = insets.getSystemWindowInsetTop();
+                    int right = insets.getSystemWindowInsetRight();
+                    int bottom = insets.getSystemWindowInsetBottom();
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        DisplayCutout cutout = insets.getDisplayCutout();
+                        if (cutout != null) {
+                            left = Math.max(left, cutout.getSafeInsetLeft());
+                            top = Math.max(top, cutout.getSafeInsetTop());
+                            right = Math.max(right, cutout.getSafeInsetRight());
+                            bottom = Math.max(bottom, cutout.getSafeInsetBottom());
+                        }
+                    }
+                    topBar.setPadding(left + MobileUiKit.dp(QrScanActivity.this, 12),
+                            top + MobileUiKit.dp(QrScanActivity.this, 10),
+                            right + MobileUiKit.dp(QrScanActivity.this, 14),
+                            MobileUiKit.dp(QrScanActivity.this, 18));
+                    bottomCol.setPadding(left + MobileUiKit.dp(QrScanActivity.this, 24),
+                            MobileUiKit.dp(QrScanActivity.this, 12),
+                            right + MobileUiKit.dp(QrScanActivity.this, 24),
+                            bottom + MobileUiKit.dp(QrScanActivity.this, 36));
+                    return insets;
+                }
+            });
+        }
+
         setContentView(root);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT_WATCH) {
+            root.requestApplyInsets();
+        }
     }
 
     @Override
@@ -505,29 +541,34 @@ public final class QrScanActivity extends Activity implements SurfaceHolder.Call
         return (info.orientation - degrees + 360) % 360;
     }
 
-    /** Translucent scan mask with illuminated center square and animated blue scan bar. */
+    /** Translucent scan mask with smooth squircle center cutout and gradient cyan scan bar. */
     private static final class ViewfinderOverlay extends View {
-        private final Paint mMaskPaint = new Paint();
+        private final Paint mMaskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint mFramePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint mCornerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint mLaserPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF mBox = new RectF();
+        private final android.graphics.Path mMaskPath = new android.graphics.Path();
         private float mLaserFrac = 0f;
+        private float mCornerRadius;
+        private int mLastW = -1;
 
         ViewfinderOverlay(Activity ctx) {
             super(ctx);
-            mMaskPaint.setColor(Color.parseColor("#88000000"));
-            mFramePaint.setColor(Color.parseColor("#55FFFFFF"));
+            mCornerRadius = MobileUiKit.dp(ctx, 22);
+            mMaskPaint.setColor(0x94000000);
+            mMaskPaint.setStyle(Paint.Style.FILL);
+            mFramePaint.setColor(0x4DFFFFFF);
             mFramePaint.setStyle(Paint.Style.STROKE);
             mFramePaint.setStrokeWidth(MobileUiKit.dp(ctx, 1));
 
-            mCornerPaint.setColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
+            mCornerPaint.setColor(AuraPalette.FOCUS);
             mCornerPaint.setStyle(Paint.Style.STROKE);
             mCornerPaint.setStrokeWidth(MobileUiKit.dp(ctx, 3.5f));
             mCornerPaint.setStrokeCap(Paint.Cap.ROUND);
 
-            mLaserPaint.setColor(MobileUiKit.COLOR_ACCENT_BRIGHT);
-            mLaserPaint.setStrokeWidth(MobileUiKit.dp(ctx, 2.2f));
+            mLaserPaint.setStrokeWidth(MobileUiKit.dp(ctx, 2.5f));
+            mLaserPaint.setStrokeCap(Paint.Cap.ROUND);
         }
 
         @Override
@@ -542,30 +583,48 @@ public final class QrScanActivity extends Activity implements SurfaceHolder.Call
             float top = (h - side) / 2f - side * 0.08f;
             mBox.set(left, top, left + side, top + side);
 
-            // Dim outside box
-            canvas.drawRect(0, 0, w, mBox.top, mMaskPaint);
-            canvas.drawRect(0, mBox.bottom, w, h, mMaskPaint);
-            canvas.drawRect(0, mBox.top, mBox.left, mBox.bottom, mMaskPaint);
-            canvas.drawRect(mBox.right, mBox.top, w, mBox.bottom, mMaskPaint);
-            canvas.drawRect(mBox, mFramePaint);
+            // Dim outside smooth squircle cutout using even-odd path
+            mMaskPath.reset();
+            mMaskPath.setFillType(android.graphics.Path.FillType.EVEN_ODD);
+            mMaskPath.addRect(0f, 0f, w, h, android.graphics.Path.Direction.CW);
+            android.graphics.Path hole = AuraShapes.smoothRect(mBox, mCornerRadius, mCornerRadius);
+            mMaskPath.addPath(hole);
+            canvas.drawPath(mMaskPath, mMaskPaint);
+            canvas.drawPath(hole, mFramePaint);
 
-            // 4 corner highlights
-            float c = side * 0.11f;
-            canvas.drawLine(mBox.left, mBox.top, mBox.left + c, mBox.top, mCornerPaint);
-            canvas.drawLine(mBox.left, mBox.top, mBox.left, mBox.top + c, mCornerPaint);
+            // 4 sleek rounded corner highlights
+            float r = mCornerRadius;
+            float arm = side * 0.11f;
+            canvas.drawArc(new RectF(mBox.left, mBox.top, mBox.left + r * 2, mBox.top + r * 2), 180f, 90f, false, mCornerPaint);
+            canvas.drawLine(mBox.left + r, mBox.top, mBox.left + arm + r * 0.4f, mBox.top, mCornerPaint);
+            canvas.drawLine(mBox.left, mBox.top + r, mBox.left, mBox.top + arm + r * 0.4f, mCornerPaint);
 
-            canvas.drawLine(mBox.right - c, mBox.top, mBox.right, mBox.top, mCornerPaint);
-            canvas.drawLine(mBox.right, mBox.top, mBox.right, mBox.top + c, mCornerPaint);
+            canvas.drawArc(new RectF(mBox.right - r * 2, mBox.top, mBox.right, mBox.top + r * 2), 270f, 90f, false, mCornerPaint);
+            canvas.drawLine(mBox.right - arm - r * 0.4f, mBox.top, mBox.right - r, mBox.top, mCornerPaint);
+            canvas.drawLine(mBox.right, mBox.top + r, mBox.right, mBox.top + arm + r * 0.4f, mCornerPaint);
 
-            canvas.drawLine(mBox.left, mBox.bottom, mBox.left + c, mBox.bottom, mCornerPaint);
-            canvas.drawLine(mBox.left, mBox.bottom - c, mBox.left, mBox.bottom, mCornerPaint);
+            canvas.drawArc(new RectF(mBox.left, mBox.bottom - r * 2, mBox.left + r * 2, mBox.bottom), 90f, 90f, false, mCornerPaint);
+            canvas.drawLine(mBox.left + r, mBox.bottom, mBox.left + arm + r * 0.4f, mBox.bottom, mCornerPaint);
+            canvas.drawLine(mBox.left, mBox.bottom - arm - r * 0.4f, mBox.left, mBox.bottom - r, mCornerPaint);
 
-            canvas.drawLine(mBox.right - c, mBox.bottom, mBox.right, mBox.bottom, mCornerPaint);
-            canvas.drawLine(mBox.right, mBox.bottom - c, mBox.right, mBox.bottom, mCornerPaint);
+            canvas.drawArc(new RectF(mBox.right - r * 2, mBox.bottom - r * 2, mBox.right, mBox.bottom), 0f, 90f, false, mCornerPaint);
+            canvas.drawLine(mBox.right - arm - r * 0.4f, mBox.bottom, mBox.right - r, mBox.bottom, mCornerPaint);
+            canvas.drawLine(mBox.right, mBox.bottom - arm - r * 0.4f, mBox.right, mBox.bottom - r, mCornerPaint);
 
-            // Moving scan line
-            float ly = mBox.top + side * (0.08f + 0.84f * mLaserFrac);
-            canvas.drawLine(mBox.left + side * 0.08f, ly, mBox.right - side * 0.08f, ly, mLaserPaint);
+            // Moving cyan gradient scan bar
+            float x0 = mBox.left + side * 0.1f;
+            float x1 = mBox.right - side * 0.1f;
+            if (mLastW != w) {
+                mLastW = w;
+                mLaserPaint.setShader(new LinearGradient(
+                        x0, 0f, x1, 0f,
+                        new int[]{0x0032D7EE, AuraPalette.LIVE_CYAN, 0x0032D7EE},
+                        new float[]{0f, 0.5f, 1f},
+                        Shader.TileMode.CLAMP
+                ));
+            }
+            float ly = mBox.top + side * (0.10f + 0.80f * mLaserFrac);
+            canvas.drawLine(x0, ly, x1, ly, mLaserPaint);
 
             mLaserFrac += 0.015f;
             if (mLaserFrac > 1f) mLaserFrac = 0f;
