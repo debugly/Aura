@@ -604,7 +604,7 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
         LinearLayout searchWrap = new LinearLayout(this);
         searchWrap.setOrientation(LinearLayout.HORIZONTAL);
         searchWrap.setGravity(Gravity.CENTER_VERTICAL);
-        searchWrap.setBackgroundColor(AuraPalette.BG_BAR_GLASS);
+        searchWrap.setBackgroundColor(Color.TRANSPARENT);
         searchWrap.setPadding(MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 10),
                 MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 8));
 
@@ -664,7 +664,7 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
         // Group Chips Bar
         HorizontalScrollView groupScroll = new HorizontalScrollView(this);
         groupScroll.setHorizontalScrollBarEnabled(false);
-        groupScroll.setBackgroundColor(AuraPalette.BG_BAR_GLASS);
+        groupScroll.setBackgroundColor(Color.TRANSPARENT);
         groupScroll.setPadding(MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 4),
                 MobileUiKit.dp(this, 12), MobileUiKit.dp(this, 10));
         groupScroll.setClipToPadding(false);
@@ -672,11 +672,6 @@ public class MobileLivePlayerActivity extends Activity implements SurfaceHolder.
         mGroupChipContainer.setOrientation(LinearLayout.HORIZONTAL);
         groupScroll.addView(mGroupChipContainer);
         mBrowserPanel.addView(groupScroll);
-
-        View div = new View(this);
-        div.setBackgroundColor(MobileUiKit.COLOR_DIVIDER);
-        mBrowserPanel.addView(div, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, MobileUiKit.dp(this, 1)));
 
         // Channel List RecyclerView
         mChannelRecycler = new RecyclerView(this);

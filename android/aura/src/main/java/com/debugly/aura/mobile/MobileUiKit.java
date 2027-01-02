@@ -329,7 +329,7 @@ public final class MobileUiKit {
     public static Drawable glassCardDrawable(Context ctx, float radiusDp) {
         float rimPx = Math.max(1f, ctx.getResources().getDisplayMetrics().density * 0.9f);
         return new AuraShapes.SmoothFillDrawable(
-                AuraPalette.BG_SURFACE, dp(ctx, radiusDp), true, AuraPalette.HAIRLINE, dp(ctx, 1f), true, rimPx);
+                0x5C141A29, dp(ctx, radiusDp), true, AuraPalette.HAIRLINE, dp(ctx, 1f), true, rimPx);
     }
 
     public static Drawable rippleSmooth(int fillColor, float radiusPx, int strokeColor, float strokeWidthPx) {
@@ -515,17 +515,6 @@ public final class MobileUiKit {
      */
     public static Dialog createBottomSheetDialog(Activity activity, View contentView, float maxHeightRatio) {
         final Dialog dialog = new Dialog(activity, android.R.style.Theme_Translucent_NoTitleBar);
-        Window window = dialog.getWindow();
-        if (window != null) {
-            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-                window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
-                window.setStatusBarColor(0x88000000);
-                window.setNavigationBarColor(Color.TRANSPARENT);
-            }
-        }
 
         FrameLayout backdrop = new FrameLayout(activity);
         backdrop.setBackgroundColor(0x8A000000);
@@ -565,6 +554,7 @@ public final class MobileUiKit {
                         }
                     }
                     sheet.setPadding(left, 0, right, bottom);
+                    sheet.invalidate();
                     return insets;
                 }
             });
@@ -589,6 +579,38 @@ public final class MobileUiKit {
         );
         backdrop.addView(sheet, sheetLp);
 
+        dialog.setContentView(backdrop);
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+                window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
+                window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
+                window.setStatusBarColor(Color.TRANSPARENT);
+                window.setNavigationBarColor(Color.TRANSPARENT);
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                WindowManager.LayoutParams lp = window.getAttributes();
+                lp.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                window.setAttributes(lp);
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                window.setNavigationBarContrastEnforced(false);
+            }
+            View decor = window.getDecorView();
+            decor.setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            );
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT_WATCH) {
+            backdrop.requestApplyInsets();
+        }
+
         sheet.setTranslationY(dp(activity, 44));
         sheet.setAlpha(0f);
         sheet.post(new Runnable() {
@@ -597,11 +619,16 @@ public final class MobileUiKit {
                 sheet.animate().translationY(0f).alpha(1f)
                         .setDuration(240)
                         .setInterpolator(AuraPalette.drawer())
+                        .withEndAction(new Runnable() {
+                            @Override
+                            public void run() {
+                                sheet.invalidate();
+                            }
+                        })
                         .start();
             }
         });
 
-        dialog.setContentView(backdrop);
         dialog.setCanceledOnTouchOutside(true);
         return dialog;
     }

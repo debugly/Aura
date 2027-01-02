@@ -192,7 +192,7 @@ public final class MobileRemoteControlActivity extends Activity {
         mHeaderBar = new LinearLayout(this);
         mHeaderBar.setOrientation(LinearLayout.HORIZONTAL);
         mHeaderBar.setGravity(Gravity.CENTER_VERTICAL);
-        mHeaderBar.setBackgroundColor(AuraPalette.BG_BAR_GLASS);
+        mHeaderBar.setBackgroundColor(Color.TRANSPARENT);
         mHeaderBar.setPadding(
                 mInsetLeft + MobileUiKit.dp(this, 10),
                 mInsetTop + MobileUiKit.dp(this, 8),
@@ -263,11 +263,6 @@ public final class MobileRemoteControlActivity extends Activity {
 
         root.addView(mHeaderBar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        View div = new View(this);
-        div.setBackgroundColor(MobileUiKit.COLOR_DIVIDER);
-        root.addView(div, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, MobileUiKit.dp(this, 1)));
 
         // 2. Scrollable Body
         ScrollView scroll = new ScrollView(this);

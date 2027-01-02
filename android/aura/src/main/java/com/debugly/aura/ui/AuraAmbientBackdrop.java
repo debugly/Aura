@@ -114,27 +114,27 @@ public final class AuraAmbientBackdrop {
         Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(out);
 
-        // Deep OLED-friendly twilight sky
+        // Deep twilight sky lifted at top & bottom so transparent nav and tab bars stay luminous
         Paint sky = new Paint(Paint.ANTI_ALIAS_FLAG);
         sky.setShader(new LinearGradient(
                 0f, 0f, 0f, h,
-                new int[]{0xFF040711, 0xFF0B1326, 0xFF121C35, 0xFF090B12},
-                new float[]{0f, 0.36f, 0.72f, 1f},
+                new int[]{0xFF0B1730, 0xFF0E1B36, 0xFF122140, 0xFF0B1428},
+                new float[]{0f, 0.32f, 0.68f, 1f},
                 Shader.TileMode.CLAMP
         ));
         c.drawRect(0f, 0f, w, h, sky);
 
-        // Soft aurora light fields (very subtle so white text & posters pop)
-        glowAt(c, w, h, w * 0.18f, h * 0.24f, w * 0.44f, 0xFF1888A8, 0.16f);
-        glowAt(c, w, h, w * 0.78f, h * 0.18f, w * 0.42f, 0xFF433899, 0.18f);
-        glowAt(c, w, h, w * 0.56f, h * 0.78f, w * 0.48f, 0xFF0E4A9E, 0.14f);
+        // Soft aurora light fields reaching behind status bar & top navigation
+        glowAt(c, w, h, w * 0.16f, h * 0.08f, w * 0.62f, 0xFF1B9AB8, 0.24f);
+        glowAt(c, w, h, w * 0.84f, h * 0.10f, w * 0.58f, 0xFF5244B5, 0.24f);
+        glowAt(c, w, h, w * 0.45f, h * 0.48f, w * 0.60f, 0xFF154B96, 0.14f);
 
-        // Distant layered hills (inspired by aerial-tv hills_night)
+        // Distant layered hills (inspired by aerial-tv hills_night, kept rich navy instead of black)
         int[][] layers = new int[][]{
-                {0xFF13203E, 0xFF0F1A33},
-                {0xFF0E172E, 0xFF0B1224},
-                {0xFF090F1E, 0xFF070A14},
-                {0xFF06070D, 0xFF040508}
+                {0xFF16274B, 0xFF111F3D},
+                {0xFF12203E, 0xFF0E1932},
+                {0xFF0F1B35, 0xFF0B1429},
+                {0xFF0C162C, 0xFF0A1326}
         };
         for (int i = 0; i < layers.length; i++) {
             float base = h * (0.50f + i * 0.125f);
@@ -145,9 +145,13 @@ public final class AuraAmbientBackdrop {
             c.drawPath(ridge, p);
         }
 
-        // Subtle darkening vignette so posters always hold primary visual focus
+        // Bottom aurora wash so transparent tab bar glows softly instead of fading to black
+        glowAt(c, w, h, w * 0.50f, h * 0.96f, w * 0.68f, 0xFF1668B8, 0.24f);
+        glowAt(c, w, h, w * 0.18f, h * 0.94f, w * 0.46f, 0xFF1A8AA8, 0.14f);
+
+        // Light darkening vignette so white text & posters pop without crushing top/bottom edges
         Paint vignette = new Paint();
-        vignette.setColor(0x40000000);
+        vignette.setColor(0x18000000);
         c.drawRect(0f, 0f, w, h, vignette);
 
         // Tiny ordered dither to suppress 8-bit gradient banding on TV panels

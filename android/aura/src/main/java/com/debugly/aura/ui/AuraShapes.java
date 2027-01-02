@@ -3,6 +3,7 @@ package com.debugly.aura.ui;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
 import android.graphics.BlurMaskFilter;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -355,8 +356,11 @@ public final class AuraShapes {
                 Math.max(1f, screenH) / (float) Math.max(1, frost.getHeight()));
         m.postTranslate(-at.left, -at.top);
         Paint p = new Paint(Paint.FILTER_BITMAP_FLAG);
+        BitmapShader shader = new BitmapShader(frost, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+        shader.setLocalMatrix(m);
+        p.setShader(shader);
         p.setColorFilter(PANEL_TINT);
-        c.drawBitmap(frost, m, p);
+        c.drawRect(0f, 0f, w, h, p);
 
         Paint maskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         maskPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
@@ -467,6 +471,8 @@ public final class AuraShapes {
         private int mBakedH = -1;
         private int mBakedX = Integer.MIN_VALUE;
         private int mBakedY = Integer.MIN_VALUE;
+        private int mBakedSW = -1;
+        private int mBakedSH = -1;
         private int mBakedVersion = -1;
         private final Paint mBitmapPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
         private final Paint mFallbackFillPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -514,24 +520,34 @@ public final class AuraShapes {
 
             int x = 0;
             int y = 0;
+            int drawW = mScreenW;
+            int drawH = mScreenH;
             View anchor = mAnchorRef != null ? mAnchorRef.get() : null;
             if (anchor != null) {
                 int[] loc = new int[2];
                 anchor.getLocationInWindow(loc);
                 x = loc[0];
                 y = loc[1];
+                View root = anchor.getRootView();
+                if (root != null && root.getWidth() > 0 && root.getHeight() > 0) {
+                    drawW = root.getWidth();
+                    drawH = root.getHeight();
+                }
             }
 
             if (mBaked == null || mBaked.isRecycled()
                     || mBakedW != w || mBakedH != h
                     || mBakedX != x || mBakedY != y
+                    || mBakedSW != drawW || mBakedSH != drawH
                     || mBakedVersion != version) {
                 RectF at = new RectF(x, y, x + w, y + h);
-                mBaked = glassPanelBitmap(frost, mScreenW, mScreenH, at, mRadiusPx, mRimPx, mBottomCorners);
+                mBaked = glassPanelBitmap(frost, drawW, drawH, at, mRadiusPx, mRimPx, mBottomCorners);
                 mBakedW = w;
                 mBakedH = h;
                 mBakedX = x;
                 mBakedY = y;
+                mBakedSW = drawW;
+                mBakedSH = drawH;
                 mBakedVersion = version;
             }
             canvas.drawBitmap(mBaked, b.left, b.top, mBitmapPaint);

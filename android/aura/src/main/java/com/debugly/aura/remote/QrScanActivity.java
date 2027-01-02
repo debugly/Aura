@@ -124,11 +124,11 @@ public final class QrScanActivity extends Activity implements SurfaceHolder.Call
         root.addView(overlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Top navigation bar
+        // Top navigation bar (fully transparent so camera preview flows edge-to-edge)
         final LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setBackground(MobileUiKit.verticalGradient(0xCC000000, Color.TRANSPARENT, 0f));
+        topBar.setBackgroundColor(Color.TRANSPARENT);
         final int initStatusH = MobileUiKit.getStatusBarHeight(this);
         topBar.setPadding(MobileUiKit.dp(this, 12), initStatusH + MobileUiKit.dp(this, 10),
                 MobileUiKit.dp(this, 14), MobileUiKit.dp(this, 18));
@@ -185,13 +185,13 @@ public final class QrScanActivity extends Activity implements SurfaceHolder.Call
                 MobileUiKit.dp(this, 24), initNavH + MobileUiKit.dp(this, 36));
 
         mStatusTv = new TextView(this);
-        mStatusTv.setText("将电视或 Mac 个人中心的远程控制二维码放入框内");
+        mStatusTv.setText("将电视或 Mac 远程控制二维码放入框内");
         mStatusTv.setTextColor(AuraPalette.LABEL);
-        AuraFonts.apply(mStatusTv, 13f, 500, false, 0f);
+        AuraFonts.apply(mStatusTv, 12.5f, 500, false, 0f);
         mStatusTv.setGravity(Gravity.CENTER);
-        mStatusTv.setPadding(MobileUiKit.dp(this, 14), MobileUiKit.dp(this, 8),
-                MobileUiKit.dp(this, 14), MobileUiKit.dp(this, 8));
-        mStatusTv.setBackground(MobileUiKit.liquidGlass(this, mStatusTv, 16f, true, true));
+        mStatusTv.setPadding(MobileUiKit.dp(this, 16), MobileUiKit.dp(this, 9),
+                MobileUiKit.dp(this, 16), MobileUiKit.dp(this, 9));
+        mStatusTv.setBackground(MobileUiKit.overlayGlassDrawable(this, 18f));
         bottomCol.addView(mStatusTv);
 
         mTorchBtn = new TextView(this);
@@ -556,9 +556,9 @@ public final class QrScanActivity extends Activity implements SurfaceHolder.Call
         ViewfinderOverlay(Activity ctx) {
             super(ctx);
             mCornerRadius = MobileUiKit.dp(ctx, 22);
-            mMaskPaint.setColor(0x94000000);
+            mMaskPaint.setColor(0x7A000000);
             mMaskPaint.setStyle(Paint.Style.FILL);
-            mFramePaint.setColor(0x4DFFFFFF);
+            mFramePaint.setColor(0x47FFFFFF);
             mFramePaint.setStyle(Paint.Style.STROKE);
             mFramePaint.setStrokeWidth(MobileUiKit.dp(ctx, 1));
 
@@ -592,24 +592,21 @@ public final class QrScanActivity extends Activity implements SurfaceHolder.Call
             canvas.drawPath(mMaskPath, mMaskPaint);
             canvas.drawPath(hole, mFramePaint);
 
-            // 4 sleek rounded corner highlights
-            float r = mCornerRadius;
-            float arm = side * 0.11f;
-            canvas.drawArc(new RectF(mBox.left, mBox.top, mBox.left + r * 2, mBox.top + r * 2), 180f, 90f, false, mCornerPaint);
-            canvas.drawLine(mBox.left + r, mBox.top, mBox.left + arm + r * 0.4f, mBox.top, mCornerPaint);
-            canvas.drawLine(mBox.left, mBox.top + r, mBox.left, mBox.top + arm + r * 0.4f, mCornerPaint);
-
-            canvas.drawArc(new RectF(mBox.right - r * 2, mBox.top, mBox.right, mBox.top + r * 2), 270f, 90f, false, mCornerPaint);
-            canvas.drawLine(mBox.right - arm - r * 0.4f, mBox.top, mBox.right - r, mBox.top, mCornerPaint);
-            canvas.drawLine(mBox.right, mBox.top + r, mBox.right, mBox.top + arm + r * 0.4f, mCornerPaint);
-
-            canvas.drawArc(new RectF(mBox.left, mBox.bottom - r * 2, mBox.left + r * 2, mBox.bottom), 90f, 90f, false, mCornerPaint);
-            canvas.drawLine(mBox.left + r, mBox.bottom, mBox.left + arm + r * 0.4f, mBox.bottom, mCornerPaint);
-            canvas.drawLine(mBox.left, mBox.bottom - arm - r * 0.4f, mBox.left, mBox.bottom - r, mCornerPaint);
-
-            canvas.drawArc(new RectF(mBox.right - r * 2, mBox.bottom - r * 2, mBox.right, mBox.bottom), 0f, 90f, false, mCornerPaint);
-            canvas.drawLine(mBox.right - arm - r * 0.4f, mBox.bottom, mBox.right - r, mBox.bottom, mCornerPaint);
-            canvas.drawLine(mBox.right, mBox.bottom - arm - r * 0.4f, mBox.right, mBox.bottom - r, mCornerPaint);
+            // 4 sleek rounded corner highlights clipped directly from the squircle path for exact alignment
+            float cornerSpan = side * 0.17f;
+            float strokePad = mCornerPaint.getStrokeWidth();
+            float[][] clips = new float[][]{
+                    {mBox.left - strokePad, mBox.top - strokePad, mBox.left + cornerSpan, mBox.top + cornerSpan},
+                    {mBox.right - cornerSpan, mBox.top - strokePad, mBox.right + strokePad, mBox.top + cornerSpan},
+                    {mBox.left - strokePad, mBox.bottom - cornerSpan, mBox.left + cornerSpan, mBox.bottom + strokePad},
+                    {mBox.right - cornerSpan, mBox.bottom - cornerSpan, mBox.right + strokePad, mBox.bottom + strokePad}
+            };
+            for (float[] cl : clips) {
+                canvas.save();
+                canvas.clipRect(cl[0], cl[1], cl[2], cl[3]);
+                canvas.drawPath(hole, mCornerPaint);
+                canvas.restore();
+            }
 
             // Moving cyan gradient scan bar
             float x0 = mBox.left + side * 0.1f;

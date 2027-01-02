@@ -94,6 +94,7 @@ public class MobileSourceConfigActivity extends Activity {
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         MobileUiKit.setupTranslucentBackdropBars(this);
         mInsetTop = MobileUiKit.getStatusBarHeight(this);
+        mInsetBottom = MobileUiKit.getNavBarHeight(this);
         buildUI();
         reloadLists();
     }
@@ -144,7 +145,7 @@ public class MobileSourceConfigActivity extends Activity {
         final LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setBackgroundColor(AuraPalette.BG_BAR_GLASS);
+        topBar.setBackgroundColor(Color.TRANSPARENT);
         topBar.setPadding(
                 mInsetLeft + MobileUiKit.dp(this, 6),
                 mInsetTop + MobileUiKit.dp(this, land ? 4 : 8),
@@ -185,11 +186,6 @@ public class MobileSourceConfigActivity extends Activity {
         topBar.addView(qrBtn);
 
         root.addView(topBar);
-
-        View divider = new View(this);
-        divider.setBackgroundColor(MobileUiKit.COLOR_DIVIDER);
-        root.addView(divider, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, MobileUiKit.dp(this, 1)));
 
         // 2. Adaptive Content Body
         View addCard = buildAddSourceCard();
